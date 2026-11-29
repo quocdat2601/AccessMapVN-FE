@@ -1,8 +1,21 @@
 import * as React from "react";
 import { cn } from "@/shared/lib/cn";
 
-export function Card({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
-  return <div className={cn("rounded-xl border border-slate-200/80 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.03)]", className)} {...props} />;
+export interface CardProps extends React.HTMLAttributes<HTMLDivElement> {
+  variant?: "default" | "action";
+}
+
+export function Card({ className, variant = "default", ...props }: CardProps) {
+  return (
+    <div
+      className={cn(
+        "rounded-xl border border-slate-200/95 bg-white shadow-sm",
+        variant === "action" && "border-t-4 border-t-emerald-700 shadow-md ring-1 ring-slate-900/5",
+        className,
+      )}
+      {...props}
+    />
+  );
 }
 
 export function CardHeader({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {

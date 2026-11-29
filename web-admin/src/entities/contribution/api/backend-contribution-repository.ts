@@ -360,6 +360,7 @@ async function normalizeSubmissionReviewDetail(raw: Record<string, unknown>): Pr
 
   return {
     id: submissionId,
+    code: submissionCode,
     submittedAt: createdAtIso,
     attemptLabel: `Lần gửi ${Number(raw.revision ?? 1)}`,
     submissionSequence: Number(raw.revision ?? 1),
@@ -462,6 +463,7 @@ function normalizeSubmissionQueue(
             : "Chờ kiểm duyệt viên đối chiếu";
     return {
       id: String(item.submissionId ?? submissionCode),
+      code: submissionCode || undefined,
       submittedAt: createdAtIso,
       attemptLabel: `Lần gửi ${Number(item.revision ?? 1)}`,
       submissionSequence: Number(item.revision ?? 1),

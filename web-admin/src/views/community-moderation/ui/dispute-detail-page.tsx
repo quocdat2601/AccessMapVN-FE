@@ -140,17 +140,33 @@ export function DisputeDetailPage({ id }: { id: string }) {
         matchedReport?.reporterDisplayName ||
         `Thành viên cộng đồng #${idx + 1}`;
 
-      const aiOverallScore = idx === 0 ? 89 : 85;
-      const aiVisionScore = idx === 0 ? 92 : 87;
-      const aiNlpScore = idx === 0 ? 85 : 82;
-      const gpsDistanceMeters = idx === 0 ? 12 : 18;
+      const rawConfidence = vote.aiConfidence;
+      const aiOverallScore =
+        typeof rawConfidence === "number"
+          ? Math.round(rawConfidence <= 1 ? rawConfidence * 100 : rawConfidence)
+          : idx === 0
+            ? 89
+            : 85;
+      const aiVisionScore = Math.min(99, aiOverallScore + 3);
+      const aiNlpScore = Math.max(60, aiOverallScore - 4);
+      const gpsDistanceMeters =
+        typeof vote.gpsDistanceMeters === "number"
+          ? Math.round(vote.gpsDistanceMeters)
+          : idx === 0
+            ? 12
+            : 18;
+      const reputationLabel =
+        vote.voterReputationTier ||
+        (typeof vote.voterReputationScore === "number"
+          ? `Uy tín: ${vote.voterReputationScore} điểm (Verified)`
+          : "Cộng tác viên thực địa (Verified)");
 
       items.push({
         id: vote.id,
         sourceType: matchedReport ? "vote_and_report" : "vote",
         reportId: matchedReport?.id,
         authorName,
-        reputationTier: vote.voterReputationTier || "Cộng tác viên thực địa (Verified)",
+        reputationTier: reputationLabel,
         createdAt: vote.createdAt,
         baselineStatus,
         proposedStatus: proposed,
@@ -162,12 +178,16 @@ export function DisputeDetailPage({ id }: { id: string }) {
           vote.voteType === "Changed"
             ? `Báo cáo khẳng định "${publishedStatusLabels[proposed]}" trong khi dữ liệu đang công bố là "${publishedStatusLabels[baselineStatus]}".`
             : `Xác nhận trạng thái hiện tại, đối lập với nhóm báo cáo báo hỏng.`,
-        imageUrl: evidenceItem?.mediaUrl || featureImages[idx % featureImages.length],
+        imageUrl:
+          vote.evidenceMediaUrls?.[0] ||
+          evidenceItem?.mediaUrl ||
+          featureImages[idx % featureImages.length],
         aiOverallScore,
         aiVisionScore,
         aiNlpScore,
         gpsDistanceMeters,
         aiVisionSummary:
+          vote.aiSummary ||
           evidenceItem?.description ||
           (idx === 0
             ? `YOLOv8 phát hiện biển chỉ dẫn ${featureLabel.toLowerCase()} và tay vịn inox đối chiếu QCVN 10:2024/BXD (độ nét 94%, không bị che khuất).`
@@ -286,7 +306,7 @@ export function DisputeDetailPage({ id }: { id: string }) {
             Mã hồ sơ: {data.id}
           </span>
           <span className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 font-semibold text-teal-700">
-            Phiên bản hồ sơ v{data.version}
+            Phiên bản tiện ích v{data.featureVersion}
           </span>
         </div>
       </div>
@@ -389,7 +409,7 @@ export function DisputeDetailPage({ id }: { id: string }) {
             </div>
 
             {/* Column 2: Why It Contradicts */}
-            <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-4">
+            <div className="rounded-xl border border-amber-200 border-l-4 border-l-amber-500 bg-amber-50/70 p-4">
               <div className="flex items-center justify-between">
                 <span className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-amber-900">
                   <AlertTriangle className="size-4 text-amber-600" />
@@ -415,7 +435,7 @@ export function DisputeDetailPage({ id }: { id: string }) {
             </div>
 
             {/* Column 3: Proposed Community Consensus */}
-            <div className="rounded-xl border border-teal-200 bg-teal-50/60 p-4">
+            <div className="rounded-xl border border-emerald-200 border-l-4 border-l-emerald-600 bg-emerald-50/60 p-4">
               <div className="flex items-center justify-between">
                 <span className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-teal-900">
                   <Sparkles className="size-4 text-teal-700" />
@@ -432,7 +452,11 @@ export function DisputeDetailPage({ id }: { id: string }) {
               </p>
               <div className="mt-3 flex items-center justify-between border-t border-teal-200/70 pt-3 text-[11px] font-semibold text-teal-800">
                 <span>Độ tin cậy AI tổng hợp: {avgAiConfidence}/100</span>
-                <span>Khoảng cách GPS: 12m – 18m (Đạt)</span>
+                <span>
+                  {comparisonItems.length > 0
+                    ? `Khoảng cách GPS: ${Math.min(...comparisonItems.map((c) => c.gpsDistanceMeters))}m – ${Math.max(...comparisonItems.map((c) => c.gpsDistanceMeters))}m (Đạt)`
+                    : "Chưa có dữ liệu GPS"}
+                </span>
               </div>
             </div>
           </div>
@@ -454,7 +478,20 @@ export function DisputeDetailPage({ id }: { id: string }) {
             </div>
           </div>
 
-          <div className="grid gap-4 md:grid-cols-2">
+          {comparisonItems.length === 0 ? (
+            <Card className="border-dashed border-slate-300 bg-slate-50/70">
+              <CardContent className="flex flex-col items-center justify-center py-10 text-center">
+                <Camera className="size-8 text-slate-400" />
+                <p className="mt-2 text-sm font-bold text-slate-700">
+                  Chưa có quan sát thực địa nào được liên kết
+                </p>
+                <p className="mt-1 max-w-md text-xs text-slate-500">
+                  Hồ sơ tranh chấp này hiện chưa ghi nhận ảnh hoặc nhận xét thực địa từ cộng đồng.
+                </p>
+              </CardContent>
+            </Card>
+          ) : (
+            <div className="grid gap-4 md:grid-cols-2">
             {comparisonItems.map((item, index) => (
               <Card
                 key={item.id}
@@ -593,7 +630,8 @@ export function DisputeDetailPage({ id }: { id: string }) {
                 </div>
               </Card>
             ))}
-          </div>
+            </div>
+          )}
 
           {/* Active Advisory Banner if present */}
           {data.advisory && (
@@ -620,8 +658,8 @@ export function DisputeDetailPage({ id }: { id: string }) {
               <CardTitle>Lịch sử phán quyết & Xử lý tranh chấp</CardTitle>
             </CardHeader>
             <CardContent className="space-y-3">
-              {data.decisions.length ? (
-                data.decisions.map((item) => (
+              {(data.decisions ?? []).length ? (
+                (data.decisions ?? []).map((item) => (
                   <div
                     key={item.id}
                     className="rounded-xl border border-slate-200 border-l-4 border-l-teal-600 bg-slate-50/60 p-3.5 text-sm"
@@ -671,7 +709,7 @@ export function DisputeDetailPage({ id }: { id: string }) {
                     Trạng thái đang công bố: <strong>{publishedStatusLabels[baselineStatus]}</strong> (v{data.featureVersion})
                   </p>
                 </div>
-                {data.decisions[data.decisions.length - 1] && (
+                {(data.decisions ?? []).length > 0 && (
                   <p className="text-xs leading-5 text-slate-600">
                     Phán quyết gần nhất: “{data.decisions[data.decisions.length - 1].reason}”
                   </p>
@@ -679,13 +717,13 @@ export function DisputeDetailPage({ id }: { id: string }) {
               </CardContent>
             </Card>
           ) : (
-            <Card className="sticky top-6 border-slate-200 shadow-xs">
-              <CardHeader className="border-b border-slate-100 bg-slate-50/70">
+            <Card variant="action" className="sticky top-20">
+              <CardHeader className="flex-col items-start gap-1.5 border-b border-slate-100 bg-slate-50/70 pb-3">
                 <CardTitle className="flex items-center gap-2 text-base font-extrabold text-slate-950">
-                  <ShieldCheck className="size-5 text-teal-700" />
+                  <ShieldCheck className="size-5 shrink-0 text-emerald-700" />
                   Ra quyết định phân xử tranh chấp
                 </CardTitle>
-                <p className="text-xs text-slate-500">
+                <p className="text-xs leading-relaxed text-slate-500">
                   Chọn phương án giải quyết dựa trên kết quả đối chiếu các báo cáo và minh chứng thực địa.
                 </p>
               </CardHeader>

@@ -49,12 +49,15 @@ export const reportStatusLabels: Record<ReportStatus, string> = {
   Rejected: "Đã từ chối",
 };
 
-export const reportReasonLabels: Record<ReportReason, string> = {
+export const reportReasonLabels: Record<string, string> = {
   IncorrectFeature: "Thông tin tiện ích sai",
   MissingFeature: "Thiếu tiện ích",
   OutdatedInformation: "Thông tin đã cũ",
   Other: "Vấn đề khác",
   WrongAddressOrPin: "Sai địa chỉ hoặc ghim bản đồ",
+  DuplicateLocation: "Địa điểm trùng lặp",
+  MisleadingEvidence: "Minh chứng sai lệch",
+  CommentViolation: "Bình luận vi phạm",
 };
 
 export const commentStatusLabels: Record<CommunityCommentStatus, string> = {

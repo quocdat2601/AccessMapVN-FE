@@ -469,7 +469,7 @@ export default function AdminLocationsPage() {
 
       <div className="grid gap-4 lg:grid-cols-[400px_minmax(0,1fr)]">
         <Card className="h-fit">
-          <CardHeader className="space-y-3">
+          <CardHeader className="flex-col items-stretch gap-3 space-y-0">
             <div>
               <CardTitle>Danh sách địa điểm</CardTitle>
               <CardDescription>Chọn địa điểm để xem phân khu, lịch sử và công cụ chỉnh sửa</CardDescription>
@@ -496,7 +496,7 @@ export default function AdminLocationsPage() {
                     setCursor(null);
                     setCursorHistory([]);
                   }}
-                  className="h-9 flex-1 rounded-lg border border-slate-200 bg-white px-2.5 text-xs outline-none focus:border-teal-500"
+                  className="h-9 min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-2.5 text-xs outline-none focus:border-teal-500"
                 >
                   <option value="">Tất cả trạng thái</option>
                   <option value="Active">Active</option>
@@ -505,7 +505,7 @@ export default function AdminLocationsPage() {
                   <option value="Hidden">Hidden</option>
                   <option value="Merged">Merged</option>
                 </select>
-                <label className="flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 px-2.5 text-xs text-slate-700">
+                <label className="flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200 px-2.5 text-xs text-slate-700">
                   <input
                     type="checkbox"
                     checked={pendingOnly}

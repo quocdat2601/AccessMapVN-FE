@@ -604,15 +604,15 @@ export default function AdminUsersReputationPage() {
                 <EmptyState title="Chưa có tài khoản phù hợp" description="Thử thay đổi từ khóa tìm kiếm hoặc bộ lọc trạng thái." />
               ) : (
                 <div className="overflow-x-auto">
-                  <table className="w-full text-left text-sm">
+                  <table className="w-full min-w-[780px] text-left text-sm">
                     <thead>
                       <tr className="border-b border-slate-200 text-xs uppercase text-slate-500">
-                        <th className="py-2.5 pr-3">Thành viên</th>
-                        <th className="py-2.5 px-3">Trạng thái</th>
-                        <th className="py-2.5 px-3 text-right">Uy tín tài khoản</th>
-                        <th className="py-2.5 px-3 text-right">Độ tin cậy</th>
-                        <th className="py-2.5 px-3 text-right">Danh vọng</th>
-                        <th className="py-2.5 pl-3 text-right">Thao tác</th>
+                        <th className="py-2.5 pr-3 whitespace-nowrap">Thành viên</th>
+                        <th className="py-2.5 px-3 whitespace-nowrap">Trạng thái</th>
+                        <th className="py-2.5 px-3 text-right whitespace-nowrap">Uy tín tài khoản</th>
+                        <th className="py-2.5 px-3 text-right whitespace-nowrap">Độ tin cậy</th>
+                        <th className="py-2.5 px-3 text-right whitespace-nowrap">Danh vọng</th>
+                        <th className="py-2.5 pl-3 text-right whitespace-nowrap">Thao tác</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
@@ -628,30 +628,31 @@ export default function AdminUsersReputationPage() {
                             <div className="text-xs text-slate-500">{u.email}</div>
                             <div className="font-mono text-[11px] text-slate-400">{u.id}</div>
                           </td>
-                          <td className="py-3 px-3">
+                          <td className="py-3 px-3 whitespace-nowrap">
                             <Badge variant={u.status === "Active" ? "teal" : "red"}>{u.status}</Badge>
                           </td>
-                          <td className="py-3 px-3 text-right">
+                          <td className="py-3 px-3 text-right whitespace-nowrap">
                             <div className="font-semibold text-slate-800">{u.accountStandingScore}/100</div>
                             <Badge variant={standingBadgeVariant(u.accountStandingScore)}>{u.tierLabel}</Badge>
                           </td>
-                          <td className="py-3 px-3 text-right text-slate-700">
+                          <td className="py-3 px-3 text-right whitespace-nowrap text-slate-700">
                             {formatAccuracy(u.contributionAccuracyRate)}
                           </td>
-                          <td className="py-3 px-3 text-right">
+                          <td className="py-3 px-3 text-right whitespace-nowrap">
                             <div className="font-bold text-slate-900">{u.reputationPoints} điểm</div>
                           </td>
-                          <td className="py-3 pl-3 text-right">
+                          <td className="py-3 pl-3 text-right whitespace-nowrap">
                             <div className="flex justify-end gap-1.5">
                               <Link
                                 href={`/admin/nguoi-dung-uy-tin/${encodeURIComponent(u.id)}`}
-                                className="inline-flex h-8 items-center rounded-md border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                                className="inline-flex h-8 shrink-0 items-center whitespace-nowrap rounded-md border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
                               >
                                 Hồ sơ
                               </Link>
                               <Button
                                 size="sm"
                                 variant="outline"
+                                className="shrink-0 whitespace-nowrap"
                                 onClick={() => {
                                   setStatusTarget(u);
                                   setSelectedUser(null);
@@ -665,6 +666,7 @@ export default function AdminUsersReputationPage() {
                               <Button
                                 size="sm"
                                 variant="outline"
+                                className="shrink-0 whitespace-nowrap"
                                 onClick={() => {
                                   setSelectedUser(u);
                                   setStatusTarget(null);
@@ -923,12 +925,12 @@ export default function AdminUsersReputationPage() {
           </Card>
 
           <Card className="h-fit">
-            <CardHeader>
+            <CardHeader className="flex-col items-start gap-1">
               <CardTitle className="flex items-center gap-2">
                 <Trophy className="size-4 text-amber-500" />
                 Top 10 Bảng xếp hạng
               </CardTitle>
-              <CardDescription>Cập nhật từ điểm đóng góp đã công bố</CardDescription>
+              <CardDescription className="mt-0">Cập nhật từ điểm đóng góp đã công bố</CardDescription>
             </CardHeader>
             <CardContent className="space-y-2.5">
               {leaderboard.length === 0 ? (

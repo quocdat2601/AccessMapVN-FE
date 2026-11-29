@@ -58,10 +58,16 @@ export interface StoredPortalAuth {
 export function getStoredPortalAuth(): StoredPortalAuth | null {
   if (typeof window === "undefined") return null;
   try {
-    const raw = window.sessionStorage.getItem(PORTAL_AUTH_STORAGE_KEY);
+    const raw =
+      window.localStorage.getItem(PORTAL_AUTH_STORAGE_KEY) ??
+      window.sessionStorage.getItem(PORTAL_AUTH_STORAGE_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as StoredPortalAuth;
-    return parsed?.accessToken ? parsed : null;
+    if (parsed?.accessToken) {
+      window.localStorage.setItem(PORTAL_AUTH_STORAGE_KEY, raw);
+      return parsed;
+    }
+    return null;
   } catch {
     return null;
   }
@@ -71,12 +77,15 @@ export function setStoredPortalAuth(auth: StoredPortalAuth | null) {
   if (typeof window === "undefined") return;
   try {
     if (!auth) {
+      window.localStorage.removeItem(PORTAL_AUTH_STORAGE_KEY);
       window.sessionStorage.removeItem(PORTAL_AUTH_STORAGE_KEY);
       return;
     }
-    window.sessionStorage.setItem(PORTAL_AUTH_STORAGE_KEY, JSON.stringify(auth));
+    const serialized = JSON.stringify(auth);
+    window.localStorage.setItem(PORTAL_AUTH_STORAGE_KEY, serialized);
+    window.sessionStorage.setItem(PORTAL_AUTH_STORAGE_KEY, serialized);
   } catch {
-    // Ignore sessionStorage restrictions
+    // Ignore storage restrictions
   }
 }
 
@@ -134,6 +143,20 @@ async function fetchPortalCsrfToken(apiBaseUrl: string): Promise<string | undefi
   }
 }
 
+function isJwtExpiringSoon(token: string, bufferSeconds = 60): boolean {
+  try {
+    const parts = token.split(".");
+    if (parts.length !== 3) return false;
+    const base64 = parts[1].replace(/-/g, "+").replace(/_/g, "/");
+    const padded = base64.padEnd(base64.length + ((4 - (base64.length % 4)) % 4), "=");
+    const payload = JSON.parse(atob(padded)) as { exp?: number };
+    if (typeof payload.exp !== "number") return false;
+    return payload.exp * 1000 < Date.now() + bufferSeconds * 1000;
+  } catch {
+    return false;
+  }
+}
+
 export async function refreshPortalAuth(): Promise<StoredPortalAuth | null> {
   if (typeof window === "undefined") return null;
   if (portalRefreshPromise) return portalRefreshPromise;
@@ -153,18 +176,28 @@ export async function refreshPortalAuth(): Promise<StoredPortalAuth | null> {
         return null;
       }
 
-      const response = await fetch(`${apiBaseUrl}/api/v1/admin/auth/refresh`, {
-        method: "POST",
-        headers: {
-          Accept: "application/json",
-          "Content-Type": "application/json",
-          "X-CSRF-TOKEN": csrfToken,
-          "Idempotency-Key": crypto.randomUUID(),
-        },
-        credentials: "include",
-        body: "{}",
-        cache: "no-store",
-      });
+      const doRefresh = (token: string) =>
+        fetch(`${apiBaseUrl}/api/v1/admin/auth/refresh`, {
+          method: "POST",
+          headers: {
+            Accept: "application/json",
+            "Content-Type": "application/json",
+            "X-CSRF-TOKEN": token,
+            "Idempotency-Key": crypto.randomUUID(),
+          },
+          credentials: "include",
+          body: "{}",
+          cache: "no-store",
+        });
+
+      let response = await doRefresh(csrfToken);
+      if (response.status === 403) {
+        const freshCsrf = await fetchPortalCsrfToken(apiBaseUrl);
+        if (freshCsrf) {
+          csrfToken = freshCsrf;
+          response = await doRefresh(freshCsrf);
+        }
+      }
 
       if (!response.ok) {
         if (response.status === 401 || response.status === 403) {
@@ -266,9 +299,21 @@ export async function apiRequest<T>(
   }
 
   let portalAuth = getStoredPortalAuth();
+  if (portalAuth?.accessToken && isJwtExpiringSoon(portalAuth.accessToken, 60)) {
+    const refreshed = await refreshPortalAuth();
+    if (refreshed?.accessToken) {
+      portalAuth = refreshed;
+    }
+  }
   let bearerToken = portalAuth?.accessToken;
 
-  // If no portalAuth is stored, check Supabase first before triggering portal cookie refresh
+  // If no portalAuth is stored, try refreshing via HttpOnly portal cookie first
+  if (!bearerToken) {
+    portalAuth = await refreshPortalAuth();
+    bearerToken = portalAuth?.accessToken;
+  }
+
+  // Fallback to Supabase session only if portal refresh did not yield a token
   if (!bearerToken) {
     const supabase = createBrowserSupabaseClient();
     const { data } = await supabase.auth.getSession();
@@ -283,12 +328,6 @@ export async function apiRequest<T>(
         bearerToken = data.session.access_token;
       }
     }
-  }
-
-  // If still no token, try portal refresh
-  if (!bearerToken) {
-    portalAuth = await refreshPortalAuth();
-    bearerToken = portalAuth?.accessToken;
   }
 
   if (!bearerToken) {
@@ -342,7 +381,25 @@ export async function apiRequest<T>(
 
   const payload = await parsePayload(response);
 
-  if (!response.ok) throw new ApiError(response.status, toProblem(payload));
+  if (!response.ok) {
+    const problem = toProblem(payload);
+    if (
+      response.status === 401 &&
+      typeof window !== "undefined" &&
+      !window.location.pathname.startsWith("/login")
+    ) {
+      setStoredPortalAuth(null);
+      try {
+        const supabase = createBrowserSupabaseClient();
+        await supabase.auth.signOut({ scope: "local" });
+      } catch {
+        // Ignore signOut cleanup error
+      }
+      const next = `${window.location.pathname}${window.location.search}`;
+      window.location.replace(`/login?reason=expired&next=${encodeURIComponent(next)}`);
+    }
+    throw new ApiError(response.status, problem);
+  }
 
   return {
     data: payload as T,

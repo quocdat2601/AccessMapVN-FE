@@ -317,7 +317,7 @@ export function ModerationQueuePage({ kind }: { kind: QueueKind }) {
 function DisputeTable({ items }: { items: DisputeQueueItem[] }) {
   return (
     <table className="w-full min-w-[960px] text-left text-sm">
-      <thead className="bg-white text-[11px] uppercase tracking-wide text-slate-400">
+      <thead className="border-b border-slate-200 bg-slate-100/85 text-[11px] font-bold uppercase tracking-wide text-slate-600">
         <tr>
           <th className="px-4 py-3">Hồ sơ & Lý do mâu thuẫn</th>
           <th className="px-4 py-3">Địa điểm</th>
@@ -328,9 +328,9 @@ function DisputeTable({ items }: { items: DisputeQueueItem[] }) {
           <th className="px-4 py-3" />
         </tr>
       </thead>
-      <tbody className="divide-y divide-slate-100">
+      <tbody className="divide-y divide-slate-200/80">
         {items.map((item) => (
-          <tr key={item.id} className="hover:bg-slate-50/70">
+          <tr key={item.id} className="hover:bg-emerald-50/45">
             <td className="px-4 py-4">
               <span className="font-mono text-xs font-semibold text-teal-800">
                 #{item.id.slice(0, 8)}…{item.id.slice(-4)}
@@ -355,20 +355,20 @@ function DisputeTable({ items }: { items: DisputeQueueItem[] }) {
               </p>
             </td>
             <td className="px-4 py-4">
-              <Badge variant="amber">
+              <Badge variant="amber" className="whitespace-nowrap">
                 {item.contradictingVoterCount ?? 2} báo cáo trái chiều
               </Badge>
             </td>
             <td className="px-4 py-4">
-              <Badge variant={statusVariant(item.status)}>
+              <Badge variant={statusVariant(item.status)} className="whitespace-nowrap">
                 {disputeStatusLabels[item.status] ?? item.status}
               </Badge>
             </td>
-            <td className="px-4 py-4 text-xs text-slate-600">{formatAdminDate(item.openedAt)}</td>
+            <td className="px-4 py-4 text-xs whitespace-nowrap text-slate-600">{formatAdminDate(item.openedAt)}</td>
             <td className="px-4 py-4 text-right">
               <Link
                 href={`/admin/tranh-chap-tiep-can/${item.id}`}
-                className="inline-flex items-center rounded-lg border border-teal-200 bg-teal-50 px-3 py-1.5 text-xs font-bold text-teal-800 transition hover:bg-teal-100"
+                className="inline-flex shrink-0 items-center whitespace-nowrap rounded-lg border border-teal-200 bg-teal-50 px-3 py-1.5 text-xs font-bold text-teal-800 transition hover:bg-teal-100"
               >
                 So sánh & Phân xử
               </Link>
@@ -383,7 +383,7 @@ function DisputeTable({ items }: { items: DisputeQueueItem[] }) {
 function ReportTable({ items }: { items: ReportQueueItem[] }) {
   return (
     <table className="w-full min-w-[900px] text-left text-sm">
-      <thead className="bg-white text-[11px] uppercase tracking-wide text-slate-400">
+      <thead className="border-b border-slate-200 bg-slate-100/85 text-[11px] font-bold uppercase tracking-wide text-slate-600">
         <tr>
           <th className="px-4 py-3">Báo cáo</th>
           <th className="px-4 py-3">Địa điểm</th>
@@ -393,15 +393,15 @@ function ReportTable({ items }: { items: ReportQueueItem[] }) {
           <th className="px-4 py-3" />
         </tr>
       </thead>
-      <tbody className="divide-y divide-slate-100">
+      <tbody className="divide-y divide-slate-200/80">
         {items.map((item) => (
-          <tr key={item.id} className="hover:bg-slate-50/70">
+          <tr key={item.id} className="hover:bg-emerald-50/45">
             <td className="px-4 py-4"><span className="font-mono text-xs text-slate-600">{item.id}</span><p className="mt-1 max-w-xs truncate text-xs text-slate-500">{item.description}</p></td>
             <td className="px-4 py-4"><p className="font-semibold text-slate-900">{item.locationName || item.locationId}</p><p className="max-w-xs truncate text-xs text-slate-500">{item.locationAddress}</p></td>
             <td className="px-4 py-4"><p className="font-semibold text-slate-800">{reportReasonLabels[item.reason] ?? item.reason}</p>{item.featureType && <p className="text-xs text-slate-500">{featureLabels[item.featureType] ?? item.featureType} {item.observedFeatureVersion ? `· v${item.observedFeatureVersion}` : ""}</p>}</td>
-            <td className="px-4 py-4"><Badge variant={statusVariant(item.status)}>{reportStatusLabels[item.status] ?? item.status}</Badge>{item.isStaleBaseline && <Badge variant="amber" className="ml-1">Bản cũ</Badge>}</td>
-            <td className="px-4 py-4 text-xs text-slate-600">{formatAdminDate(item.createdAt)}</td>
-            <td className="px-4 py-4 text-right"><Link href={`/admin/bao-cao-sai-lech/${item.id}`} className="font-semibold text-teal-700 hover:underline">Xem chi tiết</Link></td>
+            <td className="px-4 py-4"><Badge variant={statusVariant(item.status)} className="whitespace-nowrap">{reportStatusLabels[item.status] ?? item.status}</Badge>{item.isStaleBaseline && <Badge variant="amber" className="ml-1 whitespace-nowrap">Bản cũ</Badge>}</td>
+            <td className="px-4 py-4 text-xs whitespace-nowrap text-slate-600">{formatAdminDate(item.createdAt)}</td>
+            <td className="px-4 py-4 text-right"><Link href={`/admin/bao-cao-sai-lech/${item.id}`} className="inline-flex shrink-0 items-center whitespace-nowrap rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-800 transition hover:bg-emerald-700 hover:text-white">Xem chi tiết</Link></td>
           </tr>
         ))}
       </tbody>
