@@ -22,14 +22,14 @@ export function ContributionTable({ items }: { items: ContributionRecord[] }) {
     <>
       <div className="hidden overflow-x-auto md:block">
         <table className="w-full min-w-[900px] border-collapse text-left">
-          <thead className="bg-slate-50 text-[10px] font-bold uppercase tracking-[0.08em] text-slate-500"><tr><th className="px-3 py-3">Hồ sơ</th><th className="px-3 py-3">Địa điểm</th><th className="px-3 py-3">Người đóng góp</th><th className="px-3 py-3">Nội dung</th><th className="px-3 py-3">Xác minh AI</th><th className="px-3 py-3">Trạng thái</th><th className="px-3 py-3 text-right">Thao tác</th></tr></thead>
-          <tbody className="divide-y divide-slate-100">
+          <thead className="border-b border-slate-200 bg-slate-100/85 text-[10px] font-bold uppercase tracking-[0.08em] text-slate-600"><tr><th className="px-3 py-3">Hồ sơ</th><th className="px-3 py-3">Địa điểm</th><th className="px-3 py-3">Người đóng góp</th><th className="px-3 py-3">Nội dung</th><th className="px-3 py-3">Xác minh AI</th><th className="px-3 py-3">Trạng thái</th><th className="px-3 py-3 text-right">Thao tác</th></tr></thead>
+          <tbody className="divide-y divide-slate-200/80">
             {items.map((item) => {
               const status = contributionStatusMeta[item.status];
               const locationText = formatPlaceLocation(item.place);
               const isFastTrack = item.status === "pending" && item.verification.confidence >= 80 && item.priority !== "high";
               return (
-                <tr key={item.id} className="group bg-white align-middle transition hover:bg-slate-50/70">
+                <tr key={item.id} className="group bg-white align-middle transition hover:bg-emerald-50/45">
                   <td className="px-3 py-3"><div className="flex items-start gap-2">{item.priority === "high" && <span className="mt-1.5 size-2 rounded-full bg-red-500" title="Có cảnh báo" />}<div><Link href={`/admin/ho-so-dong-gop/${item.id}`} className="text-xs font-extrabold text-teal-800 hover:underline">{item.id}</Link><p className="mt-1 text-[10px] text-slate-400">{item.attemptLabel}</p>{item.waitingMinutes > 0 && <p className={cn("mt-0.5 text-[10px]", item.waitingMinutes > 120 ? "font-semibold text-red-600" : "text-slate-400")}>{formatWaitingTime(item.waitingMinutes)}</p>}</div></div></td>
                   <td className="max-w-[220px] px-3 py-3"><p className="truncate text-xs font-bold text-slate-900">{item.place.name}</p><Badge variant={item.type === "new_place" ? "blue" : "neutral"} className="mt-1">{contributionTypeLabels[item.type]}</Badge><p className="mt-1 truncate text-[10px] text-slate-400">{locationText}</p></td>
                   <td className="px-3 py-3"><div className="flex items-center gap-2"><span className={cn("grid size-8 shrink-0 place-items-center rounded-full text-[10px] font-bold", avatarTones[item.contributor.avatarTone])}>{item.contributor.initials}</span><div><p className="text-xs font-semibold text-slate-800">{item.contributor.name}</p><p className="mt-0.5 text-[10px] font-medium text-teal-700">Uy tín · {item.contributor.reputationScore} điểm</p></div></div></td>

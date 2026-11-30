@@ -78,6 +78,7 @@ export interface ContributionRecord {
   submittedAt: string;
   attemptLabel: string;
   submissionSequence?: number;
+  code?: string;
   resubmissionCount?: number;
   previousSubmissionCode?: string;
   type: ContributionType;

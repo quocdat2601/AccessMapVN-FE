@@ -121,9 +121,11 @@ export function LoginForm({
         if (authError && !portalSignedIn) throw authError;
 
         if (!authError && signInData.user && !hasAdminClaim({ app_metadata: signInData.user.app_metadata })) {
-          await supabase.auth.signOut();
-          setStoredPortalAuth(null);
-          throw new Error("Tài khoản của bạn không có quyền truy cập hệ thống quản trị.");
+          await supabase.auth.signOut({ scope: "local" });
+          if (!portalSignedIn) {
+            setStoredPortalAuth(null);
+            throw new Error("Tài khoản của bạn không có quyền truy cập hệ thống quản trị.");
+          }
         }
       } else if (!portalSignedIn) {
         throw new Error("Không thể xác thực qua máy chủ quản trị.");

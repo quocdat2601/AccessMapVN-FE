@@ -63,7 +63,7 @@ export function useContributionDetail(id: string) {
       .then((response) => response ? setData(response) : setError("Không tìm thấy hồ sơ đóng góp."))
       .catch((reason: unknown) => {
         if (reason instanceof DOMException && reason.name === "AbortError") return;
-        setError("Không thể tải chi tiết hồ sơ.");
+        setError(formatModerationError(reason));
       });
     contributionRepository.getNavigation(id).then(setNavigation);
     return () => controller.abort();

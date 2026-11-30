@@ -101,8 +101,22 @@ function normalizeReportDetail(raw: unknown): ReportDetail {
   const rawHistory = Array.isArray(outerRec.history)
     ? (outerRec.history as Array<Record<string, unknown>>)
     : [];
+  const rawLocationCtx = outerRec.locationContext as Record<string, unknown> | undefined;
+  const rawFeatures = Array.isArray(outerRec.currentFeatures)
+    ? (outerRec.currentFeatures as Array<Record<string, unknown>>)
+    : [];
+  const rawCurrentMedia = Array.isArray(outerRec.currentMedia)
+    ? (outerRec.currentMedia as Array<Record<string, unknown>>)
+    : [];
+  const rawRecentComments = Array.isArray(outerRec.recentComments)
+    ? (outerRec.recentComments as Array<Record<string, unknown>>)
+    : [];
   return {
     ...base,
+    reporterDisplayName:
+      typeof outerRec.reporterDisplayName === "string"
+        ? outerRec.reporterDisplayName
+        : undefined,
     description: String(outerRec.description ?? base.description ?? ""),
     proposedAddress:
       typeof outerRec.proposedAddress === "string" ? outerRec.proposedAddress : undefined,
@@ -110,9 +124,46 @@ function normalizeReportDetail(raw: unknown): ReportDetail {
     proposedLongitude: proposedPos?.longitude,
     linkedSubmissionId:
       typeof outerRec.linkedSubmissionId === "string" ? outerRec.linkedSubmissionId : undefined,
+    currentAddress:
+      typeof rawLocationCtx?.formattedAddress === "string"
+        ? rawLocationCtx.formattedAddress
+        : undefined,
+    currentLatitude:
+      typeof rawLocationCtx?.latitude === "number" ? rawLocationCtx.latitude : undefined,
+    currentLongitude:
+      typeof rawLocationCtx?.longitude === "number" ? rawLocationCtx.longitude : undefined,
+    locationStatus:
+      typeof rawLocationCtx?.status === "string" ? rawLocationCtx.status : undefined,
+    locationMetadataVersion:
+      typeof rawLocationCtx?.metadataVersion === "number"
+        ? rawLocationCtx.metadataVersion
+        : undefined,
+    currentFeatures: rawFeatures.map((f) => ({
+      featureId: String(f.featureId ?? ""),
+      featureType: String(f.featureType ?? "") as ReportDetail["featureType"] & string,
+      currentStatus: String(f.currentStatus ?? "Available"),
+      version: Number(f.version ?? 1),
+      updatedAt: String(f.updatedAt ?? base.createdAt),
+    })),
+    currentMedia: rawCurrentMedia.map((m) => ({
+      mediaId: String(m.mediaId ?? ""),
+      submissionId: String(m.submissionId ?? ""),
+      createdAt: String(m.createdAt ?? base.createdAt),
+    })),
+    recentComments: rawRecentComments.map((c) => ({
+      commentId: String(c.commentId ?? ""),
+      authorName: String(c.authorName ?? "Thành viên"),
+      body: String(c.body ?? ""),
+      createdAt: String(c.createdAt ?? base.createdAt),
+    })),
     evidence: rawEvidence.map((e) => ({
       id: String(e.evidenceId ?? e.id ?? ""),
       description: typeof e.description === "string" ? e.description : undefined,
+      mediaIds: Array.isArray(e.mediaIds) ? e.mediaIds.map(String) : undefined,
+      aiConfidence: typeof e.aiConfidence === "number" ? e.aiConfidence : undefined,
+      gpsDistanceMeters:
+        typeof e.gpsDistanceMeters === "number" ? e.gpsDistanceMeters : undefined,
+      aiSummary: typeof e.aiSummary === "string" ? e.aiSummary : undefined,
       createdAt: String(e.createdAt ?? base.createdAt),
     })),
     history: rawHistory.map((h) => ({
@@ -132,20 +183,174 @@ function normalizeReportDetail(raw: unknown): ReportDetail {
   };
 }
 
+const DISPUTE_REASON_LABELS: Record<string, string> = {
+  COMMUNITY_CONTRADICTION: "Nhiều phản hồi cộng đồng trái chiều với trạng thái đang công bố",
+  FIELD_RECHECK_REQUESTED: "Yêu cầu kiểm tra lại hiện trạng thực tế từ quản trị viên",
+  INACCURACY_REPORT_ESCALATION: "Chuyển tiếp từ báo cáo sai lệch thông tin tiếp cận",
+};
+
+function normalizeDisputeSummary(raw: unknown): DisputeQueueItem {
+  if (!raw || typeof raw !== "object") return raw as DisputeQueueItem;
+  const r = raw as Record<string, unknown>;
+  const id = String(r.id ?? r.caseId ?? "");
+  const reasonCode = String(r.openReason ?? r.reasonCode ?? "");
+  return {
+    id,
+    locationId: String(r.locationId ?? ""),
+    locationName: r.locationName ? String(r.locationName) : undefined,
+    locationAddress: r.locationAddress ? String(r.locationAddress) : undefined,
+    featureType: (r.featureType as DisputeQueueItem["featureType"]) ?? "Ramp",
+    featureVersion: Number(r.featureVersion ?? 1),
+    publishedStatus: (r.publishedStatus ?? r.baselineStatus) as DisputeQueueItem["publishedStatus"],
+    openReason: DISPUTE_REASON_LABELS[reasonCode] ?? (reasonCode || "Mâu thuẫn dữ liệu tiếp cận"),
+    status: (r.status as DisputeQueueItem["status"]) ?? "Open",
+    contradictingVoterCount:
+      typeof r.contradictingVoterCount === "number"
+        ? r.contradictingVoterCount
+        : typeof r.distinctEligibleVoters === "number"
+          ? r.distinctEligibleVoters
+          : 2,
+    openedAt: String(r.openedAt ?? r.createdAt ?? new Date().toISOString()),
+    updatedAt: r.updatedAt ? String(r.updatedAt) : undefined,
+  };
+}
+
+function normalizeDisputeDetail(raw: unknown): DisputeDetail {
+  if (!raw || typeof raw !== "object") return raw as DisputeDetail;
+  const r = raw as Record<string, unknown>;
+  const base = normalizeDisputeSummary(raw);
+  const rawVotes = Array.isArray(r.linkedVotes)
+    ? (r.linkedVotes as Array<Record<string, unknown>>)
+    : Array.isArray(r.votes)
+      ? (r.votes as Array<Record<string, unknown>>)
+      : [];
+  const rawDecisions = Array.isArray(r.decisions) ? (r.decisions as Array<Record<string, unknown>>) : [];
+  const rawReports = Array.isArray(r.relatedReports) ? (r.relatedReports as Array<Record<string, unknown>>) : [];
+  const adv = (r.advisory ??
+    r.activeAdvisory ??
+    (Array.isArray(r.advisories) && r.advisories.length > 0 ? r.advisories[0] : undefined)) as
+    | Record<string, unknown>
+    | undefined;
+  return {
+    ...base,
+    publishedStatus: (r.currentPublishedStatus ?? base.publishedStatus) as DisputeDetail["publishedStatus"],
+    votes: rawVotes.map((v, idx) => ({
+      id: String(v.id ?? v.voteId ?? `vote-${idx}`),
+      voteType:
+        String(v.voteType ?? v.stance ?? "").toLowerCase().includes("confirm") ||
+        String(v.voteType ?? v.stance ?? "").toLowerCase().includes("stillaccurate")
+          ? "StillAccurate"
+          : "Changed",
+      proposedStatus: v.proposedStatus as DisputeDetail["publishedStatus"] | undefined,
+      comment: typeof v.comment === "string" ? v.comment : undefined,
+      status: typeof v.status === "string" ? v.status : undefined,
+      createdAt: String(v.createdAt ?? base.openedAt),
+      evidenceSubmissionId: typeof v.evidenceSubmissionId === "string" ? v.evidenceSubmissionId : undefined,
+      voterDisplayName: String(
+        v.voterDisplayName ??
+          v.voterLabel ??
+          (v.voterId ? `Thành viên #${String(v.voterId).slice(0, 6)}` : `Thành viên #${idx + 1}`),
+      ),
+      voterReputationScore:
+        typeof v.voterReputationScore === "number" ? v.voterReputationScore : undefined,
+      evidenceMediaIds: Array.isArray(v.evidenceMediaIds)
+        ? v.evidenceMediaIds.map(String)
+        : undefined,
+      aiConfidence: typeof v.aiConfidence === "number" ? v.aiConfidence : undefined,
+      gpsDistanceMeters:
+        typeof v.gpsDistanceMeters === "number" ? v.gpsDistanceMeters : undefined,
+      aiSummary: typeof v.aiSummary === "string" ? v.aiSummary : undefined,
+    })),
+    decisions: rawDecisions.map((h, idx) => ({
+      id: String(h.id ?? h.decisionId ?? `dec-${idx}`),
+      decisionType: (h.decisionType ?? h.decision ?? "RequestEvidence") as DisputeDetail["decisions"][number]["decisionType"],
+      reason: String(h.reason ?? ""),
+      moderatorDisplayName: String(h.moderatorDisplayName ?? h.actorLabel ?? "Quản trị viên"),
+      correctionSubmissionId: typeof h.correctionSubmissionId === "string" ? h.correctionSubmissionId : undefined,
+      advisoryId: typeof h.advisoryId === "string" ? h.advisoryId : undefined,
+      decidedAt: String(h.decidedAt ?? h.createdAt ?? base.openedAt),
+      caseVersion: Number(h.caseVersion ?? r.version ?? 1),
+    })),
+    advisory: adv
+      ? {
+          id: String(adv.id ?? adv.advisoryId ?? ""),
+          status: (adv.status as "Scheduled" | "Active" | "Expired" | "Revoked") ?? "Active",
+          reason: String(adv.reason ?? adv.message ?? ""),
+          startsAt: String(adv.startsAt ?? base.openedAt),
+          endsAt: String(adv.endsAt ?? adv.expiresAt ?? base.openedAt),
+        }
+      : undefined,
+    relatedReports: rawReports.map((rep, idx) => ({
+      id: String(rep.id ?? rep.reportId ?? `rep-${idx}`),
+      reporterDisplayName: typeof rep.reporterDisplayName === "string" ? rep.reporterDisplayName : undefined,
+      reason: (rep.reason as ReportQueueItem["reason"]) ?? "Other",
+      description: String(rep.description ?? ""),
+      status: (rep.status as ReportQueueItem["status"]) ?? "Submitted",
+      createdAt: String(rep.createdAt ?? base.openedAt),
+      evidence: Array.isArray(rep.evidence) ? rep.evidence : [],
+    })),
+    correctionSubmissionId:
+      typeof r.linkedCorrectionSubmissionId === "string"
+        ? r.linkedCorrectionSubmissionId
+        : typeof r.correctionSubmissionId === "string"
+          ? r.correctionSubmissionId
+          : undefined,
+    baselineVerifiedAt: typeof r.baselineVerifiedAt === "string" ? r.baselineVerifiedAt : undefined,
+    weightedAgreement: typeof r.weightedAgreement === "number" ? r.weightedAgreement : undefined,
+    eligibleVoterCount: typeof r.eligibleVoterCount === "number" ? r.eligibleVoterCount : base.contradictingVoterCount,
+    freshnessFactor: typeof r.freshnessFactor === "number" ? r.freshnessFactor : undefined,
+    version: Number(r.version ?? 1),
+  };
+}
+
 export const communityModerationRepository = {
   async getDisputes(query: AdminQueueQuery = {}, signal?: AbortSignal) {
     const response = await apiRequest<AdminQueueResponse<DisputeQueueItem> | DisputeQueueItem[]>(
       `/api/v1/admin/community-disputes${queryString(query)}`,
       { signal },
     );
-    return normalizeQueue(response.data, query);
+    const normalized = normalizeQueue(response.data, query);
+    return {
+      ...normalized,
+      items: normalized.items.map((item) => normalizeDisputeSummary(item)),
+    };
   },
 
-  getDispute(id: string, signal?: AbortSignal) {
-    return apiRequest<DisputeDetail>(
+  async getDispute(id: string, signal?: AbortSignal) {
+    const response = await apiRequest<DisputeDetail>(
       `/api/v1/admin/community-disputes/${encodeURIComponent(id)}`,
       { signal },
     );
+    const normalized = normalizeDisputeDetail(response.data);
+    const votesWithMedia = await Promise.all(
+      normalized.votes.map(async (vote) => {
+        const mediaIds = vote.evidenceMediaIds ?? [];
+        if (!mediaIds.length) return vote;
+        const urls = (
+          await Promise.all(
+            mediaIds.map(async (mediaId) => {
+              try {
+                const res = await apiRequest<{ url?: string }>(
+                  `/api/v1/admin/media/${encodeURIComponent(mediaId)}/url`,
+                  { signal },
+                );
+                return res.data?.url ?? "";
+              } catch {
+                return "";
+              }
+            }),
+          )
+        ).filter(Boolean);
+        return urls.length ? { ...vote, evidenceMediaUrls: urls } : vote;
+      }),
+    );
+    return {
+      ...response,
+      data: {
+        ...normalized,
+        votes: votesWithMedia,
+      },
+    };
   },
 
   decideDispute(
@@ -203,9 +408,42 @@ export const communityModerationRepository = {
       `/api/v1/admin/reports/${encodeURIComponent(id)}`,
       { signal },
     );
+    const normalized = normalizeReportDetail(response.data);
+    const resolveMediaUrl = async (mediaId: string) => {
+      try {
+        const res = await apiRequest<{ url?: string }>(
+          `/api/v1/admin/media/${encodeURIComponent(mediaId)}/url`,
+          { signal },
+        );
+        return res.data?.url ?? "";
+      } catch {
+        return "";
+      }
+    };
+    const [evidenceWithUrls, currentMediaWithUrls] = await Promise.all([
+      Promise.all(
+        normalized.evidence.map(async (ev) => {
+          const firstId = ev.mediaIds?.[0];
+          if (!firstId || ev.mediaUrl) return ev;
+          const url = await resolveMediaUrl(firstId);
+          return url ? { ...ev, mediaUrl: url } : ev;
+        }),
+      ),
+      Promise.all(
+        (normalized.currentMedia ?? []).map(async (m) => {
+          if (m.url || !m.mediaId) return m;
+          const url = await resolveMediaUrl(m.mediaId);
+          return url ? { ...m, url } : m;
+        }),
+      ),
+    ]);
     return {
       ...response,
-      data: normalizeReportDetail(response.data),
+      data: {
+        ...normalized,
+        evidence: evidenceWithUrls,
+        currentMedia: currentMediaWithUrls,
+      },
     };
   },
 

@@ -30,7 +30,7 @@ export function TopHeader({ onMenuOpen }: { onMenuOpen: () => void }) {
   }
 
   return (
-    <header className="sticky top-0 z-30 flex h-[73px] items-center gap-3 border-b border-slate-200 bg-white/95 px-4 backdrop-blur-md sm:px-6">
+    <header className="sticky top-0 z-30 flex h-[73px] items-center gap-3 border-b border-slate-200/95 bg-white/95 px-4 shadow-[0_1px_3px_rgba(15,23,42,0.04)] backdrop-blur-md sm:px-6">
       <Button variant="ghost" size="icon" className="lg:hidden" onClick={onMenuOpen} aria-label="Mở thanh điều hướng"><Menu className="size-5" /></Button>
 
       <div className="relative ml-auto hidden w-full max-w-md md:block">
@@ -39,7 +39,7 @@ export function TopHeader({ onMenuOpen }: { onMenuOpen: () => void }) {
           type="search"
           aria-label="Tìm kiếm toàn cục"
           placeholder="Tìm địa điểm, người đóng góp, mã hồ sơ..."
-          className="h-10 w-full rounded-lg border border-slate-200 bg-slate-50 pl-9 pr-3 text-sm text-slate-800 outline-none transition focus:border-teal-500 focus:bg-white focus:ring-2 focus:ring-teal-100"
+          className="h-10 w-full rounded-lg border border-slate-200/90 bg-slate-100/80 pl-9 pr-3 text-sm text-slate-800 outline-none transition focus:border-emerald-600 focus:bg-white focus:ring-2 focus:ring-emerald-100"
         />
         <kbd className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded border border-slate-200 bg-white px-1.5 py-0.5 text-[10px] text-slate-400">⌘ K</kbd>
       </div>

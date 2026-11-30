@@ -58,7 +58,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
 
   return (
     <TooltipProvider delayDuration={250}>
-      <div className="min-h-screen bg-slate-50/80">
+      <div className="min-h-screen bg-[var(--surface-canvas)]">
         <Sidebar collapsed={collapsed} mobileOpen={mobileOpen} onCollapsedChange={() => setCollapsed((value) => !value)} onMobileClose={() => setMobileOpen(false)} />
         <div className={cn("min-h-screen transition-[padding] duration-200", collapsed ? "lg:pl-[76px]" : "lg:pl-[260px]")}>
           <TopHeader onMenuOpen={() => setMobileOpen(true)} />

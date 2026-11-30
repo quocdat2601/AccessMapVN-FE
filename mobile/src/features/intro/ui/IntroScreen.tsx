@@ -322,10 +322,10 @@ export default function IntroScreen() {
                     { transform: [{ scale: logoScale }, { rotate: logoSpin }] },
                   ]}
                 >
-                  <MaterialCommunityIcons
-                    name="wheelchair-accessibility"
-                    size={22}
-                    color={COLORS.surface}
+                  <Image
+                    source={branding.logo}
+                    style={styles.logoImage}
+                    resizeMode="contain"
                   />
                 </Animated.View>
               </View>
@@ -509,18 +509,21 @@ const styles = StyleSheet.create({
   },
   logoBadge: {
     alignItems: 'center',
-    backgroundColor: branding.colors.primary,
-    borderColor: COLORS.accentSoft,
-    borderRadius: 20,
-    borderWidth: 2,
-    height: 40,
+    backgroundColor: 'transparent',
+    borderRadius: 12,
+    height: 44,
     justifyContent: 'center',
+    overflow: 'hidden',
     shadowColor: branding.colors.primaryDark,
     shadowOffset: { height: 3, width: 0 },
     shadowOpacity: 0.2,
     shadowRadius: 6,
-    width: 40,
+    width: 44,
     elevation: 3,
+  },
+  logoImage: {
+    height: 44,
+    width: 44,
   },
   brandName: {
     color: COLORS.title,

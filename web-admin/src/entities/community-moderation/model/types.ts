@@ -39,7 +39,10 @@ export type ReportReason =
   | "MissingFeature"
   | "OutdatedInformation"
   | "Other"
-  | "WrongAddressOrPin";
+  | "WrongAddressOrPin"
+  | "DuplicateLocation"
+  | "MisleadingEvidence"
+  | "CommentViolation";
 
 export type ReportResolution =
   | "BaselineRetained"
@@ -101,6 +104,11 @@ export interface DisputeVoteSummary {
   voterDisplayName?: string;
   voterReputationTier?: string;
   voterReputationScore?: number;
+  evidenceMediaIds?: string[];
+  evidenceMediaUrls?: string[];
+  aiConfidence?: number;
+  gpsDistanceMeters?: number;
+  aiSummary?: string;
 }
 
 export interface DisputeRelatedReport {
@@ -175,8 +183,12 @@ export interface ReportQueueItem {
 export interface ReportEvidence {
   id: string;
   description?: string;
+  mediaIds?: string[];
   mediaUrl?: string;
   mediaContentType?: string;
+  aiConfidence?: number;
+  gpsDistanceMeters?: number;
+  aiSummary?: string;
   createdAt: string;
 }
 
@@ -207,9 +219,29 @@ export interface ReportDetail extends ReportQueueItem {
   resolution?: ReportResolution;
   publicResolutionNote?: string;
   locationMetadataVersion?: number;
+  locationStatus?: string;
   currentAddress?: string;
   currentLatitude?: number;
   currentLongitude?: number;
+  currentFeatures?: Array<{
+    featureId: string;
+    featureType: AccessibilityFeatureType;
+    currentStatus: string;
+    version: number;
+    updatedAt: string;
+  }>;
+  currentMedia?: Array<{
+    mediaId: string;
+    submissionId: string;
+    url?: string;
+    createdAt: string;
+  }>;
+  recentComments?: Array<{
+    commentId: string;
+    authorName: string;
+    body: string;
+    createdAt: string;
+  }>;
   evidence: ReportEvidence[];
   history: ReportHistoryEntry[];
   version: number;

@@ -36,14 +36,14 @@ export function PriorityList({ items, workflow, isLoading }: { items?: PriorityI
               const meta = typeMeta[item.type];
               const Icon = meta.icon;
               return (
-                <div key={item.id} className="group flex items-center gap-2.5 rounded-lg px-2 py-2 transition hover:bg-slate-50">
+                <div key={item.id} className="group flex items-center gap-2.5 rounded-lg px-2 py-2 transition hover:bg-emerald-50/45">
                   <div className={`grid size-8 shrink-0 place-items-center rounded-lg ${meta.className}`}><Icon className="size-4" /></div>
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-1.5"><p className="truncate text-xs font-bold text-slate-900">{item.title}</p><Badge variant={item.priority === "high" ? "red" : "amber"} className="shrink-0 px-1.5 py-0 text-[9px]">{item.priority === "high" ? "Khẩn" : "Chú ý"}</Badge></div>
                     <p className="mt-0.5 truncate text-[11px] text-slate-500">{item.context}</p>
                     <p className="mt-0.5 text-[10px] font-medium text-slate-400">{item.waitingTime}</p>
                   </div>
-                  <Link href={item.href} className={buttonVariants({ variant: "outline", size: "sm", className: "hidden px-2.5 sm:inline-flex" })}>{item.actionLabel}<ArrowUpRight className="size-3" /></Link>
+                  <Link href={item.href} className={buttonVariants({ variant: "outline", size: "sm", className: "hidden border-emerald-200 bg-emerald-50/70 px-2.5 text-emerald-800 hover:border-emerald-700 hover:bg-emerald-700 hover:text-white sm:inline-flex" })}>{item.actionLabel}<ArrowUpRight className="size-3" /></Link>
                   <Link href={item.href} aria-label={item.actionLabel} className="grid size-8 shrink-0 place-items-center rounded-md text-slate-400 hover:bg-slate-100 hover:text-teal-700 sm:hidden"><ArrowUpRight className="size-4" /></Link>
                 </div>
               );
