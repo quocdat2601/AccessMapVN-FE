@@ -519,6 +519,36 @@ export function AuthProvider({ children }: PropsWithChildren) {
   useEffect(() => {
     let mounted = true;
     let subscription: { unsubscribe: () => void } | null = null;
+    let linkingSubscription: { remove: () => void } | null = null;
+
+    async function handleAuthDeepLink(url: string) {
+      if (!mounted || !isSupabaseConfigured || !url || url.includes('auth/google/callback')) {
+        return;
+      }
+      try {
+        const parsed = new URL(url);
+        const hashParams = new URLSearchParams(parsed.hash.replace(/^#/, ''));
+        const type = hashParams.get('type') || parsed.searchParams.get('type');
+        const accessToken =
+          hashParams.get('access_token') || parsed.searchParams.get('access_token');
+        const refreshToken =
+          hashParams.get('refresh_token') || parsed.searchParams.get('refresh_token');
+        const code = parsed.searchParams.get('code') || hashParams.get('code');
+
+        if (type === 'recovery' && accessToken && refreshToken) {
+          const { error } = await supabase.auth.setSession({
+            access_token: accessToken,
+            refresh_token: refreshToken,
+          });
+          if (!error && mounted) setPasswordRecoveryPending(true);
+        } else if (type === 'recovery' && code) {
+          const { error } = await supabase.auth.exchangeCodeForSession(code);
+          if (!error && mounted) setPasswordRecoveryPending(true);
+        }
+      } catch {
+        // Ignore malformed deep link URLs
+      }
+    }
 
     async function bootstrapAuth() {
       try {
@@ -552,6 +582,14 @@ export function AuthProvider({ children }: PropsWithChildren) {
             }
           });
           subscription = listener.data.subscription;
+
+          const initialUrl = await Linking.getInitialURL();
+          if (initialUrl) {
+            await handleAuthDeepLink(initialUrl);
+          }
+          linkingSubscription = Linking.addEventListener('url', ({ url }) => {
+            void handleAuthDeepLink(url);
+          });
         }
       } finally {
         if (mounted) setIsLoading(false);
@@ -563,6 +601,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
     return () => {
       mounted = false;
       subscription?.unsubscribe();
+      linkingSubscription?.remove();
     };
     // Run initial session hydration once on mount.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -960,10 +999,14 @@ export function AuthProvider({ children }: PropsWithChildren) {
     }
     const pwErr = validatePasswordRule(newPassword);
     if (pwErr) throw new Error(pwErr);
-    const { error } = await supabase.auth.updateUser({ password: newPassword });
+    const { data, error } = await supabase.auth.updateUser({ password: newPassword });
     if (error) throw new Error(mapAuthErrorMessage(error, 'Không thể cập nhật mật khẩu mới.'));
     setPasswordRecoveryPending(false);
-  }, []);
+    const recoveredEmail = data?.user?.email || session?.user?.email || backendUser?.email;
+    if (recoveredEmail) {
+      await signIn(recoveredEmail, newPassword).catch(() => {});
+    }
+  }, [backendUser?.email, session?.user?.email, signIn]);
 
   const signOut = useCallback(async () => {
     const storedToken = await getStoredBackendTokens();

@@ -52,6 +52,10 @@ function RootStackNavigator() {
         name="login"
         options={{ animation: reduceMotion ? 'none' : 'slide_from_bottom' }}
       />
+      <Stack.Screen
+        name="auth/google/callback"
+        options={{ animation: 'none' }}
+      />
     </Stack>
   );
 }
