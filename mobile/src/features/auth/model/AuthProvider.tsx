@@ -23,6 +23,7 @@ import {
 } from '@/shared/api/client';
 import { isSupabaseConfigured, supabase } from '@/shared/lib/supabase';
 import { setContributionsUserId } from '@/entities/contribution/model/store';
+import { unregisterPushEndpointOnSignOut } from '@/features/notifications/model/pushNotificationService';
 import { setFavoritesUserId } from './favoritesStorage';
 
 export interface UserProfile {
@@ -1075,6 +1076,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
   const signOut = useCallback(async () => {
     const storedToken = await getStoredBackendTokens();
     if (storedToken?.accessToken) {
+      await unregisterPushEndpointOnSignOut().catch(() => {});
       await apiClient.post('/api/v1/auth/logout', undefined, { auth: 'required' }).catch(() => {});
       await setStoredBackendTokens(null);
     }

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { Image, Platform, StatusBar, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
@@ -6,6 +6,10 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { branding } from '@/shared/config/branding';
 import { Colors } from '@/shared/theme';
 import { useAuth } from '@/features/auth';
+import {
+  NotificationCenterModal,
+  subscribeNotificationInbox,
+} from '@/features/notifications';
 
 interface HeaderBarProps {
   onNotificationPress?: () => void;
@@ -21,6 +25,22 @@ export function HeaderBar({ onNotificationPress, onProfilePress }: HeaderBarProp
   );
   const router = useRouter();
   const { isGuest, userProfile } = useAuth();
+  const [unreadCount, setUnreadCount] = useState(0);
+  const [inboxVisible, setInboxVisible] = useState(false);
+
+  useEffect(() => {
+    return subscribeNotificationInbox((items) => {
+      setUnreadCount(items.filter((item) => !item.read).length);
+    });
+  }, []);
+
+  const handleNotificationPress = () => {
+    if (onNotificationPress) {
+      onNotificationPress();
+      return;
+    }
+    setInboxVisible(true);
+  };
 
   const handleProfilePress = () => {
     if (onProfilePress) {
@@ -65,13 +85,13 @@ export function HeaderBar({ onNotificationPress, onProfilePress }: HeaderBarProp
         <View style={styles.rightSection}>
           <TouchableOpacity
             style={styles.iconButton}
-            onPress={onNotificationPress}
+            onPress={handleNotificationPress}
             accessibilityRole="button"
-            accessibilityLabel="Thông báo"
+            accessibilityLabel={unreadCount > 0 ? `Thông báo (${unreadCount} chưa đọc)` : 'Thông báo'}
             activeOpacity={0.7}
           >
             <Ionicons name="notifications-outline" size={22} color={Colors.textPrimary} />
-            <View style={styles.notificationDot} />
+            {unreadCount > 0 ? <View style={styles.notificationDot} /> : null}
           </TouchableOpacity>
 
           <TouchableOpacity
@@ -92,6 +112,10 @@ export function HeaderBar({ onNotificationPress, onProfilePress }: HeaderBarProp
           </TouchableOpacity>
         </View>
       </View>
+      <NotificationCenterModal
+        visible={inboxVisible}
+        onClose={() => setInboxVisible(false)}
+      />
     </View>
   );
 }

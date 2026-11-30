@@ -4,6 +4,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { AuthProvider } from '@/features/auth';
 import { AccessibilityProvider, useAccessibility } from '@/features/accessibility';
+import { NotificationBootstrap } from '@/features/notifications';
 import { ToastProvider } from '@/shared/ui/ToastProvider';
 
 function RootStackNavigator() {
@@ -67,6 +68,7 @@ export default function RootLayout() {
         <AccessibilityProvider>
           <SafeAreaProvider>
             <ToastProvider>
+              <NotificationBootstrap />
               <RootStackNavigator />
               <StatusBar style="auto" />
             </ToastProvider>
