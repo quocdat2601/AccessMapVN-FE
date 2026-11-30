@@ -1,7 +1,28 @@
 import * as Location from 'expo-location';
 import { Platform } from 'react-native';
 import { apiClient } from '@/shared/api/client';
-import type { BoundingBox, GeocodeResult, PlaceDto, PoiCategory } from '../model/types';
+import type {
+  BoundingBox,
+  DiscoveryMatchingLabel,
+  GeocodeResult,
+  PlaceAdvisoryDto,
+  PlaceDto,
+  PlaceSurroundingsDto,
+  PoiCategory,
+  ScopeMatchingReasonDto,
+} from '../model/types';
+
+export interface DiscoveryFeatureCondition {
+  featureType: string;
+  desiredStatus: 'Available';
+}
+
+export interface DiscoveryCriteriaPayload {
+  requiredFeatures: DiscoveryFeatureCondition[];
+  preferredFeatures: DiscoveryFeatureCondition[];
+  travelingAlone?: boolean;
+  requestedFloor?: number | null;
+}
 
 const ENABLE_MOCK_ACCESSIBILITY = process.env.EXPO_PUBLIC_ENABLE_MOCK_ACCESSIBILITY === 'true';
 
@@ -87,13 +108,22 @@ function mapPlaceDto(p: any, defaultScoreOnHasData = 80): PlaceDto {
     has_accessible_elevator: hasElevator,
     has_accessible_parking: Boolean(p.hasAccessibleParking ?? p.has_accessible_parking),
     has_step_free: Boolean(
-      p.hasStepFree ?? p.has_step_free ?? hasRamp ?? p.has_ramp ?? p.doorWidthOk ?? p.door_width_ok
+      p.hasStepFree ?? p.has_step_free ?? (hasRamp || hasDoor || Boolean(p.has_ramp ?? p.doorWidthOk ?? p.door_width_ok))
     ),
     last_verified_at: featuresList[0]?.verifiedAt ?? p.lastVerifiedAt ?? p.last_verified_at ?? null,
     review_count: Number(
       p.reviewCount ?? p.review_count ?? p.confirmationsCount ?? p.evidenceCount ?? (featuresList.length > 0 ? featuresList.length : 0)
     ),
     report_count: Number(p.reportCount ?? p.report_count ?? p.activeDisputeCount ?? p.disputeCount ?? 0),
+    matching_label: (p.label ?? null) as DiscoveryMatchingLabel,
+    matching_degraded: Boolean(p.degraded),
+    matched_scope_ids: Array.isArray(p.matchedScopeIds) ? p.matchedScopeIds.map(String) : undefined,
+    scope_matching_reasons: Array.isArray(p.reasons)
+      ? (p.reasons as ScopeMatchingReasonDto[])
+      : undefined,
+    advisories: Array.isArray(p.advisories)
+      ? (p.advisories as PlaceAdvisoryDto[])
+      : undefined,
     legacy_feature_values: {
       ramp: featuresList.length > 0 ? hasRamp : nullableBoolean(p.hasRamp, p.has_ramp),
       entranceDoor: hasDoor,
@@ -106,6 +136,40 @@ function mapPlaceDto(p: any, defaultScoreOnHasData = 80): PlaceDto {
       tactilePaving: nullableBoolean(p.hasTactilePaving, p.has_tactile_paving),
     },
   };
+}
+
+async function fetchDiscoveryPage(
+  lat: number,
+  lng: number,
+  radiusMeters: number,
+  pageSize: number,
+  cursor?: string,
+  criteria?: DiscoveryCriteriaPayload
+): Promise<{ items: any[]; nextCursor?: string } | null> {
+  const clampedRadius = Math.min(20000, Math.max(100, Math.round(radiusMeters)));
+  const clampedPageSize = Math.min(50, Math.max(1, Math.round(pageSize)));
+  const raw = await apiClient.post<any>(
+    '/api/v1/locations/discover/search',
+    {
+      area: {
+        latitude: lat,
+        longitude: lng,
+        radiusMeters: clampedRadius,
+      },
+      requiredFeatures: criteria?.requiredFeatures ?? [],
+      preferredFeatures: criteria?.preferredFeatures ?? [],
+      travelingAlone: Boolean(criteria?.travelingAlone),
+      requestedFloor: criteria?.requestedFloor ?? null,
+      pageSize: clampedPageSize,
+      cursor: cursor ?? null,
+    },
+    { auth: 'none' }
+  );
+  const items = Array.isArray(raw) ? raw : Array.isArray(raw?.items) ? raw.items : null;
+  if (!items) return null;
+  const nextCursor =
+    typeof raw?.nextCursor === 'string' && raw.nextCursor.trim() ? raw.nextCursor : undefined;
+  return { items, nextCursor };
 }
 
 async function fetchSearchPage(
@@ -133,12 +197,28 @@ async function fetchSearchPage(
   return { items, nextCursor };
 }
 
+async function fetchRegionPage(
+  lat: number,
+  lng: number,
+  radiusMeters: number,
+  limit: number,
+  cursor?: string,
+  criteria?: DiscoveryCriteriaPayload
+): Promise<{ items: any[]; nextCursor?: string } | null> {
+  try {
+    return await fetchDiscoveryPage(lat, lng, radiusMeters, limit, cursor, criteria);
+  } catch {
+    return await fetchSearchPage(lat, lng, radiusMeters, Math.min(limit, 50), cursor);
+  }
+}
+
 export async function fetchPlacesInBBox(
   bbox: BoundingBox,
   zoomLevel: number = 14,
-  categories?: string[]
+  categories?: string[],
+  discoveryCriteria?: DiscoveryCriteriaPayload
 ): Promise<PlaceDto[]> {
-  const PAGE_LIMIT = 20;
+  const PAGE_LIMIT = 50;
   const centerLat = (bbox.north + bbox.south) / 2;
   const centerLng = (bbox.east + bbox.west) / 2;
   const latSpan = Math.abs(bbox.north - bbox.south);
@@ -154,9 +234,11 @@ export async function fetchPlacesInBBox(
         [bbox.south + latSpan * 0.75, bbox.west + lngSpan * 0.25],
         [bbox.south + latSpan * 0.75, bbox.west + lngSpan * 0.75],
       ];
-      const quadrantRadius = Math.min(2500, Math.max(500, Math.round((latSpan * 111320) / 3)));
+      const quadrantRadius = Math.min(20000, Math.max(500, Math.round((latSpan * 111320) / 3)));
       const settled = await Promise.allSettled(
-        points.map(([lat, lng]) => fetchSearchPage(lat, lng, quadrantRadius, PAGE_LIMIT))
+        points.map(([lat, lng]) =>
+          fetchRegionPage(lat, lng, quadrantRadius, PAGE_LIMIT, undefined, discoveryCriteria)
+        )
       );
       const fulfilled = settled.filter(
         (res): res is PromiseFulfilledResult<{ items: any[]; nextCursor?: string } | null> =>
@@ -187,7 +269,14 @@ export async function fetchPlacesInBBox(
       for (let page = 0; page < MAX_PAGES; page += 1) {
         let pageResult: { items: any[]; nextCursor?: string } | null;
         try {
-          pageResult = await fetchSearchPage(centerLat, centerLng, radiusMeters, PAGE_LIMIT, cursor);
+          pageResult = await fetchRegionPage(
+            centerLat,
+            centerLng,
+            radiusMeters,
+            PAGE_LIMIT,
+            cursor,
+            discoveryCriteria
+          );
         } catch (err) {
           if (page === 0) throw err;
           break;
@@ -243,6 +332,22 @@ export async function fetchPlaceById(id: string): Promise<PlaceDto | null> {
     }
     if (!p || !(p.locationId ?? p.id)) return null;
     return mapPlaceDto(p, 85);
+  } catch {
+    return null;
+  }
+}
+
+export async function fetchPlaceSurroundings(placeId: string): Promise<PlaceSurroundingsDto | null> {
+  try {
+    const raw = await apiClient.get<any>(
+      `/api/v1/locations/${encodeURIComponent(placeId)}/surroundings`,
+      { auth: 'none' }
+    );
+    if (!raw || typeof raw !== 'object') return null;
+    return {
+      locationId: String(raw.locationId ?? placeId),
+      observations: Array.isArray(raw.observations) ? raw.observations : [],
+    };
   } catch {
     return null;
   }

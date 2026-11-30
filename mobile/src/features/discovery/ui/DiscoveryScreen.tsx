@@ -1,5 +1,5 @@
 import { ContributionHistorySheet } from '@/entities/contribution/ui/ContributionHistorySheet';
-import { unifiedSearch, type GeocodeResult, type PlaceDto } from '@/entities/place';
+import { fetchPlaceById, unifiedSearch, type GeocodeResult, type PlaceDto } from '@/entities/place';
 import { S901_CENTER } from '@/entities/place/model/mockS901Places';
 import { useAuth } from '@/features/auth';
 import {
@@ -35,9 +35,16 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import { toBackendDiscoveryCriteria } from '../model/accessibilityFilter';
 import { useMapRegion } from '../model/hooks/useMapRegion';
 import { useNearbyPlaces } from '../model/hooks/useNearbyPlaces';
 import { useUserLocation } from '../model/hooks/useUserLocation';
+import {
+  clearRecentPlaces,
+  getRecentPlaces,
+  recordRecentPlace,
+  type RecentPlaceItem,
+} from '../model/recentPlacesStorage';
 import {
   AccessibilityFilterModal,
   DEFAULT_ACCESSIBILITY_FILTERS,
@@ -85,20 +92,26 @@ export function DiscoveryScreen({
   const [osmPlace, setOsmPlace] = useState<PlaceDto | null>(null);
   const [showHistory, setShowHistory] = useState(false);
   const [showLoginModal, setShowLoginModal] = useState(false);
+  const [recentPlaces, setRecentPlaces] = useState<RecentPlaceItem[]>([]);
   const { user } = useAuth();
   const { location } = useUserLocation();
   const { bbox, isZoomedOut, onRegionDidChange, initialRegion } = useMapRegion(location);
+
+  const [selectedCategory, setSelectedCategory] = useState<string>('all');
+  const [accessibilityFilters, setAccessibilityFilters] =
+    useState<AccessibilityFilterState>(DEFAULT_ACCESSIBILITY_FILTERS);
+  const discoveryCriteria = useMemo(
+    () => toBackendDiscoveryCriteria(accessibilityFilters),
+    [accessibilityFilters]
+  );
+
   const {
     places,
     selectedPlace,
     selectedId,
     selectPlace,
     refresh,
-  } = useNearbyPlaces(bbox);
-
-  const [selectedCategory, setSelectedCategory] = useState<string>('all');
-  const [accessibilityFilters, setAccessibilityFilters] =
-    useState<AccessibilityFilterState>(DEFAULT_ACCESSIBILITY_FILTERS);
+  } = useNearbyPlaces(bbox, discoveryCriteria);
   const [showAccessibilityModal, setShowAccessibilityModal] = useState<boolean>(false);
   const [showLegend, setShowLegend] = useState<boolean>(false);
   const [mapHeading, setMapHeading] = useState<number>(0);
@@ -264,7 +277,58 @@ export function DiscoveryScreen({
 
   useEffect(() => {
     onActivePlaceChange?.(Boolean(activePlace));
+    if (
+      activePlace &&
+      activePlace.id &&
+      !activePlace.id.startsWith('search-') &&
+      !activePlace.id.startsWith('osm-')
+    ) {
+      void recordRecentPlace(activePlace).then(setRecentPlaces);
+    }
   }, [activePlace, onActivePlaceChange]);
+
+  useEffect(() => {
+    void getRecentPlaces().then(setRecentPlaces);
+  }, []);
+
+  const handleSelectRecentPlace = useCallback(
+    async (recent: RecentPlaceItem) => {
+      hasCenteredUser.current = true;
+      setShowResults(false);
+      setIsSearchFocused(false);
+      Keyboard.dismiss();
+
+      const existing = places.find((p) => p.id === recent.id);
+      const fallbackPlace: PlaceDto = existing ?? {
+        id: recent.id,
+        name: recent.name,
+        category: recent.category || 'other',
+        address: recent.address ?? null,
+        lng: recent.lng,
+        lat: recent.lat,
+        has_ramp: false,
+        has_elevator: false,
+        has_tactile_paving: false,
+        has_accessible_restroom: false,
+        door_width_ok: false,
+        accessibility_score: -1,
+        accessibility_note: null,
+      };
+
+      setOsmPlace(fallbackPlace);
+      selectPlace(recent.id);
+      mapViewRef.current?.flyTo(recent.lng, recent.lat, 17);
+
+      try {
+        const hydrated = await fetchPlaceById(recent.id);
+        if (hydrated) {
+          setOsmPlace(hydrated);
+          selectPlace(hydrated.id);
+        }
+      } catch {}
+    },
+    [places, selectPlace]
+  );
   const hasCenteredUser = useRef(false);
 
   const focusFavoriteOnMap = useCallback(
@@ -503,20 +567,71 @@ export function DiscoveryScreen({
             isSearching={isSearching}
           />
 
-          {/* Quick suggestions when search is focused and query is empty */}
+          {/* Recent places & Quick suggestions when search is focused and query is empty */}
           {isSearchFocused && searchQuery.trim().length === 0 && (
-            <View style={styles.resultsDropdown}>
+            <ScrollView
+              style={styles.resultsDropdown}
+              contentContainerStyle={styles.resultsDropdownContent}
+              keyboardShouldPersistTaps="handled"
+              nestedScrollEnabled
+              showsVerticalScrollIndicator={true}
+            >
+              {recentPlaces.length > 0 && (
+                <>
+                  <View style={styles.suggestionsHeader}>
+                    <Text style={styles.suggestionsHeaderText}>ĐỊA ĐIỂM XEM GẦN ĐÂY</Text>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+                      <TouchableOpacity
+                        onPress={() => {
+                          void clearRecentPlaces().then(() => setRecentPlaces([]));
+                        }}
+                        hitSlop={10}
+                      >
+                        <Text style={styles.suggestionsCloseText}>Xóa</Text>
+                      </TouchableOpacity>
+                      <TouchableOpacity
+                        onPress={() => {
+                          setIsSearchFocused(false);
+                          Keyboard.dismiss();
+                        }}
+                        hitSlop={10}
+                      >
+                        <Text style={styles.suggestionsCloseText}>Đóng</Text>
+                      </TouchableOpacity>
+                    </View>
+                  </View>
+                  {recentPlaces.slice(0, 6).map((item) => (
+                    <TouchableOpacity
+                      key={`recent-${item.id}`}
+                      style={styles.resultItem}
+                      onPress={() => void handleSelectRecentPlace(item)}
+                      activeOpacity={0.7}
+                    >
+                      <Ionicons name="time-outline" size={18} color={Colors.primary} style={styles.resultIcon} />
+                      <View style={styles.resultTextContainer}>
+                        <Text style={styles.resultName} numberOfLines={1}>{item.name}</Text>
+                        <Text style={styles.resultAddress} numberOfLines={1}>
+                          {item.address || 'Đã xem gần đây'}
+                        </Text>
+                      </View>
+                    </TouchableOpacity>
+                  ))}
+                </>
+              )}
+
               <View style={styles.suggestionsHeader}>
                 <Text style={styles.suggestionsHeaderText}>GỢI Ý TÌM KIẾM NHANH</Text>
-                <TouchableOpacity
-                  onPress={() => {
-                    setIsSearchFocused(false);
-                    Keyboard.dismiss();
-                  }}
-                  hitSlop={10}
-                >
-                  <Text style={styles.suggestionsCloseText}>Đóng</Text>
-                </TouchableOpacity>
+                {recentPlaces.length === 0 ? (
+                  <TouchableOpacity
+                    onPress={() => {
+                      setIsSearchFocused(false);
+                      Keyboard.dismiss();
+                    }}
+                    hitSlop={10}
+                  >
+                    <Text style={styles.suggestionsCloseText}>Đóng</Text>
+                  </TouchableOpacity>
+                ) : null}
               </View>
               {QUICK_SEARCH_SUGGESTIONS.map((item) => (
                 <TouchableOpacity
@@ -540,7 +655,7 @@ export function DiscoveryScreen({
                   </View>
                 </TouchableOpacity>
               ))}
-            </View>
+            </ScrollView>
           )}
 
           {showResults && searchResults.length > 0 && (

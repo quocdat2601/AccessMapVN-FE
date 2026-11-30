@@ -1,7 +1,15 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { fetchPlacesInBBox, type BoundingBox, type PlaceDto } from '@/entities/place';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  fetchPlacesInBBox,
+  type BoundingBox,
+  type DiscoveryCriteriaPayload,
+  type PlaceDto,
+} from '@/entities/place';
 
-export function useNearbyPlaces(bbox: BoundingBox | null) {
+export function useNearbyPlaces(
+  bbox: BoundingBox | null,
+  discoveryCriteria?: DiscoveryCriteriaPayload
+) {
   const [places, setPlaces] = useState<PlaceDto[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -10,10 +18,12 @@ export function useNearbyPlaces(bbox: BoundingBox | null) {
   const cacheRef = useRef<Map<string, PlaceDto>>(new Map());
   const lastFetchedBox = useRef<BoundingBox | null>(null);
   const lastFetchCappedRef = useRef<boolean>(false);
+  const criteriaKey = useMemo(() => JSON.stringify(discoveryCriteria ?? null), [discoveryCriteria]);
+  const lastCriteriaKeyRef = useRef<string>(criteriaKey);
 
   const selectedPlace = places.find((p) => p.id === selectedId) ?? null;
 
-  const fetchPlaces = useCallback(async (box: BoundingBox) => {
+  const fetchPlaces = useCallback(async (box: BoundingBox, criteria?: DiscoveryCriteriaPayload) => {
     const latSpan = Math.abs(box.north - box.south);
     const lngSpan = Math.abs(box.east - box.west);
     const prevBox = lastFetchedBox.current;
@@ -62,7 +72,7 @@ export function useNearbyPlaces(bbox: BoundingBox | null) {
     setLoading(true);
     setError(null);
     try {
-      const data = await fetchPlacesInBBox(requestBox);
+      const data = await fetchPlacesInBBox(requestBox, 14, undefined, criteria);
       const isCapped = data.length >= 20;
       lastFetchCappedRef.current = isCapped;
       lastFetchedBox.current = isCapped ? box : requestBox;
@@ -90,23 +100,30 @@ export function useNearbyPlaces(bbox: BoundingBox | null) {
   }, []);
 
   useEffect(() => {
+    if (lastCriteriaKeyRef.current !== criteriaKey) {
+      lastCriteriaKeyRef.current = criteriaKey;
+      cacheRef.current.clear();
+      lastFetchedBox.current = null;
+      lastFetchCappedRef.current = false;
+    }
+
     if (bbox) {
-      fetchPlaces(bbox);
+      fetchPlaces(bbox, discoveryCriteria);
     } else {
       // Keep previously cached places before first bbox settles
       setPlaces(Array.from(cacheRef.current.values()));
       lastFetchedBox.current = null;
       lastFetchCappedRef.current = false;
     }
-  }, [bbox, fetchPlaces]);
+  }, [bbox, criteriaKey, discoveryCriteria, fetchPlaces]);
 
   const refresh = useCallback(() => {
     lastFetchedBox.current = null;
     lastFetchCappedRef.current = false;
     if (bbox) {
-      fetchPlaces(bbox);
+      fetchPlaces(bbox, discoveryCriteria);
     }
-  }, [bbox, fetchPlaces]);
+  }, [bbox, discoveryCriteria, fetchPlaces]);
 
   return {
     places,

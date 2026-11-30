@@ -276,6 +276,7 @@ interface BackendLoginTokensResponse {
 }
 
 const VALID_BACKEND_PROFILES = new Set(['wheelchair', 'limited_mobility', 'elderly', 'stroller']);
+let lastPreferenceVersion: number | null = null;
 
 function featureCriterionToFeatureType(key: string): string | null {
   switch (key) {
@@ -314,27 +315,40 @@ function featureTypeToCriterionKey(featureType: unknown): string | null {
 function toBackendPreferencePayload(filters: Record<string, unknown>) {
   const preset = String(filters.preset ?? '');
   const mobilityProfile = VALID_BACKEND_PROFILES.has(preset) ? preset : 'limited_mobility';
-  const defaultRequiredFeatures: Array<{ featureType: string; desiredStatus: string }> = [];
-  const defaultPreferredFeatures: Array<{ featureType: string; desiredStatus: string }> = [];
+  const requiredSet = new Set<string>();
+  const preferredSet = new Set<string>();
 
   for (const [key, level] of Object.entries(filters)) {
     const featureType = featureCriterionToFeatureType(key);
     if (!featureType) continue;
-    if (level === 'required') defaultRequiredFeatures.push({ featureType, desiredStatus: 'Available' });
-    else if (level === 'preferred') defaultPreferredFeatures.push({ featureType, desiredStatus: 'Available' });
+    if (level === 'required') {
+      requiredSet.add(featureType);
+      preferredSet.delete(featureType);
+    } else if (level === 'preferred' && !requiredSet.has(featureType)) {
+      preferredSet.add(featureType);
+    }
   }
 
   return {
     mobilityProfile,
-    defaultRequiredFeatures,
-    defaultPreferredFeatures,
+    defaultRequiredFeatures: Array.from(requiredSet).map((featureType) => ({
+      featureType,
+      desiredStatus: 'Available',
+    })),
+    defaultPreferredFeatures: Array.from(preferredSet).map((featureType) => ({
+      featureType,
+      desiredStatus: 'Available',
+    })),
     consent: true,
-    expectedVersion: null,
+    expectedVersion: lastPreferenceVersion,
   };
 }
 
 function fromBackendPreferenceView(raw: any): Record<string, unknown> | null {
   if (!raw || typeof raw !== 'object') return null;
+  if (typeof raw.version === 'number') {
+    lastPreferenceVersion = raw.version;
+  }
   if (!('mobilityProfile' in raw) && !('defaultRequiredFeatures' in raw)) {
     return raw as Record<string, unknown>;
   }
@@ -356,7 +370,11 @@ export async function fetchUserAccessibilityPreferences(): Promise<Record<string
   try {
     const raw = await apiClient.get<any>('/api/v1/me/accessibility-preference', { auth: 'optional' });
     return fromBackendPreferenceView(raw);
-  } catch {
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404) {
+      lastPreferenceVersion = null;
+      return null;
+    }
     return await apiClient.get<Record<string, unknown>>('/api/v1/users/me/preferences', {
       auth: 'optional',
     });
@@ -364,10 +382,29 @@ export async function fetchUserAccessibilityPreferences(): Promise<Record<string
 }
 
 export async function saveUserAccessibilityPreferences(filters: Record<string, unknown>): Promise<void> {
+  const payload = toBackendPreferencePayload(filters);
+  const isResetToNone =
+    String(filters.preset ?? 'none') === 'none' &&
+    payload.defaultRequiredFeatures.length === 0 &&
+    payload.defaultPreferredFeatures.length === 0;
+
   try {
-    await apiClient.put('/api/v1/me/accessibility-preference', toBackendPreferencePayload(filters), {
+    if (isResetToNone) {
+      await apiClient.delete('/api/v1/me/accessibility-preference', { auth: 'optional' });
+      lastPreferenceVersion = null;
+      return;
+    }
+
+    const res = await apiClient.put<any>('/api/v1/me/accessibility-preference', payload, {
       auth: 'optional',
     });
+    if (res && typeof res.version === 'number') {
+      lastPreferenceVersion = res.version;
+    } else if (typeof lastPreferenceVersion === 'number') {
+      lastPreferenceVersion += 1;
+    } else {
+      lastPreferenceVersion = 1;
+    }
   } catch {
     await apiClient.put('/api/v1/users/me/preferences', filters, { auth: 'optional' }).catch(() => {});
   }

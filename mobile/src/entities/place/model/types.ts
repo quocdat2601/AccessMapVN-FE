@@ -20,6 +20,39 @@ export enum AccessScopeKind {
   Unit = 4,
 }
 
+export type DiscoveryMatchingLabel =
+  | 'IndependentAccess'
+  | 'AssistedAccess'
+  | 'Inaccessible'
+  | 'InsufficientData'
+  | null;
+
+export interface PlaceAdvisoryDto {
+  startsAt: string;
+  endsAt: string;
+  reason: string;
+}
+
+export interface ScopeMatchingReasonDto {
+  scopeId: string;
+  scopeLabel?: string | null;
+  outcome: string;
+  unmetFeatures?: string[];
+}
+
+export interface PlaceSurroundingsObservationDto {
+  id?: string;
+  category?: string;
+  label?: string;
+  summary?: string;
+  observedAt?: string;
+}
+
+export interface PlaceSurroundingsDto {
+  locationId: string;
+  observations: PlaceSurroundingsObservationDto[];
+}
+
 export interface AccessScope {
   id: string;
   kind: AccessScopeKind;
@@ -56,6 +89,11 @@ export interface PlaceDto {
   review_count?: number;
   report_count?: number;
   isAddressLoading?: boolean;
+  matching_label?: DiscoveryMatchingLabel;
+  matching_degraded?: boolean;
+  matched_scope_ids?: string[];
+  scope_matching_reasons?: ScopeMatchingReasonDto[];
+  advisories?: PlaceAdvisoryDto[];
   legacy_feature_values?: {
     ramp: boolean | null;
     entranceDoor: boolean | null;

@@ -1,3 +1,4 @@
+import type { DiscoveryCriteriaPayload, DiscoveryFeatureCondition } from '@/entities/place/api/placesApi';
 import { AccessibilityFeatureType, type PlaceDto } from '@/entities/place/model/types';
 
 export type CriterionLevel = 'none' | 'preferred' | 'required';
@@ -249,6 +250,56 @@ function checkPlaceCriterion(place: PlaceDto, key: CriterionKey): boolean {
   }
 }
 
+const BACKEND_DISCOVERY_FEATURE_MAP: Partial<
+  Record<keyof AccessibilityFilterState, DiscoveryFeatureCondition['featureType']>
+> = {
+  ramp: 'Ramp',
+  wideEntrance: 'EntranceDoor',
+  elevatorMode: 'Elevator',
+  restroomMode: 'AccessibleRestroom',
+};
+
+/**
+ * Converts client AccessibilityFilterState into the Backend WF-03 DiscoveryCriteriaPayload,
+ * forwarding only the four feature types supported by POST /api/v1/locations/discover/search
+ * without duplicate feature types across requiredFeatures and preferredFeatures.
+ */
+export function toBackendDiscoveryCriteria(
+  filters: AccessibilityFilterState
+): DiscoveryCriteriaPayload {
+  const normalized = normalizeAccessibilityFilters(filters);
+  const selected = getSelectedCriteriaList(normalized);
+  const requiredSet = new Set<DiscoveryFeatureCondition['featureType']>();
+  const preferredSet = new Set<DiscoveryFeatureCondition['featureType']>();
+
+  for (const item of selected) {
+    const backendType = BACKEND_DISCOVERY_FEATURE_MAP[item.key];
+    if (!backendType) continue;
+    if (item.level === 'required') {
+      requiredSet.add(backendType);
+      preferredSet.delete(backendType);
+    } else if (item.level === 'preferred' && !requiredSet.has(backendType)) {
+      preferredSet.add(backendType);
+    }
+  }
+
+  const parsedFloor = normalized.targetFloor ? parseInt(normalized.targetFloor.trim(), 10) : NaN;
+  const requestedFloor = !Number.isNaN(parsedFloor) && parsedFloor >= 1 ? parsedFloor : null;
+
+  return {
+    requiredFeatures: Array.from(requiredSet).map((featureType) => ({
+      featureType,
+      desiredStatus: 'Available',
+    })),
+    preferredFeatures: Array.from(preferredSet).map((featureType) => ({
+      featureType,
+      desiredStatus: 'Available',
+    })),
+    travelingAlone: normalized.companion === 'assisted' ? false : true,
+    requestedFloor,
+  };
+}
+
 export function filterAndSortPlacesByAccessibility(
   places: PlaceDto[],
   filters: AccessibilityFilterState
@@ -260,9 +311,26 @@ export function filterAndSortPlacesByAccessibility(
   const floorNum = normalized.targetFloor ? parseInt(normalized.targetFloor.trim(), 10) : NaN;
 
   const filtered = places.filter((place) => {
-    for (const req of requiredCriteria) {
-      if (!checkPlaceCriterion(place, req.key)) {
+    const hasBackendDecision =
+      requiredCriteria.length > 0 &&
+      place.matching_label != null &&
+      !place.matching_degraded;
+
+    if (hasBackendDecision) {
+      if (place.matching_label !== 'IndependentAccess') {
         return false;
+      }
+      // Also enforce client-only criteria (stepFree, parking, tactile) that backend matching does not evaluate
+      for (const req of requiredCriteria) {
+        if (!BACKEND_DISCOVERY_FEATURE_MAP[req.key] && !checkPlaceCriterion(place, req.key)) {
+          return false;
+        }
+      }
+    } else {
+      for (const req of requiredCriteria) {
+        if (!checkPlaceCriterion(place, req.key)) {
+          return false;
+        }
       }
     }
 

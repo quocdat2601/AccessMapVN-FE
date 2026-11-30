@@ -23,7 +23,12 @@ import Animated, {
 } from 'react-native-reanimated';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Colors } from '@/shared/theme';
-import { fetchPlaceEvidence } from '@/entities/place';
+import {
+  fetchPlaceEvidence,
+  fetchPlaceSurroundings,
+  type DiscoveryMatchingLabel,
+  type PlaceSurroundingsDto,
+} from '@/entities/place';
 import { apiClient, resolveServiceUrl } from '@/shared/api/client';
 import { useAuth } from '@/features/auth';
 import { LoginRequiredModal } from '@/shared/ui/LoginRequiredModal';
@@ -87,29 +92,135 @@ const SPRING_CONFIG = {
   mass: 0.85,
 };
 
-function formatCategory(category: string): string {
+function formatCategory(category?: string | null): string {
+  const key = String(category ?? '')
+    .trim()
+    .toLowerCase()
+    .replace(/[\s-]+/g, '_');
+
   const map: Record<string, string> = {
-    parking: 'Bãi đỗ xe',
-    gps: 'Vị trí hiện tại',
-    hospital: 'Bệnh viện / Y tế',
-    clinic: 'Phòng khám',
-    pharmacy: 'Nhà thuốc',
+    // Ẩm thực & Giải khát
     cafe: 'Quán Cà phê',
+    coffee: 'Quán Cà phê',
     restaurant: 'Nhà hàng / Quán ăn',
+    food: 'Nhà hàng / Quán ăn',
+    food_court: 'Khu ẩm thực',
     fast_food: 'Đồ ăn nhanh',
-    mall: 'TT Thương mại',
-    market: 'Cửa hàng / Siêu thị',
+    bakery: 'Tiệm bánh',
+    bar: 'Quán bar / Đồ uống',
+    pub: 'Quán pub / Đồ uống',
+
+    // Mua sắm & Thương mại
+    mall: 'Trung tâm thương mại',
+    department_store: 'Cửa hàng bách hóa',
+    market: 'Chợ / Siêu thị',
+    marketplace: 'Chợ truyền thống',
     supermarket: 'Siêu thị',
     convenience: 'Cửa hàng tiện lợi',
-    hotel: 'Khách sạn / Lưu trú',
+    shop: 'Cửa hàng',
+    store: 'Cửa hàng',
+    retail: 'Cửa hàng bán lẻ',
+
+    // Y tế & Sức khỏe
+    hospital: 'Bệnh viện / Y tế',
+    clinic: 'Phòng khám / Trạm y tế',
+    doctors: 'Phòng khám bác sĩ',
+    dentist: 'Nha khoa',
+    pharmacy: 'Nhà thuốc',
+
+    // Công viên, Giải trí & Thể thao
+    park: 'Công viên',
+    garden: 'Công viên / Vườn hoa',
+    playground: 'Sân chơi',
+    picnic_site: 'Khu dã ngoại',
+    pitch: 'Sân thể thao',
+    sports_centre: 'Trung tâm thể thao',
+    stadium: 'Sân vận động',
+    swimming_pool: 'Hồ bơi',
+    fitness_centre: 'Phòng tập thể hình',
+    attraction: 'Điểm tham quan',
+    museum: 'Bảo tàng',
+    cinema: 'Rạp chiếu phim',
+    theatre: 'Nhà hát',
+    arts_centre: 'Trung tâm nghệ thuật',
+    viewpoint: 'Điểm ngắm cảnh',
+    monument: 'Di tích / Tượng đài',
+    memorial: 'Khu tưởng niệm',
+
+    // Giao thông & Tiện ích
+    parking: 'Bãi đỗ xe',
+    gps: 'Vị trí hiện tại',
     transit: 'Giao thông công cộng',
-    town_hall: 'Cơ quan hành chính',
+    bus_stop: 'Trạm xe buýt',
+    bus_station: 'Bến xe buýt',
+    station: 'Nhà ga / Trạm trung chuyển',
+    subway: 'Ga Metro / Tàu điện',
+    subway_entrance: 'Lối vào ga Metro',
+    train_station: 'Ga tàu hỏa',
+    ferry_terminal: 'Bến phà / Bến tàu',
+    fuel: 'Trạm xăng',
+    toilets: 'Nhà vệ sinh công cộng',
+
+    // Hành chính, Giáo dục & Lưu trú
+    town_hall: 'Ủy ban / Hành chính',
     government: 'Cơ quan nhà nước',
+    post_office: 'Bưu điện',
+    police: 'Công an / Cảnh sát',
+    courthouse: 'Tòa án',
+    embassy: 'Đại sứ quán / Lãnh sự quán',
     school: 'Giáo dục / Trường học',
+    university: 'Trường đại học',
+    college: 'Trường cao đẳng',
+    kindergarten: 'Trường mầm non',
+    library: 'Thư viện',
     bank: 'Ngân hàng / ATM',
+    atm: 'Máy ATM',
+    hotel: 'Khách sạn / Lưu trú',
+    motel: 'Nhà nghỉ',
+    hostel: 'Nhà trọ / Hostel',
+    guest_house: 'Nhà khách',
+    place_of_worship: 'Cơ sở tôn giáo',
+    church: 'Nhà thờ',
+    temple: 'Đền / Miếu',
+    pagoda: 'Chùa',
+
+    // Tòa nhà & Khu vực / Đường phố (OSM / Nominatim)
+    building: 'Tòa nhà',
+    apartments: 'Chung cư / Căn hộ',
+    residential: 'Khu dân cư',
+    commercial: 'Khu thương mại',
+    office: 'Văn phòng',
+    industrial: 'Khu công nghiệp',
+    house: 'Nhà ở',
+    yes: 'Địa điểm công cộng',
+    tertiary: 'Đường nhánh / Tuyến phố',
+    secondary: 'Đường trục chính',
+    primary: 'Quốc lộ / Đại lộ',
+    trunk: 'Đường cao tốc / Trục lớn',
+    motorway: 'Đường cao tốc',
+    unclassified: 'Đường nội khu',
+    service: 'Đường dịch vụ / Nội bộ',
+    living_street: 'Đường dân sinh',
+    pedestrian: 'Phố đi bộ',
+    footway: 'Lối đi bộ',
+    path: 'Lối đi',
+    cycleway: 'Làn xe đạp',
+    road: 'Tuyến đường',
+    street: 'Đường phố',
+    alley: 'Hẻm / Ngõ',
+    quarter: 'Khu phố / Phân khu',
+    suburb: 'Phường / Quận',
+    neighbourhood: 'Khu dân cư',
+    city: 'Thành phố',
+    town: 'Thị xã / Thị trấn',
+    village: 'Xã / Làng',
+    hamlet: 'Ấp / Xóm',
+    administrative: 'Đơn vị hành chính',
+
     other: 'Địa điểm công cộng',
   };
-  return map[category?.toLowerCase()] ?? category ?? 'Địa điểm';
+
+  return map[key] ?? 'Địa điểm công cộng';
 }
 
 function calculateDistance(
@@ -199,6 +310,8 @@ export function LocationDetailSheet({
   const [liveFeatureStates, setLiveFeatureStates] = useState<
     Partial<Record<AccessibilityFeatureType, CommunityFeatureState>>
   >({});
+  const [surroundings, setSurroundings] = useState<PlaceSurroundingsDto | null>(null);
+  const [reasonsExpanded, setReasonsExpanded] = useState(false);
 
   const myCommentsStorageKey = `@accessmap_my_comments_${place.id}`;
 
@@ -354,10 +467,77 @@ export function LocationDetailSheet({
     });
   }, [place, isFullyVerified, liveFeatureStates]);
 
-  const activeAdvisories = useMemo(
-    () => features.filter((feature) => Boolean(feature.advisory?.reason)),
-    [features]
-  );
+  const mergedAdvisories = useMemo(() => {
+    const entries: Array<{ key: string; title?: string; reason: string; endsAt?: string | null }> = [];
+    const seen = new Set<string>();
+
+    for (const feature of features) {
+      const reason = feature.advisory?.reason?.trim();
+      if (!reason) continue;
+      const dedupeKey = `${reason}|${feature.advisory?.endsAt ?? ''}`;
+      if (seen.has(dedupeKey)) continue;
+      seen.add(dedupeKey);
+      entries.push({
+        key: `feat-${feature.featureType}`,
+        title: feature.label,
+        reason,
+        endsAt: feature.advisory?.endsAt ?? null,
+      });
+    }
+
+    for (let i = 0; i < (place.advisories ?? []).length; i++) {
+      const adv = place.advisories![i];
+      const reason = adv?.reason?.trim();
+      if (!reason) continue;
+      const dedupeKey = `${reason}|${adv.endsAt ?? ''}`;
+      if (seen.has(dedupeKey)) continue;
+      seen.add(dedupeKey);
+      entries.push({
+        key: `place-adv-${i}`,
+        reason,
+        endsAt: adv.endsAt ?? null,
+      });
+    }
+
+    return entries;
+  }, [features, place.advisories]);
+
+  const matchingBadgeMeta = useMemo(() => {
+    const map: Record<
+      Exclude<DiscoveryMatchingLabel, null>,
+      { label: string; color: string; bg: string; border: string; icon: any }
+    > = {
+      IndependentAccess: {
+        label: 'Tiếp cận độc lập',
+        color: '#0f766e',
+        bg: '#f0fdfa',
+        border: '#99f6e4',
+        icon: 'check-circle-outline',
+      },
+      AssistedAccess: {
+        label: 'Tiếp cận có hỗ trợ / Một phần',
+        color: '#b45309',
+        bg: '#fffbeb',
+        border: '#fde68a',
+        icon: 'account-supervisor-outline',
+      },
+      Inaccessible: {
+        label: 'Không đáp ứng tiêu chí lọc',
+        color: '#be123c',
+        bg: '#fff1f2',
+        border: '#fecdd3',
+        icon: 'alert-octagon-outline',
+      },
+      InsufficientData: {
+        label: 'Chưa đủ dữ liệu thẩm định',
+        color: '#475569',
+        bg: '#f8fafc',
+        border: '#cbd5e1',
+        icon: 'help-circle-outline',
+      },
+    };
+    return place.matching_label ? map[place.matching_label] ?? null : null;
+  }, [place.matching_label]);
 
   const hasPublishedAccessibilityInfo =
     !isUnrated && features.some((feature) => feature.publishedStatus !== 'Unknown');
@@ -731,6 +911,21 @@ export function LocationDetailSheet({
       }
     }
     void loadTimeline();
+
+    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(place.id);
+    if (isUuid) {
+      void fetchPlaceSurroundings(place.id)
+        .then((res) => {
+          if (active) setSurroundings(res);
+        })
+        .catch(() => {
+          if (active) setSurroundings(null);
+        });
+    } else {
+      setSurroundings(null);
+    }
+    setReasonsExpanded(false);
+
     return () => {
       active = false;
     };
@@ -982,7 +1177,70 @@ export function LocationDetailSheet({
               onClose={dismissSheet}
             />
 
-            {activeAdvisories.length > 0 ? (
+            {matchingBadgeMeta ? (
+              <View
+                style={{
+                  marginHorizontal: 20,
+                  marginTop: 10,
+                  marginBottom: 2,
+                  borderRadius: 14,
+                  borderWidth: 1,
+                  borderColor: matchingBadgeMeta.border,
+                  backgroundColor: matchingBadgeMeta.bg,
+                  padding: 12,
+                  gap: 6,
+                }}
+              >
+                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1 }}>
+                    <MaterialCommunityIcons
+                      name={matchingBadgeMeta.icon}
+                      size={18}
+                      color={matchingBadgeMeta.color}
+                    />
+                    <Text style={{ fontSize: 13.5, fontWeight: '800', color: matchingBadgeMeta.color }}>
+                      {matchingBadgeMeta.label}
+                    </Text>
+                  </View>
+                  {Array.isArray(place.scope_matching_reasons) && place.scope_matching_reasons.length > 0 ? (
+                    <TouchableOpacity
+                      onPress={() => setReasonsExpanded((v) => !v)}
+                      activeOpacity={0.75}
+                      hitSlop={8}
+                    >
+                      <Text style={{ fontSize: 12, fontWeight: '700', color: matchingBadgeMeta.color }}>
+                        {reasonsExpanded ? 'Thu gọn' : 'Chi tiết'}
+                      </Text>
+                    </TouchableOpacity>
+                  ) : null}
+                </View>
+
+                {place.matching_degraded ? (
+                  <Text style={{ fontSize: 11.5, color: '#92400E', lineHeight: 16 }}>
+                    Dữ liệu phạm vi chưa đầy đủ, kết quả có thể cần kiểm chứng thêm tại chỗ.
+                  </Text>
+                ) : null}
+
+                {reasonsExpanded && Array.isArray(place.scope_matching_reasons) ? (
+                  <View style={{ marginTop: 4, gap: 6, borderTopWidth: 1, borderTopColor: matchingBadgeMeta.border, paddingTop: 8 }}>
+                    {place.scope_matching_reasons.map((scopeItem, idx) => (
+                      <View key={`${scopeItem.scopeId}-${idx}`} style={{ gap: 2 }}>
+                        <Text style={{ fontSize: 12, fontWeight: '700', color: '#0f172a' }}>
+                          {(scopeItem.scopeLabel || 'Khu vực chung')} · {scopeItem.outcome}
+                        </Text>
+                        {Array.isArray(scopeItem.unmetFeatures) && scopeItem.unmetFeatures.length > 0 ? (
+                          <Text style={{ fontSize: 11.5, color: '#475569', lineHeight: 16 }}>
+                            Chưa đáp ứng: {scopeItem.unmetFeatures.join(', ')}
+                          </Text>
+                        ) : null}
+                      </View>
+                    ))}
+                  </View>
+                ) : null}
+              </View>
+            ) : null}
+
+            {mergedAdvisories.length > 0 ? (
               <View
                 accessibilityRole="summary"
                 accessibilityLabel="Cảnh báo tạm thời tại địa điểm"
@@ -1004,17 +1262,17 @@ export function LocationDetailSheet({
                     Cảnh báo tạm thời tại địa điểm
                   </Text>
                 </View>
-                {activeAdvisories.map((item) => {
-                  const endDate = item.advisory?.endsAt ? new Date(item.advisory.endsAt) : null;
+                {mergedAdvisories.map((item) => {
+                  const endDate = item.endsAt ? new Date(item.endsAt) : null;
                   const endLabel =
                     endDate && !Number.isNaN(endDate.getTime())
                       ? `Hiệu lực đến ${endDate.toLocaleDateString('vi-VN')}`
                       : null;
                   return (
-                    <View key={`adv-${item.featureType}`} style={{ gap: 2 }}>
+                    <View key={item.key} style={{ gap: 2 }}>
                       <Text style={{ fontSize: 12.5, fontWeight: '700', color: '#78350F' }}>
-                        {item.label}:{' '}
-                        <Text style={{ fontWeight: '500' }}>{item.advisory?.reason}</Text>
+                        {item.title ? `${item.title}: ` : ''}
+                        <Text style={{ fontWeight: '500' }}>{item.reason}</Text>
                       </Text>
                       {endLabel ? (
                         <Text style={{ fontSize: 11, color: '#B45309' }}>{endLabel}</Text>
@@ -1068,6 +1326,53 @@ export function LocationDetailSheet({
                 showDemoContent={hasDemoCommunityContent}
                 isVerified={isFullyVerified}
               />
+
+              {surroundings && surroundings.observations.length > 0 ? (
+                <View
+                  style={{
+                    marginTop: 12,
+                    borderRadius: 14,
+                    borderWidth: 1,
+                    borderColor: '#e2e8f0',
+                    backgroundColor: '#f8fafc',
+                    padding: 12,
+                    gap: 8,
+                  }}
+                >
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                    <MaterialCommunityIcons name="map-marker-radius-outline" size={18} color="#004e58" />
+                    <Text style={{ fontSize: 13.5, fontWeight: '700', color: '#0f172a' }}>
+                      Thông tin xung quanh ({surroundings.observations.length})
+                    </Text>
+                  </View>
+                  {surroundings.observations.map((obs, idx) => (
+                    <View
+                      key={`${obs.id || 'obs'}-${idx}`}
+                      style={{
+                        borderLeftWidth: 2,
+                        borderLeftColor: '#0284c7',
+                        paddingLeft: 10,
+                        paddingVertical: 2,
+                        gap: 2,
+                      }}
+                    >
+                      <Text style={{ fontSize: 12.5, fontWeight: '600', color: '#0f172a' }}>
+                        {obs.summary || obs.label || obs.category || 'Ghi nhận khu vực'}
+                      </Text>
+                      <Text style={{ fontSize: 11, color: '#64748b' }}>
+                        {[
+                          obs.category,
+                          obs.observedAt && !Number.isNaN(new Date(obs.observedAt).getTime())
+                            ? new Date(obs.observedAt).toLocaleDateString('vi-VN')
+                            : null,
+                        ]
+                          .filter(Boolean)
+                          .join(' · ')}
+                      </Text>
+                    </View>
+                  ))}
+                </View>
+              ) : null}
 
               {timelineItems.length > 0 ? (
                 <View

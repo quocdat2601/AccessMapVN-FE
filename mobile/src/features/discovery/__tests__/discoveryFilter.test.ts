@@ -12,7 +12,14 @@ import {
   countActiveAccessibilityFilters,
   filterAndSortPlacesByAccessibility,
   normalizeAccessibilityFilters,
+  toBackendDiscoveryCriteria,
 } from '../model/accessibilityFilter.ts';
+import {
+  RECENT_PLACES_MAX_ITEMS,
+  RECENT_PLACES_TTL_MS,
+  pruneRecentPlaces,
+  type RecentPlaceItem,
+} from '../model/recentPlacesHelpers.ts';
 
 function makePlace(overrides: Partial<PlaceDto>): PlaceDto {
   return {
@@ -146,5 +153,117 @@ export function runDiscoveryFilterTests() {
     assert.strictEqual(forwardMatches[0].source, 'accessmap');
     assert.deepStrictEqual(fallbackGeocodeFromMocks('a', 5), []);
     console.log('  ✅ Test Case 4: Offline geocode fallback helpers (PASSED)');
+  }
+
+  // Test Case 5: toBackendDiscoveryCriteria maps supported features without duplicates
+  {
+    const criteria = toBackendDiscoveryCriteria({
+      ...DEFAULT_ACCESSIBILITY_FILTERS,
+      preset: 'wheelchair',
+      ...PRESET_CONFIGS.wheelchair.criteria,
+      companion: 'assisted',
+      targetFloor: '3',
+    });
+    assert.deepStrictEqual(
+      criteria.requiredFeatures.map((f) => f.featureType).sort(),
+      ['Elevator', 'EntranceDoor', 'Ramp']
+    );
+    assert.deepStrictEqual(
+      criteria.preferredFeatures.map((f) => f.featureType).sort(),
+      ['AccessibleRestroom']
+    );
+    assert.strictEqual(criteria.travelingAlone, false);
+    assert.strictEqual(criteria.requestedFloor, 3);
+
+    const emptyCriteria = toBackendDiscoveryCriteria(DEFAULT_ACCESSIBILITY_FILTERS);
+    assert.deepStrictEqual(emptyCriteria.requiredFeatures, []);
+    assert.deepStrictEqual(emptyCriteria.preferredFeatures, []);
+    assert.strictEqual(emptyCriteria.requestedFloor, null);
+    assert.strictEqual(emptyCriteria.travelingAlone, true);
+    console.log('  ✅ Test Case 5: toBackendDiscoveryCriteria payload mapping (PASSED)');
+  }
+
+  // Test Case 6: Backend matching_label drives filtering unless degraded or null
+  {
+    const filters = {
+      ...DEFAULT_ACCESSIBILITY_FILTERS,
+      ramp: 'required' as const,
+      stepFree: 'none' as const,
+      wideEntrance: 'none' as const,
+      elevatorMode: 'none' as const,
+      restroomMode: 'none' as const,
+    };
+    const backendApproved = makePlace({
+      id: 'p-backend-ok',
+      has_ramp: false,
+      matching_label: 'IndependentAccess',
+      matching_degraded: false,
+    });
+    const backendRejected = makePlace({
+      id: 'p-backend-no',
+      has_ramp: true,
+      matching_label: 'Inaccessible',
+      matching_degraded: false,
+    });
+    const degradedFallback = makePlace({
+      id: 'p-degraded-ok',
+      has_ramp: true,
+      matching_label: 'InsufficientData',
+      matching_degraded: true,
+    });
+
+    const filtered = filterAndSortPlacesByAccessibility(
+      [backendRejected, degradedFallback, backendApproved],
+      filters
+    );
+    assert.deepStrictEqual(
+      filtered.map((p) => p.id).sort(),
+      ['p-backend-ok', 'p-degraded-ok']
+    );
+    console.log('  ✅ Test Case 6: Backend matching_label & degraded fallback (PASSED)');
+  }
+
+  // Test Case 7: pruneRecentPlaces enforces 30-day TTL, deduplication, and 20-item cap
+  {
+    const now = 1_700_000_000_000;
+    const expiredItem: RecentPlaceItem = {
+      id: 'expired-1',
+      name: 'Expired',
+      category: 'cafe',
+      lat: 10.7,
+      lng: 106.7,
+      viewedAt: now - RECENT_PLACES_TTL_MS - 1000,
+    };
+    const duplicateOlder: RecentPlaceItem = {
+      id: 'place-1',
+      name: 'Old Name',
+      category: 'cafe',
+      lat: 10.7,
+      lng: 106.7,
+      viewedAt: now - 5000,
+    };
+    const duplicateNewer: RecentPlaceItem = {
+      id: 'place-1',
+      name: 'New Name',
+      category: 'cafe',
+      lat: 10.7,
+      lng: 106.7,
+      viewedAt: now - 1000,
+    };
+    const manyValid: RecentPlaceItem[] = Array.from({ length: 25 }, (_, i) => ({
+      id: `bulk-${i}`,
+      name: `Bulk ${i}`,
+      category: 'restaurant',
+      lat: 10.7,
+      lng: 106.7,
+      viewedAt: now - 10_000 - i * 100,
+    }));
+
+    const pruned = pruneRecentPlaces([expiredItem, duplicateOlder, ...manyValid, duplicateNewer], now);
+    assert.strictEqual(pruned.length, RECENT_PLACES_MAX_ITEMS);
+    assert.strictEqual(pruned[0].id, 'place-1');
+    assert.strictEqual(pruned[0].name, 'New Name');
+    assert.ok(!pruned.some((x) => x.id === 'expired-1'));
+    console.log('  ✅ Test Case 7: pruneRecentPlaces TTL, dedupe, and 20-item cap (PASSED)');
   }
 }
