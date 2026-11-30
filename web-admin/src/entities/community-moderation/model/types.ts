@@ -20,11 +20,30 @@ export type DisputeStatus =
   | "ResolvedUpdated";
 
 export type DisputeDecisionType =
+  | "StartReview"
   | "RequestEvidence"
+  | "ResumeReview"
   | "RetainBaseline"
   | "LinkCorrection"
   | "RecordPublication"
-  | "CreateAdvisory";
+  | "CreateAdvisory"
+  | "RevokeAdvisory";
+
+export type ReportVerificationOutcome =
+  | "ConfirmedValid"
+  | "ConfirmedInvalid"
+  | "Inconclusive"
+  | "Duplicate";
+
+export type ReportFindingType =
+  | "IncorrectAtObservation"
+  | "ChangedSinceObservation"
+  | "Other";
+
+export interface ReportEvidenceRef {
+  sourceType: string;
+  sourceId: string;
+}
 
 export type ReportStatus =
   | "Submitted"
@@ -53,6 +72,7 @@ export type ReportResolution =
 export type ReportDecision =
   | "StartReview"
   | "RequestEvidence"
+  | "ResumeReview"
   | "LinkDispute"
   | "Resolve"
   | "Reject";
@@ -127,6 +147,7 @@ export interface DisputeDecisionRecord {
   reason: string;
   moderatorDisplayName?: string;
   correctionSubmissionId?: string;
+  evidenceSubmissionId?: string;
   advisoryId?: string;
   decidedAt: string;
   caseVersion: number;
@@ -158,10 +179,11 @@ export interface DisputeDecisionInput {
   decision: DisputeDecisionType;
   reason: string;
   correctionSubmissionId?: string;
-  startsAt?: string;
-  endsAt?: string;
+  advisoryStartsAt?: string;
+  advisoryEndsAt?: string;
   advisoryReason?: string;
-  updatedFeatureStatus?: PublishedFeatureStatus;
+  advisoryEvidenceReference?: string;
+  revokeAdvisoryId?: string;
 }
 
 export interface ReportQueueItem {
@@ -211,6 +233,7 @@ export interface ReportHistoryEntry {
 
 export interface ReportDetail extends ReportQueueItem {
   reporterDisplayName?: string;
+  locationFeatureId?: string;
   proposedAddress?: string;
   proposedLatitude?: number;
   proposedLongitude?: number;
@@ -242,6 +265,7 @@ export interface ReportDetail extends ReportQueueItem {
     body: string;
     createdAt: string;
   }>;
+  evidenceRefs?: ReportEvidenceRef[];
   evidence: ReportEvidence[];
   history: ReportHistoryEntry[];
   version: number;
@@ -249,26 +273,23 @@ export interface ReportDetail extends ReportQueueItem {
 
 export interface ReportTransitionInput {
   decision: ReportDecision;
-  note: string;
   expectedVersion: number;
-  linkedDisputeCaseId?: string;
-  linkedSubmissionId?: string;
-  resolution?: ReportResolution;
-  publicResolutionNote?: string;
-  updatedFeatureStatus?: PublishedFeatureStatus;
-  advisoryEndsAt?: string;
-  advisoryReason?: string;
+  note: string;
+  verificationOutcome?: ReportVerificationOutcome;
+  findingType?: ReportFindingType;
+  disputeCaseId?: string;
+  evidenceRefs?: ReportEvidenceRef[];
+  confirmedViolationCategory?: string;
 }
 
 export interface MetadataCorrectionInput {
   expectedMetadataVersion: number;
-  sourceReportId: string;
+  sourceReportId?: string;
+  decision?: string;
   reason: string;
-  proposedAddress?: string;
-  proposedPosition?: {
-    latitude: number;
-    longitude: number;
-  };
+  formattedAddress?: string;
+  latitude?: number;
+  longitude?: number;
 }
 
 export interface CommunityCommentQueueItem {

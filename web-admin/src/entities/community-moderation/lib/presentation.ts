@@ -33,11 +33,14 @@ export const disputeStatusLabels: Record<DisputeStatus, string> = {
 };
 
 export const disputeDecisionLabels: Record<DisputeDecisionType, string> = {
+  StartReview: "Tiếp nhận xem xét",
   RequestEvidence: "Yêu cầu minh chứng",
+  ResumeReview: "Tiếp tục xem xét",
   RetainBaseline: "Giữ dữ liệu gốc",
   LinkCorrection: "Liên kết hồ sơ sửa",
   RecordPublication: "Ghi nhận bản đã công bố",
   CreateAdvisory: "Tạo cảnh báo tạm thời",
+  RevokeAdvisory: "Thu hồi cảnh báo tạm thời",
 };
 
 export const reportStatusLabels: Record<ReportStatus, string> = {

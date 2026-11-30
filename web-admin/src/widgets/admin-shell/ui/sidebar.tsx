@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { ChevronLeft, ChevronRight, X } from "lucide-react";
+import { useAdminLive } from "@/features/auth/model/admin-live-provider";
 import { Brand } from "@/shared/ui/brand";
 import { navigationGroups } from "@/shared/config/navigation";
 import { cn } from "@/shared/lib/cn";
@@ -17,6 +18,7 @@ interface SidebarProps {
 
 export function Sidebar({ collapsed, mobileOpen, onCollapsedChange, onMobileClose }: SidebarProps) {
   const pathname = usePathname();
+  const live = useAdminLive();
 
   const renderContent = (isCollapsed: boolean) => (
     <div className="flex h-full flex-col">
@@ -35,6 +37,16 @@ export function Sidebar({ collapsed, mobileOpen, onCollapsedChange, onMobileClos
               {group.items.map((item) => {
                 const active = item.href === "/admin" ? pathname === "/admin" : pathname.startsWith(item.href);
                 const Icon = item.icon;
+                const badge =
+                  item.href === "/admin/ho-so-dong-gop"
+                    ? live && live.pendingTotal > 0
+                      ? String(live.pendingTotal)
+                      : undefined
+                    : item.href === "/admin/bao-cao-sai-lech"
+                      ? live && live.pendingReportsTotal > 0
+                        ? String(live.pendingReportsTotal)
+                        : undefined
+                      : item.badge;
                 return (
                   <Link
                     key={item.href}
@@ -49,7 +61,7 @@ export function Sidebar({ collapsed, mobileOpen, onCollapsedChange, onMobileClos
                   >
                     <Icon className={cn("size-[18px] shrink-0", active ? "text-emerald-700" : "text-slate-400 group-hover:text-slate-700")} strokeWidth={active ? 2.15 : 1.9} />
                     {!isCollapsed && <span className="min-w-0 flex-1 truncate">{item.label}</span>}
-                    {!isCollapsed && item.badge && <span className={cn("min-w-5 rounded-full px-1.5 py-0.5 text-center text-[10px] font-bold", item.href.includes("canh-bao") || item.href.includes("tranh-chap") ? "bg-rose-50 text-rose-700" : "bg-amber-50 text-amber-800", active && "bg-emerald-100 text-emerald-800")}>{item.badge}</span>}
+                    {!isCollapsed && badge && <span className={cn("min-w-5 rounded-full px-1.5 py-0.5 text-center text-[10px] font-bold", item.href.includes("canh-bao") || item.href.includes("tranh-chap") || item.href.includes("bao-cao-sai-lech") ? "bg-rose-50 text-rose-700" : "bg-amber-50 text-amber-800", active && "bg-emerald-100 text-emerald-800")}>{badge}</span>}
                   </Link>
                 );
               })}

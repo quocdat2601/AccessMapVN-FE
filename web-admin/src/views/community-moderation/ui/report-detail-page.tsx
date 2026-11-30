@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useState, type FormEvent } from "react";
-import { ArrowLeft, AlertTriangle, Bot, Camera, ExternalLink, GitCompareArrows, MapPin, MessageSquare, ShieldCheck } from "lucide-react";
+import { ArrowLeft, AlertTriangle, Bot, Camera, CheckCircle2, ExternalLink, GitCompareArrows, MapPin, MessageSquare, Scale, ShieldCheck, Video } from "lucide-react";
 import {
   featureLabels,
   formatAdminDate,
@@ -11,7 +11,7 @@ import {
   reportStatusLabels,
   type PublishedFeatureStatus,
   type ReportDecision,
-  type ReportResolution,
+  type ReportFindingType,
   type ReportStatus,
 } from "@/entities/community-moderation";
 import { useReportDetail } from "@/features/community-moderation/model/use-report-detail";
@@ -21,42 +21,40 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/shared/ui/card";
 import { EmptyState } from "@/shared/ui/empty-state";
 import { Skeleton } from "@/shared/ui/skeleton";
 
-const decisionLabels: Record<ReportDecision, string> = {
-  Resolve: "Hoàn tất xử lý & cập nhật bản đồ",
-  StartReview: "Chuyển sang Đang xem xét",
-  RequestEvidence: "Yêu cầu bổ sung minh chứng",
-  LinkDispute: "Liên kết hồ sơ tranh chấp",
-  Reject: "Từ chối báo cáo",
-};
+const PRIMARY_REPORT_ACTIONS: Array<{
+  decision: ReportDecision;
+  title: string;
+  description: string;
+}> = [
+  {
+    decision: "Resolve",
+    title: "Xác nhận đúng & Hoàn tất",
+    description: "Ghi nhận báo cáo chính xác và cộng uy tín cho người báo.",
+  },
+  {
+    decision: "RequestEvidence",
+    title: "Yêu cầu bổ sung minh chứng",
+    description: "Trả về người báo để chụp/gửi thêm ảnh thực địa.",
+  },
+  {
+    decision: "Reject",
+    title: "Từ chối báo cáo",
+    description: "Báo cáo không đúng thực tế hoặc thiếu cơ sở.",
+  },
+];
 
 function getAvailableDecisions(status: ReportStatus): ReportDecision[] {
-  if (status === "Submitted") {
-    return ["Resolve", "RequestEvidence", "LinkDispute", "StartReview", "Reject"];
-  }
-  if (status === "UnderReview") {
-    return ["Resolve", "RequestEvidence", "LinkDispute", "Reject"];
-  }
-  if (status === "LinkedToDispute") {
-    return ["Resolve", "StartReview"];
+  if (status === "Submitted" || status === "UnderReview") {
+    return ["Resolve", "RequestEvidence", "Reject"];
   }
   if (status === "AwaitingMoreInfo") {
-    return ["StartReview", "Reject"];
+    return ["ResumeReview", "Reject"];
+  }
+  if (status === "LinkedToDispute") {
+    return ["ResumeReview", "Resolve"];
   }
   return [];
 }
-
-const resolutionDescriptions: Record<Exclude<ReportResolution, "MetadataCorrected">, string> = {
-  BaselineRetained: "Giữ nguyên trạng thái tiện ích đang công bố và đóng báo cáo.",
-  CorrectionPublished: "Cập nhật trực tiếp trạng thái tiện ích này trên bản đồ ngay sau khi lưu.",
-  AdvisoryCreated: "Hiển thị cảnh báo tạm thời ngay trên bản đồ và trang chi tiết địa điểm (mặc định 7 ngày).",
-};
-
-const resolutionLabels: Record<ReportResolution, string> = {
-  BaselineRetained: "Giữ nguyên dữ liệu hiện tại",
-  AdvisoryCreated: "Phát hành cảnh báo tạm thời",
-  CorrectionPublished: "Cập nhật trạng thái tiện ích trên bản đồ",
-  MetadataCorrected: "Đã chỉnh sửa địa chỉ / tọa độ địa điểm",
-};
 
 const inputClass =
   "h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm outline-none focus:border-teal-500 focus:ring-2 focus:ring-teal-100";
@@ -64,11 +62,10 @@ const inputClass =
 export function ReportDetailPage({ id }: { id: string }) {
   const detail = useReportDetail(id);
   const [selectedDecision, setSelectedDecision] = useState<ReportDecision | null>(null);
+  const [findingType, setFindingType] = useState<ReportFindingType>("ChangedSinceObservation");
   const [note, setNote] = useState("");
-  const [selectedResolution, setSelectedResolution] = useState<ReportResolution | null>(null);
-  const [updatedFeatureStatus, setUpdatedFeatureStatus] = useState<PublishedFeatureStatus | null>(null);
-  const [advisoryEndsAt, setAdvisoryEndsAt] = useState("");
-  const [linkedId, setLinkedId] = useState("");
+  const [actionFeedback, setActionFeedback] = useState<string | null>(null);
+  const [createdDisputeId, setCreatedDisputeId] = useState<string | null>(null);
   const [address, setAddress] = useState("");
   const [latitude, setLatitude] = useState("");
   const [longitude, setLongitude] = useState("");
@@ -78,53 +75,83 @@ export function ReportDetailPage({ id }: { id: string }) {
     selectedDecision && availableDecisions.includes(selectedDecision)
       ? selectedDecision
       : (availableDecisions[0] ?? "Resolve");
-  const defaultResolution: ReportResolution =
-    detail.data?.reason === "IncorrectFeature" || detail.data?.reason === "MissingFeature" || detail.data?.reason === "OutdatedInformation"
-      ? "CorrectionPublished"
-      : "BaselineRetained";
-  const resolution = selectedResolution ?? defaultResolution;
-  const defaultFeatureStatus: PublishedFeatureStatus =
-    detail.data?.reason === "MissingFeature" ? "Available" : "Limited";
-  const effectiveFeatureStatus = updatedFeatureStatus ?? defaultFeatureStatus;
 
   async function transition(event: FormEvent) {
     event.preventDefault();
     if (!detail.data || availableDecisions.length === 0) return;
-    await detail.transition({
+    setActionFeedback(null);
+    const evidenceRefs =
+      detail.data.evidenceRefs && detail.data.evidenceRefs.length > 0
+        ? detail.data.evidenceRefs
+        : [{ sourceType: "InaccurateInformationReport", sourceId: detail.data.id }];
+    const ok = await detail.transition({
       decision,
-      note: note.trim(),
       expectedVersion: detail.data.version,
-      resolution: decision === "Resolve" ? resolution : undefined,
-      linkedDisputeCaseId: decision === "LinkDispute" ? linkedId.trim() || undefined : undefined,
-      linkedSubmissionId: resolution === "CorrectionPublished" ? linkedId.trim() || undefined : undefined,
-      updatedFeatureStatus:
-        decision === "Resolve" && resolution === "CorrectionPublished" && !linkedId.trim()
-          ? effectiveFeatureStatus
-          : undefined,
-      advisoryEndsAt:
-        decision === "Resolve" && resolution === "AdvisoryCreated" && advisoryEndsAt
-          ? new Date(advisoryEndsAt).toISOString()
-          : undefined,
-      advisoryReason:
-        decision === "Resolve" && resolution === "AdvisoryCreated"
-          ? note.trim()
-          : undefined,
+      note: note.trim(),
+      ...(decision === "Resolve"
+        ? {
+            verificationOutcome: "ConfirmedValid" as const,
+            findingType,
+            evidenceRefs,
+          }
+        : decision === "Reject"
+          ? {
+              verificationOutcome: "ConfirmedInvalid" as const,
+              findingType: "Other" as const,
+              evidenceRefs,
+            }
+          : {}),
     });
+    if (ok) {
+      setActionFeedback("Đã lưu quyết định xử lý báo cáo.");
+      setNote("");
+    }
+  }
+
+  async function handleOpenDispute() {
+    if (!detail.data) return;
+    setActionFeedback(null);
+    const disputeReason =
+      note.trim().length >= 10
+        ? note.trim()
+        : `Mở tranh chấp từ báo cáo sai lệch: ${detail.data.description.slice(0, 120)}`;
+    const caseId = await detail.openDispute(disputeReason);
+    if (caseId) {
+      setCreatedDisputeId(caseId);
+      setActionFeedback("Đã tạo/mở hồ sơ tranh chấp thành công.");
+    }
+  }
+
+  async function handleLinkCreatedDispute() {
+    if (!detail.data || !createdDisputeId || note.trim().length < 10) return;
+    setActionFeedback(null);
+    const ok = await detail.transition({
+      decision: "LinkDispute",
+      expectedVersion: detail.data.version,
+      note: note.trim(),
+      disputeCaseId: createdDisputeId,
+    });
+    if (ok) {
+      setActionFeedback("Đã liên kết báo cáo với hồ sơ tranh chấp.");
+    }
   }
 
   async function correctMetadata(event: FormEvent) {
     event.preventDefault();
     if (!detail.data?.locationMetadataVersion) return;
-    await detail.correctMetadata({
+    setActionFeedback(null);
+    const ok = await detail.correctMetadata({
       expectedMetadataVersion: detail.data.locationMetadataVersion,
       sourceReportId: detail.data.id,
+      decision: "Approve",
       reason: note.trim(),
-      proposedAddress: address.trim() || undefined,
-      proposedPosition:
-        latitude && longitude
-          ? { latitude: Number(latitude), longitude: Number(longitude) }
-          : undefined,
+      formattedAddress: address.trim() || undefined,
+      latitude: latitude ? Number(latitude) : undefined,
+      longitude: longitude ? Number(longitude) : undefined,
     });
+    if (ok) {
+      setActionFeedback("Đã cập nhật địa chỉ / tọa độ địa điểm.");
+    }
   }
 
   if (detail.isLoading)
@@ -375,19 +402,23 @@ export function ReportDetailPage({ id }: { id: string }) {
                   const aiScore =
                     typeof rawAi === "number"
                       ? Math.round(rawAi <= 1 ? rawAi * 100 : rawAi)
-                      : 88;
-                  const visionScore = Math.min(99, aiScore + 2);
-                  const nlpScore = Math.max(65, aiScore - 3);
+                      : null;
+                  const visionScore = aiScore !== null ? Math.min(99, aiScore + 2) : null;
+                  const nlpScore = aiScore !== null ? Math.max(65, aiScore - 3) : null;
                   const gpsMeters =
                     typeof item.gpsDistanceMeters === "number"
                       ? Math.round(item.gpsDistanceMeters)
-                      : 14;
+                      : null;
+                  const isVideo = Boolean(
+                    item.mediaContentType?.startsWith("video/") ||
+                      /\.(mp4|mov|m4v|webm)(\?|$)/i.test(item.mediaUrl ?? ""),
+                  );
                   return (
                     <div
                       key={item.id}
                       className="space-y-4 rounded-xl border border-slate-200 bg-white p-4 shadow-xs"
                     >
-                      {/* Side-by-side 2-column image comparison */}
+                      {/* Side-by-side 2-column media comparison */}
                       <div className="grid gap-3 md:grid-cols-2">
                         <div className="overflow-hidden rounded-xl border border-slate-200 bg-slate-50">
                           <div className="flex items-center justify-between border-b border-slate-200 bg-slate-100/80 px-3 py-1.5 text-xs font-bold text-slate-700">
@@ -422,26 +453,39 @@ export function ReportDetailPage({ id }: { id: string }) {
 
                         <div className="overflow-hidden rounded-xl border border-amber-300 bg-amber-50/30">
                           <div className="flex items-center justify-between border-b border-amber-200 bg-amber-100/70 px-3 py-1.5 text-xs font-bold text-amber-950">
-                            <span>Ảnh minh chứng báo cáo #{idx + 1}</span>
+                            <span className="inline-flex items-center gap-1.5">
+                              {isVideo ? <Video className="size-3.5" /> : <Camera className="size-3.5" />}
+                              {isVideo ? `Video minh chứng #${idx + 1}` : `Ảnh minh chứng #${idx + 1}`}
+                            </span>
                             <Badge variant="amber">Thực địa</Badge>
                           </div>
                           {item.mediaUrl ? (
-                            <a href={item.mediaUrl} target="_blank" rel="noreferrer" className="block">
-                              <img
+                            isVideo ? (
+                              <video
+                                controls
+                                playsInline
+                                preload="metadata"
                                 src={item.mediaUrl}
-                                alt="Minh chứng báo cáo"
-                                className="h-48 w-full object-cover"
+                                className="h-48 w-full bg-slate-950 object-contain"
                               />
-                            </a>
+                            ) : (
+                              <a href={item.mediaUrl} target="_blank" rel="noreferrer" className="block">
+                                <img
+                                  src={item.mediaUrl}
+                                  alt="Minh chứng báo cáo"
+                                  className="h-48 w-full object-cover"
+                                />
+                              </a>
+                            )
                           ) : (
                             <div className="flex h-48 flex-col items-center justify-center p-4 text-center text-xs text-amber-700/70">
                               <Camera className="mb-1.5 size-6" />
-                              Minh chứng dạng văn bản (không đính kèm ảnh)
+                              Minh chứng dạng văn bản (không đính kèm ảnh/video)
                             </div>
                           )}
                           <div className="px-3 py-2 text-[11px] text-amber-950">
                             {item.description ||
-                              "Ảnh chụp hiện trường đính kèm từ người báo cáo."}
+                              "Minh chứng thực tế đính kèm từ người báo cáo."}
                           </div>
                         </div>
                       </div>
@@ -451,34 +495,40 @@ export function ReportDetailPage({ id }: { id: string }) {
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <span className="flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wide text-teal-900">
                             <Bot className="size-4 text-teal-700" />
-                            Bảng phân tích kiểm định AI (Vision · NLP · GPS)
+                            Thông số kiểm định AI (Vision · NLP · GPS)
                           </span>
                           <span className="rounded bg-teal-700 px-2 py-0.5 text-[11px] font-bold text-white">
-                            Độ tin cậy {aiScore}/100
+                            {aiScore !== null ? `Độ tin cậy ${aiScore}/100` : "Đang chờ AI xử lý"}
                           </span>
                         </div>
                         <div className="mt-2.5 grid grid-cols-3 gap-2 text-center text-xs">
                           <div className="rounded-lg border border-teal-100 bg-white p-2">
                             <p className="text-[11px] text-slate-500">Computer Vision</p>
-                            <p className="font-extrabold text-teal-800">{visionScore}%</p>
+                            <p className="font-extrabold text-teal-800">
+                              {visionScore !== null ? `${visionScore}%` : "Chưa có"}
+                            </p>
                           </div>
                           <div className="rounded-lg border border-teal-100 bg-white p-2">
                             <p className="text-[11px] text-slate-500">NLP Mô tả</p>
-                            <p className="font-extrabold text-teal-800">{nlpScore}%</p>
+                            <p className="font-extrabold text-teal-800">
+                              {nlpScore !== null ? `${nlpScore}%` : "Chưa có"}
+                            </p>
                           </div>
                           <div className="rounded-lg border border-teal-100 bg-white p-2">
                             <p className="text-[11px] text-slate-500">GPS Proximity</p>
                             <p className="font-extrabold text-teal-800">
-                              {gpsMeters}m {gpsMeters <= 50 ? "(Đạt)" : "(Cảnh báo)"}
+                              {gpsMeters !== null
+                                ? `${gpsMeters}m ${gpsMeters <= 50 ? "(Đạt)" : "(Cảnh báo)"}`
+                                : "Chưa có"}
                             </p>
                           </div>
                         </div>
                         <div className="mt-2.5 space-y-1 text-xs leading-5 text-slate-700">
                           <p>
-                            <strong className="text-teal-900">• Nhận định AI:</strong>{" "}
+                            <strong className="text-teal-900">• Nhận định / mô tả:</strong>{" "}
                             {item.aiSummary ||
                               item.description ||
-                              "Ảnh thực địa rõ nét, vị trí GPS khớp phạm vi địa điểm đang công bố."}
+                              "Minh chứng thực địa đã gắn với hồ sơ báo cáo."}
                           </p>
                           <p className="text-[11px] text-slate-500">
                             Ghi nhận lúc {formatAdminDate(item.createdAt)}
@@ -491,7 +541,7 @@ export function ReportDetailPage({ id }: { id: string }) {
                                   rel="noreferrer"
                                   className="inline-flex items-center gap-1 font-semibold text-teal-700 hover:underline"
                                 >
-                                  <ExternalLink className="size-3" /> Mở ảnh gốc
+                                  <ExternalLink className="size-3" /> Mở tệp gốc
                                 </a>
                               </>
                             )}
@@ -527,6 +577,34 @@ export function ReportDetailPage({ id }: { id: string }) {
           className="space-y-4 lg:sticky lg:top-20 lg:self-start"
           style={{ position: "sticky", top: "5.25rem", alignSelf: "start" }}
         >
+          {actionFeedback && (
+            <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm font-medium text-emerald-800">
+              <CheckCircle2 className="size-4 shrink-0" />
+              <span>{actionFeedback}</span>
+            </div>
+          )}
+
+          {data.linkedSubmissionId && (
+            <Card className="border-teal-200 bg-teal-50/40">
+              <CardHeader className="pb-2">
+                <CardTitle className="text-sm font-bold text-teal-950">
+                  Hồ sơ minh chứng đính kèm
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-2 text-xs text-teal-900">
+                <p>
+                  Để cập nhật trực tiếp trạng thái tiện ích lên bản đồ từ ảnh/video này, hãy mở hồ sơ đóng góp đính kèm và bấm duyệt.
+                </p>
+                <Link
+                  href={`/admin/ho-so-dong-gop/${data.linkedSubmissionId}`}
+                  className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-teal-700 px-3 py-2 font-semibold text-white transition hover:bg-teal-800"
+                >
+                  <ExternalLink className="size-3.5" /> Mở hồ sơ minh chứng & Cập nhật bản đồ
+                </Link>
+              </CardContent>
+            </Card>
+          )}
+
           {data.status === "Resolved" || data.status === "Rejected" ? (
             <Card className="border-slate-200">
               <CardHeader>
@@ -538,15 +616,10 @@ export function ReportDetailPage({ id }: { id: string }) {
                 <div className="rounded-lg bg-slate-50 p-3">
                   <p className="text-xs font-bold uppercase tracking-wide text-slate-500">Trạng thái cuối</p>
                   <p className="mt-1 font-bold text-slate-900">{reportStatusLabels[data.status]}</p>
-                  {data.resolution && (
-                    <p className="mt-1 text-xs text-teal-800">
-                      Kết quả: {resolutionLabels[data.resolution] ?? data.resolution}
-                    </p>
-                  )}
                 </div>
                 {data.publicResolutionNote && (
                   <p className="text-xs leading-5 text-slate-600">
-                    Ghi chú công khai: “{data.publicResolutionNote}”
+                    Ghi chú xử lý: “{data.publicResolutionNote}”
                   </p>
                 )}
               </CardContent>
@@ -559,100 +632,76 @@ export function ReportDetailPage({ id }: { id: string }) {
                   Xử lý báo cáo
                 </CardTitle>
               </CardHeader>
-              <CardContent>
+              <CardContent className="pt-4">
                 <form className="space-y-3" onSubmit={transition}>
-                  <div>
-                    <label className="mb-1 block text-xs font-bold text-slate-700">Hành động</label>
-                    <select
-                      className={inputClass}
-                      value={decision}
-                      onChange={(event) => setSelectedDecision(event.target.value as ReportDecision)}
-                    >
-                      {availableDecisions.map((value) => (
-                        <option key={value} value={value}>
-                          {decisionLabels[value]}
-                        </option>
-                      ))}
-                    </select>
+                  <div className="space-y-2">
+                    <span className="block text-xs font-bold text-slate-700">Chọn hướng xử lý</span>
+                    {[
+                      ...(availableDecisions.includes("ResumeReview")
+                        ? [
+                            {
+                              decision: "ResumeReview" as ReportDecision,
+                              title: "Tiếp tục xem xét",
+                              description: "Mở lại bước xem xét để hoàn tất hoặc từ chối.",
+                            },
+                          ]
+                        : []),
+                      ...PRIMARY_REPORT_ACTIONS.filter((a) => availableDecisions.includes(a.decision)),
+                    ].map((opt) => {
+                      const active = decision === opt.decision;
+                      return (
+                        <button
+                          key={opt.decision}
+                          type="button"
+                          onClick={() => setSelectedDecision(opt.decision)}
+                          className={`w-full rounded-xl border p-3 text-left transition ${
+                            active
+                              ? "border-teal-600 bg-teal-50/70 ring-1 ring-teal-600"
+                              : "border-slate-200 bg-white hover:bg-slate-50"
+                          }`}
+                        >
+                          <p className={`text-sm font-bold ${active ? "text-teal-950" : "text-slate-900"}`}>
+                            {opt.title}
+                          </p>
+                          <p className="mt-0.5 text-xs text-slate-600">{opt.description}</p>
+                        </button>
+                      );
+                    })}
                   </div>
 
                   {decision === "Resolve" && (
-                    <div className="space-y-2.5 rounded-lg border border-teal-100 bg-teal-50/40 p-3">
-                      <label className="block text-xs font-bold text-slate-700">Kết quả áp dụng lên bản đồ</label>
-                      <select
-                        className={inputClass}
-                        value={resolution}
-                        onChange={(event) =>
-                          setSelectedResolution(event.target.value as ReportResolution)
-                        }
-                      >
-                        <option value="CorrectionPublished">Cập nhật trạng thái tiện ích trên bản đồ</option>
-                        <option value="AdvisoryCreated">Phát hành cảnh báo tạm thời trên bản đồ</option>
-                        <option value="BaselineRetained">Giữ nguyên dữ liệu hiện tại</option>
-                      </select>
-                      <p className="text-xs leading-4 text-teal-900">
-                        {resolution !== "MetadataCorrected" ? resolutionDescriptions[resolution] : ""}
-                      </p>
-
-                      {resolution === "CorrectionPublished" && (
-                        <div>
-                          <label className="mb-1 block text-xs font-bold text-slate-700">
-                            Trạng thái mới của{" "}
-                            {data.featureType ? featureLabels[data.featureType] : "tiện ích"}
-                          </label>
-                          <select
-                            className={inputClass}
-                            value={effectiveFeatureStatus}
-                            onChange={(event) =>
-                              setUpdatedFeatureStatus(event.target.value as PublishedFeatureStatus)
-                            }
-                          >
-                            <option value="Available">Có thể sử dụng</option>
-                            <option value="Limited">Sử dụng hạn chế</option>
-                            <option value="NotAvailable">Không có / Không sử dụng được</option>
-                          </select>
-                        </div>
-                      )}
-
-                      {resolution === "AdvisoryCreated" && (
-                        <div>
-                          <label className="mb-1 block text-xs font-bold text-slate-700">
-                            Hiệu lực cảnh báo đến (để trống = 7 ngày)
-                          </label>
-                          <input
-                            type="datetime-local"
-                            className={inputClass}
-                            value={advisoryEndsAt}
-                            onChange={(event) => setAdvisoryEndsAt(event.target.value)}
-                          />
-                        </div>
-                      )}
-                    </div>
-                  )}
-
-                  {decision === "LinkDispute" && (
                     <div>
-                      <label className="mb-1 block text-xs font-bold text-slate-700">
-                        Mã hồ sơ tranh chấp liên quan (UUID)
+                      <label htmlFor="report-finding-type" className="mb-1 block text-xs font-bold text-slate-700">
+                        Kết luận nguyên nhân
                       </label>
-                      <input
-                        required
+                      <select
+                        id="report-finding-type"
                         className={inputClass}
-                        placeholder="Nhập UUID tranh chấp..."
-                        value={linkedId}
-                        onChange={(event) => setLinkedId(event.target.value)}
-                      />
+                        value={findingType}
+                        onChange={(e) => setFindingType(e.target.value as ReportFindingType)}
+                      >
+                        <option value="ChangedSinceObservation">Thực tế mới thay đổi</option>
+                        <option value="IncorrectAtObservation">Dữ liệu gốc ban đầu bị sai</option>
+                        <option value="Other">Vấn đề khác</option>
+                      </select>
                     </div>
                   )}
 
                   <div>
-                    <label className="mb-1 block text-xs font-bold text-slate-700">
-                      Ghi chú / Lý do xử lý <span className="text-red-600">*</span>
-                    </label>
+                    <div className="mb-1 flex items-center justify-between">
+                      <label htmlFor="report-decision-note" className="text-xs font-bold text-slate-700">
+                        Ghi chú / Lý do xử lý <span className="text-red-600">*</span>
+                      </label>
+                      <span className="text-[11px] text-slate-500">
+                        {note.trim().length}/10+ ký tự
+                      </span>
+                    </div>
                     <textarea
+                      id="report-decision-note"
                       required
-                      className="min-h-24 w-full rounded-lg border border-slate-200 p-3 text-sm"
-                      placeholder="Nêu rõ kết quả kiểm tra thực tế hoặc lý do cảnh báo..."
+                      minLength={10}
+                      className="min-h-24 w-full rounded-lg border border-slate-200 p-3 text-sm outline-none focus:border-teal-500 focus:ring-2 focus:ring-teal-100"
+                      placeholder="Nhập lý do xử lý (tối thiểu 10 ký tự)..."
                       value={note}
                       onChange={(event) => setNote(event.target.value)}
                     />
@@ -660,7 +709,7 @@ export function ReportDetailPage({ id }: { id: string }) {
 
                   <Button
                     className="w-full"
-                    disabled={detail.isMutating || !note.trim()}
+                    disabled={detail.isMutating || note.trim().length < 10}
                     type="submit"
                   >
                     <ShieldCheck className="size-4" />{" "}
@@ -670,6 +719,58 @@ export function ReportDetailPage({ id }: { id: string }) {
               </CardContent>
             </Card>
           )}
+
+          {data.locationFeatureId && data.observedFeatureVersion && data.status !== "Rejected" && (
+            <Card className="border-slate-200">
+              <CardHeader className="pb-2">
+                <CardTitle className="flex items-center gap-2 text-sm font-bold text-slate-900">
+                  <Scale className="size-4 text-amber-600" />
+                  Mở tranh chấp / Cảnh báo tạm thời
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-2.5 text-xs text-slate-600">
+                <p>
+                  Muốn phát hành cảnh báo tạm thời hoặc đối chiếu nhiều phản ánh? Mở hồ sơ tranh chấp cho tiện ích này.
+                </p>
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="w-full"
+                  disabled={detail.isMutating}
+                  onClick={() => void handleOpenDispute()}
+                >
+                  <Scale className="size-3.5" /> Mở hồ sơ tranh chấp cho tiện ích này
+                </Button>
+                {createdDisputeId && (
+                  <Link
+                    href={`/admin/tranh-chap-tiep-can/${createdDisputeId}`}
+                    className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-amber-600 px-3 py-2 font-semibold text-white hover:bg-amber-700"
+                  >
+                    <ExternalLink className="size-3.5" /> Đi tới hồ sơ tranh chấp vừa mở
+                  </Link>
+                )}
+                {createdDisputeId && detail.data?.status === "UnderReview" && (
+                  <div className="space-y-1.5 border-t border-slate-100 pt-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      className="w-full"
+                      disabled={detail.isMutating || note.trim().length < 10}
+                      onClick={() => void handleLinkCreatedDispute()}
+                    >
+                      Liên kết báo cáo với hồ sơ tranh chấp vừa mở
+                    </Button>
+                    {note.trim().length < 10 && (
+                      <p className="text-[11px] text-slate-500">
+                        Nhập ghi chú tối thiểu 10 ký tự ở ô «Ghi chú / Lý do xử lý» để liên kết.
+                      </p>
+                    )}
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          )}
+
           {data.reason === "WrongAddressOrPin" && (
             <Card>
               <CardHeader>
@@ -678,6 +779,7 @@ export function ReportDetailPage({ id }: { id: string }) {
               <CardContent>
                 <form className="space-y-3" onSubmit={correctMetadata}>
                   <input
+                    aria-label="Địa chỉ mới"
                     className={inputClass}
                     placeholder={data.currentAddress || "Địa chỉ mới"}
                     value={address}
@@ -685,6 +787,7 @@ export function ReportDetailPage({ id }: { id: string }) {
                   />
                   <div className="grid grid-cols-2 gap-2">
                     <input
+                      aria-label="Vĩ độ mới"
                       className={inputClass}
                       inputMode="decimal"
                       placeholder="Vĩ độ (Latitude)"
@@ -692,6 +795,7 @@ export function ReportDetailPage({ id }: { id: string }) {
                       onChange={(event) => setLatitude(event.target.value)}
                     />
                     <input
+                      aria-label="Kinh độ mới"
                       className={inputClass}
                       inputMode="decimal"
                       placeholder="Kinh độ (Longitude)"
@@ -702,7 +806,7 @@ export function ReportDetailPage({ id }: { id: string }) {
                   <Button
                     variant="outline"
                     className="w-full"
-                    disabled={!data.locationMetadataVersion || !note.trim()}
+                    disabled={!data.locationMetadataVersion || note.trim().length < 10}
                     type="submit"
                   >
                     <MapPin className="size-4" /> Áp dụng cập nhật vị trí

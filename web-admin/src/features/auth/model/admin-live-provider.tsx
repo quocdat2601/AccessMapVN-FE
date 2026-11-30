@@ -4,9 +4,15 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState } f
 import Link from "next/link";
 import { BellRing, X, ArrowUpRight } from "lucide-react";
 import { contributionRepository, type ContributionRecord } from "@/entities/contribution";
+import {
+  communityModerationRepository,
+  reportReasonLabels,
+  type ReportQueueItem,
+} from "@/entities/community-moderation";
 
 export interface AdminNotificationItem {
   id: string;
+  kind: "submission" | "report";
   submissionId: string;
   title: string;
   description: string;
@@ -20,6 +26,7 @@ interface AdminLiveContextValue {
   notifications: AdminNotificationItem[];
   unreadCount: number;
   pendingTotal: number;
+  pendingReportsTotal: number;
   liveVersion: number;
   markAsRead: (id: string) => void;
   markAllAsRead: () => void;
@@ -50,6 +57,7 @@ function toNotificationItem(record: ContributionRecord, isNewArrival: boolean): 
   const typeLabel = record.type === "new_place" ? "Địa điểm mới" : "Cập nhật địa điểm";
   return {
     id: `sub-${record.id}`,
+    kind: "submission",
     submissionId: record.id,
     title: isNewArrival ? `Hồ sơ đóng góp mới: ${placeName}` : `Chờ kiểm duyệt: ${placeName}`,
     description: `${contributorName} · ${typeLabel}`,
@@ -60,13 +68,33 @@ function toNotificationItem(record: ContributionRecord, isNewArrival: boolean): 
   };
 }
 
+function toReportNotificationItem(item: ReportQueueItem, isNewArrival: boolean): AdminNotificationItem {
+  const placeName = item.locationName || item.locationId || "Địa điểm";
+  const reasonLabel = reportReasonLabels[item.reason] ?? item.reason;
+  return {
+    id: `rep-${item.id}`,
+    kind: "report",
+    submissionId: item.id,
+    title: isNewArrival ? `Báo cáo sai lệch mới: ${placeName}` : `Chờ xử lý báo cáo: ${placeName}`,
+    description: item.description ? `${reasonLabel} · ${item.description}` : reasonLabel,
+    href: `/admin/bao-cao-sai-lech/${item.id}`,
+    createdAt: item.createdAt || new Date().toISOString(),
+    read: !isNewArrival,
+    isNewArrival,
+  };
+}
+
 export function AdminLiveProvider({ children }: { children: React.ReactNode }) {
   const [notifications, setNotifications] = useState<AdminNotificationItem[]>([]);
   const [pendingTotal, setPendingTotal] = useState(0);
+  const [pendingReportsTotal, setPendingReportsTotal] = useState(0);
   const [liveVersion, setLiveVersion] = useState(0);
   const [toasts, setToasts] = useState<AdminNotificationItem[]>([]);
 
   const knownPendingIdsRef = useRef<Set<string> | null>(null);
+  const knownReportIdsRef = useRef<Set<string> | null>(null);
+  const latestSubNotifsRef = useRef<AdminNotificationItem[]>([]);
+  const latestRepNotifsRef = useRef<AdminNotificationItem[]>([]);
   const readIdsRef = useRef<Set<string>>(new Set());
   const toastTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
 
@@ -95,68 +123,101 @@ export function AdminLiveProvider({ children }: { children: React.ReactNode }) {
   const pollPendingSubmissions = useCallback(
     async (signal?: AbortSignal) => {
       try {
-        const res = await contributionRepository.getQueue(
-          { status: "pending", sort: "newest", page: 1, pageSize: 20 },
-          signal,
-        );
+        const [subsResult, reportsResult] = await Promise.allSettled([
+          contributionRepository.getQueue(
+            { status: "pending", sort: "newest", page: 1, pageSize: 20 },
+            signal,
+          ),
+          communityModerationRepository.getReports(
+            { status: "Submitted", page: 1, pageSize: 20 },
+            signal,
+          ),
+        ]);
         if (signal?.aborted) return;
 
-        const items = res.items ?? [];
-        const totalPending = res.summary?.awaitingDecision ?? res.summary?.total ?? items.length;
-        setPendingTotal(totalPending);
+        let bumped = false;
 
-        const currentIds = new Set(items.map((item) => item.id));
+        if (subsResult.status === "fulfilled") {
+          const res = subsResult.value;
+          const items = res.items ?? [];
+          const totalPending = res.summary?.awaitingDecision ?? res.summary?.total ?? items.length;
+          setPendingTotal(totalPending);
 
-        if (knownPendingIdsRef.current === null) {
-          // Baseline load: populate dropdown with existing pending items (marked unread only if user hasn't read them, or read by default to avoid noise)
-          knownPendingIdsRef.current = currentIds;
-          const initialList = items.slice(0, MAX_NOTIFICATIONS).map((item) => {
-            const notif = toNotificationItem(item, false);
-            return { ...notif, read: false };
-          });
-          setNotifications(initialList);
-          return;
-        }
+          const currentIds = new Set(items.map((item) => item.id));
+          if (knownPendingIdsRef.current === null) {
+            knownPendingIdsRef.current = currentIds;
+            latestSubNotifsRef.current = items.slice(0, MAX_NOTIFICATIONS).map((item) => ({
+              ...toNotificationItem(item, false),
+              read: readIdsRef.current.has(`sub-${item.id}`),
+            }));
+          } else {
+            const newItems = items.filter((item) => !knownPendingIdsRef.current!.has(item.id));
+            knownPendingIdsRef.current = currentIds;
 
-        const newItems = items.filter((item) => !knownPendingIdsRef.current!.has(item.id));
-        knownPendingIdsRef.current = currentIds;
-
-        if (newItems.length > 0) {
-          setLiveVersion((v) => v + 1);
-          window.dispatchEvent(new CustomEvent("admin:new-submissions", { detail: { count: newItems.length } }));
-
-          const incomingNotifs = newItems.map((item) => toNotificationItem(item, true));
-          incomingNotifs.forEach((notif) => pushToast(notif));
-
-          setNotifications((prev) => {
-            const existingMap = new Map(prev.map((n) => [n.submissionId, n]));
-            const merged: AdminNotificationItem[] = [...incomingNotifs];
-            for (const item of items) {
-              if (!newItems.some((n) => n.id === item.id)) {
-                const prevItem = existingMap.get(item.id);
-                const isRead = readIdsRef.current.has(`sub-${item.id}`) || Boolean(prevItem?.read);
-                merged.push({
-                  ...toNotificationItem(item, Boolean(prevItem?.isNewArrival)),
-                  read: isRead,
-                });
-              }
+            if (newItems.length > 0) {
+              bumped = true;
+              window.dispatchEvent(new CustomEvent("admin:new-submissions", { detail: { count: newItems.length } }));
+              newItems.forEach((item) => pushToast(toNotificationItem(item, true)));
             }
-            return merged.slice(0, MAX_NOTIFICATIONS);
-          });
-        } else {
-          // Keep list synced with current pending items (remove items that were moderated elsewhere)
-          setNotifications((prev) => {
-            const prevMap = new Map(prev.map((n) => [n.submissionId, n]));
-            return items.slice(0, MAX_NOTIFICATIONS).map((item) => {
-              const old = prevMap.get(item.id);
-              const isRead = readIdsRef.current.has(`sub-${item.id}`) || Boolean(old?.read);
+
+            const prevMap = new Map(latestSubNotifsRef.current.map((n) => [n.id, n]));
+            latestSubNotifsRef.current = items.slice(0, MAX_NOTIFICATIONS).map((item) => {
+              const id = `sub-${item.id}`;
+              const isNew = newItems.some((n) => n.id === item.id);
+              const old = prevMap.get(id);
+              const isRead = isNew ? false : readIdsRef.current.has(id) || Boolean(old?.read);
               return {
-                ...toNotificationItem(item, Boolean(old?.isNewArrival)),
+                ...toNotificationItem(item, isNew || Boolean(old?.isNewArrival)),
                 read: isRead,
               };
             });
-          });
+          }
         }
+
+        if (reportsResult.status === "fulfilled") {
+          const repRes = reportsResult.value;
+          const repItems = repRes.items ?? [];
+          setPendingReportsTotal(repRes.total ?? repItems.length);
+
+          const currentRepIds = new Set(repItems.map((item) => item.id));
+          if (knownReportIdsRef.current === null) {
+            knownReportIdsRef.current = currentRepIds;
+            latestRepNotifsRef.current = repItems.slice(0, MAX_NOTIFICATIONS).map((item) => ({
+              ...toReportNotificationItem(item, false),
+              read: readIdsRef.current.has(`rep-${item.id}`),
+            }));
+          } else {
+            const newReports = repItems.filter((item) => !knownReportIdsRef.current!.has(item.id));
+            knownReportIdsRef.current = currentRepIds;
+
+            if (newReports.length > 0) {
+              bumped = true;
+              window.dispatchEvent(new CustomEvent("admin:new-reports", { detail: { count: newReports.length } }));
+              newReports.forEach((item) => pushToast(toReportNotificationItem(item, true)));
+            }
+
+            const prevRepMap = new Map(latestRepNotifsRef.current.map((n) => [n.id, n]));
+            latestRepNotifsRef.current = repItems.slice(0, MAX_NOTIFICATIONS).map((item) => {
+              const id = `rep-${item.id}`;
+              const isNew = newReports.some((n) => n.id === item.id);
+              const old = prevRepMap.get(id);
+              const isRead = isNew ? false : readIdsRef.current.has(id) || Boolean(old?.read);
+              return {
+                ...toReportNotificationItem(item, isNew || Boolean(old?.isNewArrival)),
+                read: isRead,
+              };
+            });
+          }
+        }
+
+        if (bumped) {
+          setLiveVersion((v) => v + 1);
+        }
+
+        const combined = [...latestSubNotifsRef.current, ...latestRepNotifsRef.current]
+          .sort((a, b) => (Date.parse(b.createdAt) || 0) - (Date.parse(a.createdAt) || 0))
+          .slice(0, MAX_NOTIFICATIONS);
+        setNotifications(combined);
       } catch {
         // Silent ignore during background polling
       }
@@ -211,6 +272,7 @@ export function AdminLiveProvider({ children }: { children: React.ReactNode }) {
         notifications,
         unreadCount,
         pendingTotal,
+        pendingReportsTotal,
         liveVersion,
         markAsRead,
         markAllAsRead,

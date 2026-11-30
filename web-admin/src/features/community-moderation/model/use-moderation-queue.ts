@@ -52,6 +52,13 @@ export function useModerationQueue<K extends QueueKind>(kind: K, query: AdminQue
     return () => controller.abort();
   }, [kind, query, revision]);
 
+  useEffect(() => {
+    if (kind !== "reports") return;
+    const handleNewReports = () => setRevision((value) => value + 1);
+    window.addEventListener("admin:new-reports", handleNewReports);
+    return () => window.removeEventListener("admin:new-reports", handleNewReports);
+  }, [kind]);
+
   const reload = useCallback(() => {
     setData(null);
     setError(null);

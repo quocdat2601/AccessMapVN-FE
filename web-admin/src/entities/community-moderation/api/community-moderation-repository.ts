@@ -111,12 +111,17 @@ function normalizeReportDetail(raw: unknown): ReportDetail {
   const rawRecentComments = Array.isArray(outerRec.recentComments)
     ? (outerRec.recentComments as Array<Record<string, unknown>>)
     : [];
+  const rawEvidenceRefs = Array.isArray(outerRec.evidenceRefs)
+    ? (outerRec.evidenceRefs as Array<Record<string, unknown>>)
+    : [];
   return {
     ...base,
     reporterDisplayName:
       typeof outerRec.reporterDisplayName === "string"
         ? outerRec.reporterDisplayName
         : undefined,
+    locationFeatureId:
+      typeof outer.locationFeatureId === "string" ? outer.locationFeatureId : undefined,
     description: String(outerRec.description ?? base.description ?? ""),
     proposedAddress:
       typeof outerRec.proposedAddress === "string" ? outerRec.proposedAddress : undefined,
@@ -156,10 +161,17 @@ function normalizeReportDetail(raw: unknown): ReportDetail {
       body: String(c.body ?? ""),
       createdAt: String(c.createdAt ?? base.createdAt),
     })),
+    evidenceRefs: rawEvidenceRefs
+      .filter((x) => typeof x.sourceType === "string" && typeof x.sourceId === "string")
+      .map((x) => ({ sourceType: String(x.sourceType), sourceId: String(x.sourceId) })),
     evidence: rawEvidence.map((e) => ({
       id: String(e.evidenceId ?? e.id ?? ""),
       description: typeof e.description === "string" ? e.description : undefined,
       mediaIds: Array.isArray(e.mediaIds) ? e.mediaIds.map(String) : undefined,
+      mediaContentType:
+        Array.isArray(e.mediaContentTypes) && typeof e.mediaContentTypes[0] === "string"
+          ? e.mediaContentTypes[0]
+          : undefined,
       aiConfidence: typeof e.aiConfidence === "number" ? e.aiConfidence : undefined,
       gpsDistanceMeters:
         typeof e.gpsDistanceMeters === "number" ? e.gpsDistanceMeters : undefined,
@@ -267,6 +279,7 @@ function normalizeDisputeDetail(raw: unknown): DisputeDetail {
       reason: String(h.reason ?? ""),
       moderatorDisplayName: String(h.moderatorDisplayName ?? h.actorLabel ?? "Quản trị viên"),
       correctionSubmissionId: typeof h.correctionSubmissionId === "string" ? h.correctionSubmissionId : undefined,
+      evidenceSubmissionId: typeof h.evidenceSubmissionId === "string" ? h.evidenceSubmissionId : undefined,
       advisoryId: typeof h.advisoryId === "string" ? h.advisoryId : undefined,
       decidedAt: String(h.decidedAt ?? h.createdAt ?? base.openedAt),
       caseVersion: Number(h.caseVersion ?? r.version ?? 1),
@@ -447,26 +460,19 @@ export const communityModerationRepository = {
     };
   },
 
-  async getEvidenceAccess(reportId: string, evidenceId: string) {
-    try {
-      return await apiRequest<EvidenceAccess>(
-        `/api/v1/admin/reports/${encodeURIComponent(reportId)}/evidence/${encodeURIComponent(evidenceId)}/access`,
-      );
-    } catch (err: unknown) {
-      if (!isRouteUnavailable(err)) throw err;
-      const res = await apiRequest<{ mediaId?: string; url?: string; expiresAt?: string }>(
-        `/api/v1/admin/reports/${encodeURIComponent(reportId)}/media/${encodeURIComponent(evidenceId)}`,
-      );
-      return {
-        ...res,
-        data: {
-          evidenceId: String(res.data?.mediaId ?? evidenceId),
-          accessUrl: String(res.data?.url ?? ""),
-          contentType: "image/jpeg",
-          expiresAt: String(res.data?.expiresAt ?? new Date(Date.now() + 300_000).toISOString()),
-        },
-      };
-    }
+  async getEvidenceAccess(reportId: string, mediaId: string) {
+    const res = await apiRequest<{ mediaId?: string; url?: string; expiresAt?: string }>(
+      `/api/v1/admin/reports/${encodeURIComponent(reportId)}/media/${encodeURIComponent(mediaId)}`,
+    );
+    return {
+      ...res,
+      data: {
+        evidenceId: String(res.data?.mediaId ?? mediaId),
+        accessUrl: String(res.data?.url ?? ""),
+        contentType: "image/jpeg",
+        expiresAt: String(res.data?.expiresAt ?? new Date(Date.now() + 300_000).toISOString()),
+      },
+    };
   },
 
   transitionReport(

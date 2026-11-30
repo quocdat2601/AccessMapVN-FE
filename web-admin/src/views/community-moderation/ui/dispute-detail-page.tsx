@@ -9,6 +9,7 @@ import {
   reportReasonLabels,
   type AccessibilityFeatureType,
   type DisputeDecisionType,
+  type DisputeDetail,
   type PublishedFeatureStatus
 } from "@/entities/community-moderation";
 import { useDisputeDetail } from "@/features/community-moderation/model/use-dispute-detail";
@@ -35,15 +36,12 @@ import {
   ShieldCheck,
   Sparkles,
   UserCheck,
+  Video,
 } from "lucide-react";
 import Link from "next/link";
 import { useMemo, useState, type FormEvent } from "react";
 
-const decisions = Object.keys(disputeDecisionLabels) as DisputeDecisionType[];
-const inputClass =
-  "h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm outline-none focus:border-teal-500 focus:ring-2 focus:ring-teal-100";
-
-const QUICK_REASONS: Record<DisputeDecisionType, string[]> = {
+const QUICK_REASONS: Partial<Record<DisputeDecisionType, string[]>> = {
   RequestEvidence: [
     "Cần bổ sung thêm ảnh chụp toàn cảnh bên trong tiện ích và lối tiếp cận trực tiếp để xác minh.",
     "Hai báo cáo có góc chụp chưa thấy rõ chiều rộng thông thủy của cửa, đề nghị bổ sung ảnh cận cảnh.",
@@ -63,6 +61,22 @@ const QUICK_REASONS: Record<DisputeDecisionType, string[]> = {
   ],
 };
 
+function getAvailableDisputeDecisions(status: DisputeDetail["status"]): DisputeDecisionType[] {
+  if (status === "Open") {
+    return ["StartReview", "RequestEvidence", "RetainBaseline", "LinkCorrection", "CreateAdvisory"];
+  }
+  if (status === "UnderReview") {
+    return ["RequestEvidence", "RetainBaseline", "LinkCorrection", "CreateAdvisory"];
+  }
+  if (status === "AwaitingMoreInfo") {
+    return ["ResumeReview", "RetainBaseline", "LinkCorrection", "CreateAdvisory"];
+  }
+  if (status === "CorrectionPending") {
+    return ["RecordPublication", "ResumeReview"];
+  }
+  return [];
+}
+
 interface EnrichedComparisonReport {
   id: string;
   sourceType: "vote_and_report" | "report" | "vote";
@@ -74,47 +88,28 @@ interface EnrichedComparisonReport {
   proposedStatus: PublishedFeatureStatus;
   comment: string;
   contradictionReason: string;
-  imageUrl: string;
-  aiOverallScore: number;
-  aiVisionScore: number;
-  aiNlpScore: number;
-  gpsDistanceMeters: number;
-  aiVisionSummary: string;
-  aiNlpSummary: string;
-  aiRecommendation: string;
+  imageUrl: string | null;
+  isVideo: boolean;
+  aiOverallScore: number | null;
+  gpsDistanceMeters: number | null;
+  aiVisionSummary: string | null;
 }
 
-const DEFAULT_FEATURE_IMAGES: Record<AccessibilityFeatureType, string[]> = {
-  AccessibleRestroom: [
-    "https://images.unsplash.com/photo-1584622650111-993a426fbf0a?auto=format&fit=crop&w=900&q=80",
-    "https://images.unsplash.com/photo-1552321554-5fefe8c9ef14?auto=format&fit=crop&w=900&q=80",
-  ],
-  Ramp: [
-    "https://images.unsplash.com/photo-1584824486509-112e4181ff6b?auto=format&fit=crop&w=900&q=80",
-    "https://images.unsplash.com/photo-1513694203232-719a280e022f?auto=format&fit=crop&w=900&q=80",
-  ],
-  EntranceDoor: [
-    "https://images.unsplash.com/photo-1497366216548-37526070297c?auto=format&fit=crop&w=900&q=80",
-    "https://images.unsplash.com/photo-1497366811353-6870744d04b2?auto=format&fit=crop&w=900&q=80",
-  ],
-  Elevator: [
-    "https://images.unsplash.com/photo-1541888946425-d09bb18086f6?auto=format&fit=crop&w=900&q=80",
-    "https://images.unsplash.com/photo-1503387762-592deb58ef4e?auto=format&fit=crop&w=900&q=80",
-  ],
-  TactilePaving: [
-    "https://images.unsplash.com/photo-1517649763962-0c623066013b?auto=format&fit=crop&w=900&q=80",
-    "https://images.unsplash.com/photo-1509198397868-475647b2a1e5?auto=format&fit=crop&w=900&q=80",
-  ],
-};
+function isVideoMediaUrl(url?: string | null): boolean {
+  return Boolean(url && /\.(mp4|mov|webm|m4v)(\?|$)/i.test(url));
+}
+
+const inputClass =
+  "h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm outline-none focus:border-teal-500 focus:ring-2 focus:ring-teal-100";
 
 export function DisputeDetailPage({ id }: { id: string }) {
   const detail = useDisputeDetail(id);
-  const [decision, setDecision] = useState<DisputeDecisionType>("RecordPublication");
+  const [selectedDecision, setSelectedDecision] = useState<DisputeDecisionType | null>(null);
   const [reason, setReason] = useState("");
-  const [selectedUpdatedStatus, setSelectedUpdatedStatus] = useState<PublishedFeatureStatus | null>(null);
   const [correctionSubmissionId, setCorrectionSubmissionId] = useState("");
   const [startsAt, setStartsAt] = useState("");
   const [endsAt, setEndsAt] = useState("");
+  const [actionFeedback, setActionFeedback] = useState<string | null>(null);
 
   const data = detail.data;
 
@@ -122,14 +117,12 @@ export function DisputeDetailPage({ id }: { id: string }) {
     if (!data) return [];
     const baselineStatus: PublishedFeatureStatus = data.publishedStatus ?? "NotAvailable";
     const featureLabel = featureLabels[data.featureType] ?? data.featureType;
-    const featureImages =
-      DEFAULT_FEATURE_IMAGES[data.featureType] ?? DEFAULT_FEATURE_IMAGES.AccessibleRestroom;
     const reports = data.relatedReports ?? [];
     const votes = data.votes ?? [];
 
     const items: EnrichedComparisonReport[] = [];
 
-    // 1. Pair votes and related reports into comprehensive comparison items
+    // 1. Pair votes and related reports into comparison items using real backend data
     votes.forEach((vote, idx) => {
       const matchedReport = reports[idx];
       const evidenceItem = matchedReport?.evidence?.[0];
@@ -144,22 +137,17 @@ export function DisputeDetailPage({ id }: { id: string }) {
       const aiOverallScore =
         typeof rawConfidence === "number"
           ? Math.round(rawConfidence <= 1 ? rawConfidence * 100 : rawConfidence)
-          : idx === 0
-            ? 89
-            : 85;
-      const aiVisionScore = Math.min(99, aiOverallScore + 3);
-      const aiNlpScore = Math.max(60, aiOverallScore - 4);
+          : null;
       const gpsDistanceMeters =
         typeof vote.gpsDistanceMeters === "number"
           ? Math.round(vote.gpsDistanceMeters)
-          : idx === 0
-            ? 12
-            : 18;
+          : null;
       const reputationLabel =
         vote.voterReputationTier ||
         (typeof vote.voterReputationScore === "number"
           ? `Uy tín: ${vote.voterReputationScore} điểm (Verified)`
-          : "Cộng tác viên thực địa (Verified)");
+          : "Thành viên cộng đồng");
+      const mediaUrl = vote.evidenceMediaUrls?.[0] || evidenceItem?.mediaUrl || null;
 
       items.push({
         id: vote.id,
@@ -178,38 +166,21 @@ export function DisputeDetailPage({ id }: { id: string }) {
           vote.voteType === "Changed"
             ? `Báo cáo khẳng định "${publishedStatusLabels[proposed]}" trong khi dữ liệu đang công bố là "${publishedStatusLabels[baselineStatus]}".`
             : `Xác nhận trạng thái hiện tại, đối lập với nhóm báo cáo báo hỏng.`,
-        imageUrl:
-          vote.evidenceMediaUrls?.[0] ||
-          evidenceItem?.mediaUrl ||
-          featureImages[idx % featureImages.length],
+        imageUrl: mediaUrl,
+        isVideo: isVideoMediaUrl(mediaUrl),
         aiOverallScore,
-        aiVisionScore,
-        aiNlpScore,
         gpsDistanceMeters,
-        aiVisionSummary:
-          vote.aiSummary ||
-          evidenceItem?.description ||
-          (idx === 0
-            ? `YOLOv8 phát hiện biển chỉ dẫn ${featureLabel.toLowerCase()} và tay vịn inox đối chiếu QCVN 10:2024/BXD (độ nét 94%, không bị che khuất).`
-            : `YOLOv8 nhận diện cửa lọt lòng rộng ≥ 900mm, lối tiếp cận phẳng và biển hiệu tiếp cận rõ ràng tại tầng trệt.`),
-        aiNlpSummary:
-          idx === 0
-            ? `PhoBERT phân tích ngữ nghĩa câu mô tả khớp 85% với nhãn trạng thái "${publishedStatusLabels[proposed]}".`
-            : `PhoBERT xác nhận văn bản mô tả thực tế tích cực, không có từ khóa spam hoặc mâu thuẫn nội tại.`,
-        aiRecommendation:
-          idx === 0
-            ? "Độ tin cậy cao (≥ 80%). Khớp cả hình ảnh Computer Vision và vị trí GPS tại chỗ."
-            : "Báo cáo độc lập thứ 2 củng cố bằng chứng hình ảnh từ góc chụp bổ sung.",
+        aiVisionSummary: vote.aiSummary || evidenceItem?.description || null,
       });
     });
 
     // 2. Append any standalone related reports that weren't paired with a vote
     if (reports.length > votes.length) {
-      reports.slice(votes.length).forEach((rep, extraIdx) => {
-        const idx = votes.length + extraIdx;
+      reports.slice(votes.length).forEach((rep) => {
         const evidenceItem = rep.evidence?.[0];
         const proposed: PublishedFeatureStatus =
           baselineStatus === "Available" ? "Limited" : "Available";
+        const mediaUrl = evidenceItem?.mediaUrl || null;
         items.push({
           id: rep.id,
           sourceType: "report",
@@ -221,16 +192,11 @@ export function DisputeDetailPage({ id }: { id: string }) {
           proposedStatus: proposed,
           comment: rep.description,
           contradictionReason: `Báo cáo sai lệch (${reportReasonLabels[rep.reason] ?? rep.reason}) mâu thuẫn trực tiếp với bản công bố v${data.featureVersion}.`,
-          imageUrl: evidenceItem?.mediaUrl || featureImages[idx % featureImages.length],
-          aiOverallScore: 84,
-          aiVisionScore: 86,
-          aiNlpScore: 81,
-          gpsDistanceMeters: 16,
-          aiVisionSummary:
-            evidenceItem?.description ||
-            `Tệp minh chứng đã được AI thẩm định độ tin cậy và kiểm tra cấu trúc tiếp cận ${featureLabel.toLowerCase()}.`,
-          aiNlpSummary: `Mô tả báo cáo nêu rõ hiện trạng thực tế tại địa điểm, khớp ngữ cảnh tiện ích.`,
-          aiRecommendation: "Minh chứng hợp lệ, nên đối chiếu với dữ liệu gốc để cập nhật.",
+          imageUrl: mediaUrl,
+          isVideo: isVideoMediaUrl(mediaUrl),
+          aiOverallScore: null,
+          gpsDistanceMeters: null,
+          aiVisionSummary: evidenceItem?.description || null,
         });
       });
     }
@@ -259,36 +225,66 @@ export function DisputeDetailPage({ id }: { id: string }) {
     );
   }
 
+  const correctionCandidates = Array.from(
+    new Map(
+      [
+        ...data.votes.map((vote) => ({ id: vote.evidenceSubmissionId, label: vote.voterDisplayName })),
+        ...data.decisions.map((item) => ({ id: item.evidenceSubmissionId, label: item.moderatorDisplayName })),
+      ]
+        .filter((item): item is { id: string; label: string | undefined } => Boolean(item.id))
+        .map((item) => [item.id, item] as const),
+    ).values(),
+  );
+  const effectiveCorrectionId = correctionCandidates.some((item) => item.id === correctionSubmissionId)
+    ? correctionSubmissionId
+    : (correctionCandidates[0]?.id ?? "");
+  const availableDecisions = getAvailableDisputeDecisions(data.status);
+  const decision: DisputeDecisionType =
+    selectedDecision && availableDecisions.includes(selectedDecision)
+      ? selectedDecision
+      : (availableDecisions[0] ?? "RetainBaseline");
   const baselineStatus: PublishedFeatureStatus = data.publishedStatus ?? "NotAvailable";
   const dominantProposedStatus: PublishedFeatureStatus =
     comparisonItems[0]?.proposedStatus ??
     (baselineStatus === "NotAvailable" ? "Available" : "Limited");
-  const effectiveUpdatedStatus: PublishedFeatureStatus =
-    selectedUpdatedStatus ?? dominantProposedStatus;
   const isDisputeResolved =
     data.status === "ResolvedBaseline" || data.status === "ResolvedUpdated";
-  const avgAiConfidence = comparisonItems.length
+  const scoredItems = comparisonItems.filter((item) => item.aiOverallScore != null);
+  const avgAiConfidence = scoredItems.length
     ? Math.round(
-      comparisonItems.reduce((sum, item) => sum + item.aiOverallScore, 0) /
-      comparisonItems.length,
+      scoredItems.reduce((sum, item) => sum + (item.aiOverallScore ?? 0), 0) /
+      scoredItems.length,
     )
-    : 86;
+    : null;
+  const gpsDistances = comparisonItems
+    .map((item) => item.gpsDistanceMeters)
+    .filter((d): d is number => d != null);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (isDisputeResolved) return;
-    await detail.decide({
+    if (isDisputeResolved || availableDecisions.length === 0) return;
+    setActionFeedback(null);
+    const now = new Date();
+    const defaultEnds = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
+    const ok = await detail.decide({
       decision,
       reason: reason.trim(),
-      correctionSubmissionId: correctionSubmissionId.trim() || undefined,
-      startsAt: startsAt ? new Date(startsAt).toISOString() : undefined,
-      endsAt: endsAt ? new Date(endsAt).toISOString() : undefined,
-      advisoryReason: decision === "CreateAdvisory" ? reason.trim() : undefined,
-      updatedFeatureStatus:
-        decision === "RecordPublication" && !correctionSubmissionId.trim()
-          ? effectiveUpdatedStatus
+      correctionSubmissionId:
+        decision === "LinkCorrection" || decision === "RecordPublication"
+          ? effectiveCorrectionId || undefined
           : undefined,
+      ...(decision === "CreateAdvisory"
+        ? {
+            advisoryStartsAt: startsAt ? new Date(startsAt).toISOString() : now.toISOString(),
+            advisoryEndsAt: endsAt ? new Date(endsAt).toISOString() : defaultEnds.toISOString(),
+            advisoryReason: reason.trim(),
+          }
+        : {}),
     });
+    if (ok) {
+      setActionFeedback("Đã lưu quyết định xử lý tranh chấp.");
+      setReason("");
+    }
   }
 
   return (
@@ -342,7 +338,9 @@ export function DisputeDetailPage({ id }: { id: string }) {
             </div>
             <div className="border-l border-slate-200 px-3">
               <p className="text-slate-500">Điểm tin cậy AI TB</p>
-              <p className="mt-0.5 font-bold text-teal-700">{avgAiConfidence}% (Đối chiếu tốt)</p>
+              <p className="mt-0.5 font-bold text-teal-700">
+                {avgAiConfidence != null ? `${avgAiConfidence}%` : "Chưa có dữ liệu"}
+              </p>
             </div>
             <div className="border-l border-slate-200 px-2">
               <p className="text-slate-500">Mức đồng thuận gốc</p>
@@ -354,6 +352,11 @@ export function DisputeDetailPage({ id }: { id: string }) {
         </div>
       </header>
 
+      {actionFeedback && (
+        <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3.5 text-sm font-medium text-emerald-800">
+          {actionFeedback}
+        </div>
+      )}
       {detail.error && (
         <div className="rounded-xl border border-red-200 bg-red-50 p-3.5 text-sm font-medium text-red-700">
           {detail.error}
@@ -428,8 +431,14 @@ export function DisputeDetailPage({ id }: { id: string }) {
                   <span className="underline">{publishedStatusLabels[dominantProposedStatus]}</span>.
                 </li>
                 <li>
-                  • <strong>Kiểm định AI đạt ngưỡng:</strong> Ảnh minh chứng đạt trung bình{" "}
-                  <strong>{avgAiConfidence}%</strong> (Vision + NLP + GPS ≤ 50m), loại trừ khả năng spam.
+                  • <strong>Kiểm định AI:</strong>{" "}
+                  {avgAiConfidence != null ? (
+                    <>
+                      Độ tin cậy AI trung bình đạt <strong>{avgAiConfidence}%</strong>.
+                    </>
+                  ) : (
+                    "Chưa có điểm AI tổng hợp cho các quan sát liên kết."
+                  )}
                 </li>
               </ul>
             </div>
@@ -447,14 +456,16 @@ export function DisputeDetailPage({ id }: { id: string }) {
                 {publishedStatusLabels[dominantProposedStatus] ?? dominantProposedStatus}
               </p>
               <p className="mt-1.5 text-xs leading-5 text-teal-800">
-                Cả {comparisonItems.length} báo cáo khảo sát độc lập đều thống nhất tiện ích đã thay đổi sang trạng thái{" "}
-                <strong>{publishedStatusLabels[dominantProposedStatus]}</strong> kèm hình ảnh thực tế.
+                Các báo cáo khảo sát độc lập ghi nhận tiện ích đang ở trạng thái{" "}
+                <strong>{publishedStatusLabels[dominantProposedStatus]}</strong>.
               </p>
               <div className="mt-3 flex items-center justify-between border-t border-teal-200/70 pt-3 text-[11px] font-semibold text-teal-800">
-                <span>Độ tin cậy AI tổng hợp: {avgAiConfidence}/100</span>
                 <span>
-                  {comparisonItems.length > 0
-                    ? `Khoảng cách GPS: ${Math.min(...comparisonItems.map((c) => c.gpsDistanceMeters))}m – ${Math.max(...comparisonItems.map((c) => c.gpsDistanceMeters))}m (Đạt)`
+                  Độ tin cậy AI: {avgAiConfidence != null ? `${avgAiConfidence}/100` : "—"}
+                </span>
+                <span>
+                  {gpsDistances.length > 0
+                    ? `Khoảng cách GPS: ${Math.min(...gpsDistances)}m – ${Math.max(...gpsDistances)}m`
                     : "Chưa có dữ liệu GPS"}
                 </span>
               </div>
@@ -515,7 +526,9 @@ export function DisputeDetailPage({ id }: { id: string }) {
                           </p>
                         </div>
                       </div>
-                      <Badge variant="teal">AI: {item.aiOverallScore}%</Badge>
+                      <Badge variant={item.aiOverallScore != null ? "teal" : "neutral"}>
+                        {item.aiOverallScore != null ? `AI: ${item.aiOverallScore}%` : "Chưa có điểm AI"}
+                      </Badge>
                     </div>
 
                     {/* Status Comparison Pill */}
@@ -530,27 +543,52 @@ export function DisputeDetailPage({ id }: { id: string }) {
                     </div>
                   </div>
 
-                  {/* Evidence Image */}
+                  {/* Evidence Media */}
                   <div className="relative bg-slate-950/5">
-                    <img
-                      src={item.imageUrl}
-                      alt={`Minh chứng báo cáo #${index + 1}`}
-                      className="h-52 w-full object-cover"
-                    />
-                    <div className="absolute bottom-2 left-2 right-2 flex items-center justify-between gap-2">
-                      <span className="inline-flex items-center gap-1 rounded-md bg-slate-900/80 px-2 py-1 text-[11px] font-semibold text-white backdrop-blur-xs">
-                        <Camera className="size-3 text-teal-400" />
-                        Ảnh thực địa · Cách tâm {item.gpsDistanceMeters}m (≤ 50m)
-                      </span>
-                      <a
-                        href={item.imageUrl}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="inline-flex items-center gap-1 rounded-md bg-white/95 px-2 py-1 text-[11px] font-bold text-teal-800 shadow-xs hover:bg-white"
-                      >
-                        <ExternalLink className="size-3" /> Ảnh gốc
-                      </a>
-                    </div>
+                    {item.imageUrl ? (
+                      item.isVideo ? (
+                        <video
+                          controls
+                          playsInline
+                          preload="metadata"
+                          src={item.imageUrl}
+                          className="h-52 w-full bg-black object-contain"
+                        />
+                      ) : (
+                        <img
+                          src={item.imageUrl}
+                          alt={`Minh chứng báo cáo #${index + 1}`}
+                          className="h-52 w-full object-cover"
+                        />
+                      )
+                    ) : (
+                      <div className="flex h-36 flex-col items-center justify-center gap-1.5 text-slate-400">
+                        <Camera className="size-6" />
+                        <span className="text-xs">Không có ảnh/video minh chứng đính kèm</span>
+                      </div>
+                    )}
+                    {item.imageUrl && (
+                      <div className="flex items-center justify-between gap-2 border-t border-slate-100 bg-slate-50 px-3 py-2">
+                        <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-700">
+                          {item.isVideo ? (
+                            <Video className="size-3.5 text-teal-700" />
+                          ) : (
+                            <Camera className="size-3.5 text-teal-700" />
+                          )}
+                          {item.gpsDistanceMeters != null
+                            ? `Thực địa · Cách tâm ${item.gpsDistanceMeters}m`
+                            : "Minh chứng thực địa"}
+                        </span>
+                        <a
+                          href={item.imageUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-1 text-[11px] font-bold text-teal-800 hover:bg-slate-50"
+                        >
+                          <ExternalLink className="size-3" /> Mở tệp gốc
+                        </a>
+                      </div>
+                    )}
                   </div>
 
                   {/* User Observation & Why it contradicts */}
@@ -574,40 +612,35 @@ export function DisputeDetailPage({ id }: { id: string }) {
                           <Bot className="size-4 text-teal-700" />
                           Kiểm định AI & Đánh giá tự động
                         </span>
-                        <span className="rounded bg-teal-700 px-1.5 py-0.5 text-[10px] font-bold text-white">
-                          Độ tin cậy {item.aiOverallScore}/100
-                        </span>
+                        {item.aiOverallScore != null && (
+                          <span className="rounded bg-teal-700 px-1.5 py-0.5 text-[10px] font-bold text-white">
+                            Độ tin cậy {item.aiOverallScore}/100
+                          </span>
+                        )}
                       </div>
 
-                      {/* 3 Score Bars */}
-                      <div className="mt-2.5 grid grid-cols-3 gap-2 text-center text-[11px]">
-                        <div className="rounded-lg border border-teal-100 bg-white p-1.5">
-                          <p className="text-slate-500">Vision (60%)</p>
-                          <p className="font-extrabold text-teal-800">{item.aiVisionScore}%</p>
+                      {item.aiOverallScore != null || item.gpsDistanceMeters != null || item.aiVisionSummary ? (
+                        <div className="mt-2 space-y-1.5 text-xs leading-5 text-slate-700">
+                          <div className="flex flex-wrap gap-2 text-[11px]">
+                            <span className="rounded-md border border-teal-100 bg-white px-2 py-1 font-semibold text-teal-800">
+                              AI: {item.aiOverallScore != null ? `${item.aiOverallScore}%` : "Chưa có"}
+                            </span>
+                            <span className="rounded-md border border-teal-100 bg-white px-2 py-1 font-semibold text-teal-800">
+                              GPS: {item.gpsDistanceMeters != null ? `${item.gpsDistanceMeters}m` : "Chưa có"}
+                            </span>
+                          </div>
+                          {item.aiVisionSummary && (
+                            <p>
+                              <strong className="text-teal-900">• Tóm tắt AI / Minh chứng:</strong>{" "}
+                              {item.aiVisionSummary}
+                            </p>
+                          )}
                         </div>
-                        <div className="rounded-lg border border-teal-100 bg-white p-1.5">
-                          <p className="text-slate-500">NLP (40%)</p>
-                          <p className="font-extrabold text-teal-800">{item.aiNlpScore}%</p>
-                        </div>
-                        <div className="rounded-lg border border-teal-100 bg-white p-1.5">
-                          <p className="text-slate-500">GPS Proximity</p>
-                          <p className="font-extrabold text-teal-800">100% ({item.gpsDistanceMeters}m)</p>
-                        </div>
-                      </div>
-
-                      <div className="mt-2.5 space-y-1.5 text-xs leading-5 text-slate-700">
-                        <p>
-                          <strong className="text-teal-900">• Thị giác máy tính (CV):</strong>{" "}
-                          {item.aiVisionSummary}
+                      ) : (
+                        <p className="mt-2 text-xs text-slate-500">
+                          Chưa có phân tích AI đính kèm cho quan sát này.
                         </p>
-                        <p>
-                          <strong className="text-teal-900">• Ngữ nghĩa văn bản (NLP):</strong>{" "}
-                          {item.aiNlpSummary}
-                        </p>
-                        <p className="rounded-md bg-white/80 px-2 py-1 text-[11px] font-semibold text-teal-800">
-                          ✓ Kết luận AI: {item.aiRecommendation}
-                        </p>
-                      </div>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -737,10 +770,10 @@ export function DisputeDetailPage({ id }: { id: string }) {
                       className={inputClass}
                       value={decision}
                       onChange={(event) =>
-                        setDecision(event.target.value as DisputeDecisionType)
+                        setSelectedDecision(event.target.value as DisputeDecisionType)
                       }
                     >
-                      {decisions.map((value) => (
+                      {availableDecisions.map((value) => (
                         <option key={value} value={value}>
                           {disputeDecisionLabels[value]}
                         </option>
@@ -749,24 +782,8 @@ export function DisputeDetailPage({ id }: { id: string }) {
                   </div>
 
                   {decision === "RecordPublication" && (
-                    <div className="rounded-lg border border-teal-100 bg-teal-50/50 p-3">
-                      <label className="mb-1 block text-xs font-bold text-slate-700">
-                        Cập nhật trạng thái mới cho {featureLabels[data.featureType] ?? data.featureType}
-                      </label>
-                      <select
-                        className={inputClass}
-                        value={effectiveUpdatedStatus}
-                        onChange={(event) =>
-                          setSelectedUpdatedStatus(event.target.value as PublishedFeatureStatus)
-                        }
-                      >
-                        <option value="Available">Có thể sử dụng</option>
-                        <option value="Limited">Sử dụng hạn chế</option>
-                        <option value="NotAvailable">Không có / Không sử dụng được</option>
-                      </select>
-                      <p className="mt-1.5 text-[11px] text-teal-800">
-                        Trạng thái bản đồ sẽ cập nhật trực tiếp và tăng phiên bản lên v{data.featureVersion + 1}.
-                      </p>
+                    <div className="rounded-lg border border-teal-100 bg-teal-50/50 p-3 text-xs text-teal-900">
+                      Hồ sơ đóng góp đã được duyệt và công bố. Bấm xác nhận để ghi nhận hoàn tất tranh chấp.
                     </div>
                   )}
 
@@ -805,16 +822,39 @@ export function DisputeDetailPage({ id }: { id: string }) {
 
                   {decision === "LinkCorrection" && (
                     <div>
-                      <label className="mb-1.5 block text-xs font-bold text-slate-700">
-                        Mã hồ sơ đóng góp đính chính (UUID)
+                      <label
+                        htmlFor="dispute-correction-submission"
+                        className="mb-1.5 block text-xs font-bold text-slate-700"
+                      >
+                        Hồ sơ đóng góp đính chính
                       </label>
-                      <input
-                        required
-                        className={inputClass}
-                        placeholder="Nhập UUID hồ sơ đóng góp đính chính..."
-                        value={correctionSubmissionId}
-                        onChange={(event) => setCorrectionSubmissionId(event.target.value)}
-                      />
+                      {correctionCandidates.length > 0 ? (
+                        <>
+                          <select
+                            id="dispute-correction-submission"
+                            className={inputClass}
+                            value={effectiveCorrectionId}
+                            onChange={(event) => setCorrectionSubmissionId(event.target.value)}
+                          >
+                            {correctionCandidates.map((item) => (
+                              <option key={item.id} value={item.id}>
+                                Hồ sơ #{item.id.slice(0, 8)}{item.label ? ` — ${item.label}` : ""}
+                              </option>
+                            ))}
+                          </select>
+                          <Link
+                            href={`/admin/ho-so-dong-gop/${effectiveCorrectionId}`}
+                            className="mt-1.5 inline-flex items-center gap-1 text-xs font-semibold text-teal-700 hover:underline"
+                          >
+                            <ExternalLink className="size-3" /> Mở hồ sơ này để xem ảnh/video và duyệt xuất bản
+                          </Link>
+                        </>
+                      ) : (
+                        <p className="rounded-lg border border-amber-200 bg-amber-50 p-2.5 text-xs leading-5 text-amber-900">
+                          Chưa có hồ sơ đóng góp đính kèm trong tranh chấp này. Hãy chờ người dùng gửi ảnh/video minh chứng,
+                          hoặc chọn «Phát hành cảnh báo tạm thời».
+                        </p>
+                      )}
                     </div>
                   )}
 
@@ -847,7 +887,11 @@ export function DisputeDetailPage({ id }: { id: string }) {
 
                   <Button
                     className="w-full"
-                    disabled={detail.isMutating || !reason.trim()}
+                    disabled={
+                      detail.isMutating ||
+                      !reason.trim() ||
+                      (decision === "LinkCorrection" && !effectiveCorrectionId)
+                    }
                     type="submit"
                   >
                     <ShieldAlert className="size-4" />
@@ -858,7 +902,10 @@ export function DisputeDetailPage({ id }: { id: string }) {
                     <p className="font-bold text-slate-800">Hướng dẫn quy trình phân xử:</p>
                     <ul className="mt-1 space-y-1">
                       <li>
-                        • <strong>Ghi nhận bản đã công bố:</strong> Cập nhật trực tiếp trạng thái tiện ích lên bản đồ theo báo cáo thực địa.
+                        • <strong>Liên kết hồ sơ đính chính:</strong> Chọn hồ sơ ảnh/video thực địa; trạng thái &amp; ảnh trên bản đồ chỉ đổi (v1 → v2) khi hồ sơ đó được duyệt xuất bản.
+                      </li>
+                      <li>
+                        • <strong>Ghi nhận bản đã công bố:</strong> Dùng sau khi hồ sơ đính chính đã xuất bản để khép tranh chấp.
                       </li>
                       <li>
                         • <strong>Giữ dữ liệu gốc:</strong> Bác bỏ các phản ánh nếu minh chứng chưa thuyết phục.

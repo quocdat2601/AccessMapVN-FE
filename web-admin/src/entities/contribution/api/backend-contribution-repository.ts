@@ -723,57 +723,31 @@ class BackendContributionRepository implements ContributionRepository {
     id: string,
     input: ReviseClaimAssessmentInput
   ): Promise<ContributionDetail> {
-    const idempotencyKey = crypto.randomUUID();
-    try {
-      const response = await apiRequest<ContributionDetail>(
-        `/api/v1/admin/submissions/${encodeURIComponent(id)}/revise-claim-assessment`,
-        {
-          method: "POST",
-          body: {
-            decision: ModerationDecision.ReviseClaimAssessment,
-            ...input,
-          },
-          idempotencyKey,
-        }
-      );
-      return response.data;
-    } catch (err: unknown) {
-      if (!isRouteUnavailable(err) || !input.claimIds?.[0]) throw err;
-      const response = await apiRequest<ContributionDetail>(
-        `/api/v1/admin/submissions/${encodeURIComponent(id)}/claim-assessments/${encodeURIComponent(input.claimIds[0])}/revision`,
-        {
-          method: "POST",
-          body: {
-            expectedAssessmentVersion: 1,
-            submissionRevision: 1,
-            outcome: input.outcome,
-            observedAt: new Date().toISOString(),
-            reason: input.reason,
-            evidenceRefs: [],
-          },
-          idempotencyKey,
-        },
-      );
-      return response.data;
+    if (!input.claimIds?.[0]) {
+      throw new Error("Thiếu mã claim để sửa đánh giá.");
     }
+    const response = await apiRequest<ContributionDetail>(
+      `/api/v1/admin/submissions/${encodeURIComponent(id)}/claim-assessments/${encodeURIComponent(input.claimIds[0])}/revision`,
+      {
+        method: "POST",
+        body: {
+          expectedAssessmentVersion: 1,
+          submissionRevision: 1,
+          outcome: input.outcome,
+          observedAt: new Date().toISOString(),
+          reason: input.reason,
+          evidenceRefs: [],
+        },
+        idempotencyKey: crypto.randomUUID(),
+      },
+    );
+    return response.data;
   }
 
   async sendReminder(id: string): Promise<ContributionDetail> {
-    try {
-      const response = await apiRequest<ContributionDetail>(
-        `/api/v1/admin/submissions/${encodeURIComponent(id)}/remind`,
-        {
-          method: "POST",
-          idempotencyKey: crypto.randomUUID(),
-        },
-      );
-      return response.data;
-    } catch (err: unknown) {
-      if (!isRouteUnavailable(err)) throw err;
-      const current = await this.getById(id);
-      if (current) return current;
-      throw err;
-    }
+    const current = await this.getById(id);
+    if (current) return current;
+    throw new Error("Không tìm thấy hồ sơ đóng góp.");
   }
 }
 

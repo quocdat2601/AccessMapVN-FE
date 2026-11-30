@@ -92,7 +92,7 @@ export function TopHeader({ onMenuOpen }: { onMenuOpen: () => void }) {
             <div className="max-h-[360px] overflow-y-auto">
               {notifications.length === 0 ? (
                 <div className="border-t border-slate-100 px-2 py-6 text-center text-xs text-slate-500">
-                  Chưa có hồ sơ đóng góp nào chờ duyệt.
+                  Chưa có hồ sơ hoặc báo cáo nào chờ xử lý.
                 </div>
               ) : (
                 notifications.map((item) => (
@@ -118,13 +118,21 @@ export function TopHeader({ onMenuOpen }: { onMenuOpen: () => void }) {
                 ))
               )}
             </div>
-            <div className="border-t border-slate-100 pt-1.5">
+            <div className="grid grid-cols-2 gap-1 border-t border-slate-100 pt-1.5">
               <DropdownMenu.Item asChild>
                 <Link
                   href="/admin/ho-so-dong-gop"
                   className="block rounded-md px-2 py-1.5 text-center text-xs font-semibold text-teal-700 hover:bg-teal-50"
                 >
-                  Xem tất cả hồ sơ đóng góp
+                  Hồ sơ đóng góp
+                </Link>
+              </DropdownMenu.Item>
+              <DropdownMenu.Item asChild>
+                <Link
+                  href="/admin/bao-cao-sai-lech"
+                  className="block rounded-md px-2 py-1.5 text-center text-xs font-semibold text-teal-700 hover:bg-teal-50"
+                >
+                  Báo cáo sai lệch
                 </Link>
               </DropdownMenu.Item>
             </div>
