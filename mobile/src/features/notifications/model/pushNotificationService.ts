@@ -149,7 +149,6 @@ export async function ensureAndroidNotificationChannel() {
     importance: Notifications.AndroidImportance.HIGH,
     vibrationPattern: [0, 220, 120, 220],
     lightColor: '#006874',
-    sound: 'default',
   }).catch(() => {});
 }
 
@@ -166,7 +165,7 @@ async function presentMappedNotification(rawData: Record<string, unknown>) {
     content: {
       title: mapped.title,
       body: mapped.body,
-      sound: 'default',
+      sound: true,
       data: {
         ...rawData,
         _local: '1',
