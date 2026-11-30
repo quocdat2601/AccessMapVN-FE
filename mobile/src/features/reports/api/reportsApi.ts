@@ -1,5 +1,6 @@
 import type { ImagePickerAsset } from 'expo-image-picker';
 
+import { resolveLocationScopeId } from '@/features/community/api/communityApi';
 import { apiClient } from '@/shared/api/client';
 import type {
   AddReportEvidenceInput,
@@ -9,6 +10,8 @@ import type {
   ReportHistoryItem,
   ReportSummary,
 } from '../model/types';
+
+const CANONICAL_REPORT_FEATURES = new Set(['Ramp', 'Elevator', 'AccessibleRestroom', 'EntranceDoor']);
 
 function asNumberOrNull(value: unknown): number | null {
   if (value == null || value === '') return null;
@@ -60,10 +63,52 @@ export async function createReport(
   input: CreateReportInput,
   userId: string
 ): Promise<ReportSummary> {
+  const isCanonicalFeature = Boolean(
+    input.featureType && CANONICAL_REPORT_FEATURES.has(String(input.featureType))
+  );
+  const scopeId =
+    input.scopeId ??
+    (isCanonicalFeature ? await resolveLocationScopeId(locationId, input.featureType) : null);
+
+  const hasPublishedFeature = Boolean(
+    isCanonicalFeature &&
+      scopeId &&
+      ((input.observedFeatureVersion ?? 0) >= 1 || input.reason === 'MissingFeature')
+  );
+
+  const rawDescription = input.description.trim();
+  const description =
+    rawDescription.length >= 10
+      ? rawDescription.slice(0, 1500)
+      : `${rawDescription} (Báo cáo thực tế tại địa điểm)`.slice(0, 1500);
+
+  const payload = hasPublishedFeature
+    ? {
+        targetType: 'Feature',
+        scopeId,
+        featureType: input.featureType,
+        ...(input.observedFeatureVersion && input.observedFeatureVersion >= 1
+          ? { observedFeatureVersion: input.observedFeatureVersion }
+          : {}),
+        reason: input.reason === 'WrongAddressOrPin' ? 'Other' : input.reason,
+        description,
+      }
+    : {
+        targetType: 'Location',
+        reason: input.reason === 'WrongAddressOrPin' ? 'WrongAddressOrPin' : 'Other',
+        description,
+        ...(input.reason === 'WrongAddressOrPin' && input.proposedAddress
+          ? { proposedAddress: input.proposedAddress }
+          : {}),
+        ...(input.reason === 'WrongAddressOrPin' && input.proposedPosition
+          ? { proposedPosition: input.proposedPosition }
+          : {}),
+      };
+
   const raw = await apiClient.postIdempotent<any>(
     `/api/v1/locations/${encodeURIComponent(locationId)}/reports`,
-    input,
-    `report-create:${userId}:${locationId}:${input.featureType ?? 'place'}:${input.reason}`,
+    payload,
+    `report-create:${userId}:${locationId}:${payload.targetType}:${input.featureType ?? 'place'}:${payload.reason}`,
     { auth: 'required' }
   );
   return mapSummary(raw);
@@ -105,9 +150,14 @@ export async function addReportEvidence(
   input: AddReportEvidenceInput,
   userId: string
 ): Promise<ReportDetail> {
+  const strictBody = {
+    expectedVersion: input.expectedVersion,
+    ...(input.description?.trim() ? { description: input.description.trim() } : {}),
+    ...(input.linkedSubmissionId ? { linkedSubmissionId: input.linkedSubmissionId } : {}),
+  };
   const raw = await apiClient.postIdempotent<any>(
     `/api/v1/me/reports/${encodeURIComponent(reportId)}/evidence`,
-    input,
+    strictBody,
     `report-evidence:${userId}:${reportId}:${input.expectedVersion}`,
     { auth: 'required' }
   );
@@ -188,15 +238,16 @@ export async function uploadReportMedia(
     }>(
       '/api/v1/media/upload-intents',
       {
-        mediaType: asset.type === 'video' ? 'video' : 'photo',
+        mediaType: asset.type === 'video' ? 'Video' : 'Photo',
         contentType: mimeType,
         fileSizeBytes: bytes.byteLength,
         captureMetadata: {
-          source: 'Camera',
+          source: 'InAppCamera',
           capturedAt: nowIso,
           position: { latitude: 10.7736, longitude: 106.7011, accuracyMeters: 5, fixRecordedAt: nowIso },
           locationId,
         },
+        proposedScope: { kind: 'BuildingGeneral', label: 'Whole place' },
       },
       { auth: 'required' }
     );

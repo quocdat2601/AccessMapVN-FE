@@ -11,7 +11,7 @@ import {
 } from 'react-native';
 import { Image } from 'expo-image';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
-import { apiClient } from '@/shared/api/client';
+import { apiClient, createUuidV4 } from '@/shared/api/client';
 import { Colors } from '@/shared/theme';
 import {
   fetchSubmissionStatus,
@@ -205,25 +205,26 @@ export function ContributionHistorySheet({ visible, onClose }: ContributionHisto
           onPress: async () => {
             setActionInProgressId(item.id);
             try {
-              const opKey =
-                typeof globalThis.crypto?.randomUUID === 'function'
-                  ? globalThis.crypto.randomUUID()
-                  : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+              const opKey = createUuidV4();
               await apiClient.post(
                 `/api/v1/submissions/${encodeURIComponent(item.id)}/cancel`,
                 { reason: 'Người đóng góp hủy hồ sơ.' },
-                { idempotencyKey: opKey }
+                { auth: 'required', idempotencyKey: opKey }
               );
-            } catch {
-              // Local update fallback
+              setItems((prev) =>
+                prev.map((sub) =>
+                  sub.id === item.id ? { ...sub, status: 'Cancelled' as const } : sub
+                )
+              );
+              Alert.alert('Thành công', 'Đã hủy hồ sơ đóng góp.');
+            } catch (err) {
+              Alert.alert(
+                'Không thể hủy hồ sơ',
+                err instanceof Error ? err.message : 'Vui lòng thử lại sau.'
+              );
+            } finally {
+              setActionInProgressId(null);
             }
-            setItems((prev) =>
-              prev.map((sub) =>
-                sub.id === item.id ? { ...sub, status: 'Cancelled' as const } : sub
-              )
-            );
-            setActionInProgressId(null);
-            Alert.alert('Thành công', 'Đã hủy hồ sơ đóng góp.');
           },
         },
       ]
@@ -260,47 +261,31 @@ export function ContributionHistorySheet({ visible, onClose }: ContributionHisto
   const submitResubmission = async (item: ContributionSubmissionRecord, note: string) => {
     setActionInProgressId(item.id);
     try {
-      const opKey =
-        typeof globalThis.crypto?.randomUUID === 'function'
-          ? globalThis.crypto.randomUUID()
-          : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+      const opKey = createUuidV4();
       const statusDetail = await apiClient
         .get<{ submission?: { version?: number; revision?: number } }>(
-          `/api/v1/submissions/${encodeURIComponent(item.id)}/status`
+          `/api/v1/submissions/${encodeURIComponent(item.id)}/status`,
+          { auth: 'required' }
         )
         .catch(() => null);
       const expectedVersion = statusDetail?.submission?.version;
-      try {
-        await apiClient.post(
-          `/api/v1/submissions/${encodeURIComponent(item.id)}/resubmit`,
-          {
-            contributor_note: note,
-            text_description: `${item.textDescription || ''} [Bổ sung]: ${note}`,
-          },
-          {
-            idempotencyKey: opKey,
-            ...(expectedVersion ? { headers: { 'If-Match': `"${expectedVersion}"` } } : {}),
-          }
-        );
-      } catch {
-        // Fallback to AccessMapVN-Backend ResubmitSubmissionInput shape when legacy fields are disallowed
-        await apiClient.post(
-          `/api/v1/submissions/${encodeURIComponent(item.id)}/resubmit`,
-          {
-            expectedRevision: statusDetail?.submission?.revision ?? item.revision ?? 1,
-            mediaIds: [],
-            accessibilityClaims: [
-              { featureType: 'Ramp', claimedStatus: 'Unknown', description: note },
-            ],
-            textDescription: `${item.textDescription || ''} [Bổ sung]: ${note}`,
-            contributorNote: note,
-          },
-          {
-            idempotencyKey: opKey,
-            ...(expectedVersion ? { headers: { 'If-Match': `"${expectedVersion}"` } } : {}),
-          }
-        );
-      }
+      await apiClient.post(
+        `/api/v1/submissions/${encodeURIComponent(item.id)}/resubmit`,
+        {
+          expectedRevision: statusDetail?.submission?.revision ?? item.revision ?? 1,
+          mediaIds: [],
+          accessibilityClaims: [
+            { featureType: 'Ramp', claimedStatus: 'Unknown', description: note },
+          ],
+          textDescription: `${item.textDescription || ''} [Bổ sung]: ${note}`,
+          contributorNote: note,
+        },
+        {
+          auth: 'required',
+          idempotencyKey: opKey,
+          ...(expectedVersion ? { headers: { 'If-Match': `"${expectedVersion}"` } } : {}),
+        }
+      );
       setItems((prev) =>
         prev.map((sub) =>
           sub.id === item.id
@@ -315,19 +300,10 @@ export function ContributionHistorySheet({ visible, onClose }: ContributionHisto
         )
       );
       Alert.alert('Thành công', 'Hồ sơ đã được gửi lại và đang chờ duyệt!');
-    } catch {
-      Alert.alert('Thông báo', 'Đã lưu yêu cầu nộp lại vào hàng đợi.');
-      setItems((prev) =>
-        prev.map((sub) =>
-          sub.id === item.id
-            ? {
-                ...sub,
-                status: 'Submitted' as const,
-                revision: (sub.revision || 1) + 1,
-                resubmissionCount: (sub.resubmissionCount || 0) + 1,
-              }
-            : sub
-        )
+    } catch (err) {
+      Alert.alert(
+        'Không thể nộp lại hồ sơ',
+        err instanceof Error ? err.message : 'Vui lòng kiểm tra kết nối và thử lại.'
       );
     } finally {
       setActionInProgressId(null);

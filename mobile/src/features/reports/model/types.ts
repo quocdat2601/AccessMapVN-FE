@@ -18,6 +18,7 @@ export type ReportStatus =
 export interface CreateReportInput {
   reason: ReportReason;
   description: string;
+  scopeId?: string;
   featureType?: AccessibilityFeatureType;
   observedFeatureVersion?: number;
   proposedAddress?: string;
@@ -73,6 +74,7 @@ export interface ReportDetail extends ReportSummary {
 
 export interface AddReportEvidenceInput {
   description?: string;
+  linkedSubmissionId?: string;
   ownedMediaId?: string;
   expectedVersion: number;
 }

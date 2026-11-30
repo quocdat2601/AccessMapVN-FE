@@ -2,15 +2,21 @@
 
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { ChartNoAxesCombined, CheckCircle2, Download, FilePlus2, Info, RefreshCw, ShieldAlert } from "lucide-react";
-import { apiRequest, getStoredPortalAuth } from "@/shared/api/api-client";
-import { getApiBaseUrl } from "@/shared/config/runtime";
-import { createBrowserSupabaseClient } from "@/shared/lib/supabase/client";
+import { apiRequest } from "@/shared/api/api-client";
 import { Badge } from "@/shared/ui/badge";
 import { Button } from "@/shared/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/shared/ui/card";
 import { EmptyState } from "@/shared/ui/empty-state";
 import { Progress } from "@/shared/ui/progress";
 import { Skeleton } from "@/shared/ui/skeleton";
+
+const CONFIGURED_REGIONS = [
+  { id: "hcm-thu-duc-pilot", label: "TP. Thủ Đức (FPT & Vinhomes Grand Park)" },
+  { id: "hcm-quan-1", label: "Quận 1 (Trung tâm TP.HCM)" },
+  { id: "hcm-binh-thanh", label: "Quận Bình Thạnh (Landmark 81)" },
+] as const;
+
+const ALL_COVERAGE_FEATURES = ["Ramp", "Elevator", "EntranceDoor", "AccessibleRestroom"] as const;
 
 interface FeatureBreakdown {
   key: string;
@@ -45,46 +51,94 @@ interface CoverageOverviewResponse {
   snapshots: CoverageSnapshot[];
 }
 
-interface QualityInsightFeatureItem {
-  featureType: string;
-  totalPublished: number;
-  rawReportsSubmitted: number;
-  confirmedCorrections: number;
-  suppressedCount: number;
-  smallCellSuppressed: boolean;
+interface CoverageReportDetailResponse {
+  reportId: string;
+  status: string;
+  policyVersion: string;
+  parametersHash: string;
+  snapshotAt?: string | null;
+  aggregation?: {
+    status: string;
+    failureCode?: string | null;
+  } | null;
 }
 
-interface QualityInsightRegionItem {
-  region: string;
-  activeLocations: number;
-  rawReportsSubmitted: number;
-  confirmedCorrections: number;
-  smallCellSuppressed: boolean;
+interface CoverageExportAccepted {
+  reportId: string;
+  exportId: string;
+  status: string;
+  statusUrl: string;
+}
+
+interface CoverageExportStatus {
+  reportId: string;
+  exportId: string;
+  status: string;
+  artifactId?: string | null;
+  failureCode?: string | null;
+}
+
+interface CoverageDownloadLink {
+  downloadUrl: string;
+  expiresAt: string;
+  format: string;
+  sizeBytes: number;
+  sha256: string;
+}
+
+interface QualityReportCountView {
+  targetType: string;
+  status: string;
+  count: number | null;
+  suppressed: boolean;
+  reason: string;
+  featureType?: string | null;
+}
+
+interface QualityCorrectionCountView {
+  featureType?: string | null;
+  correctionType: string;
+  count: number | null;
+  suppressed: boolean;
+}
+
+interface QualityFeatureChangeCountView {
+  featureType: string;
+  publishedCount: number | null;
+  denominator: number | null;
+  suppressed: boolean;
+  floorNumber?: number | null;
+  missingCount: number | null;
+  scopeKind: string;
 }
 
 interface QualityInsightsResponse {
-  disclaimer: string;
+  regionId: string;
+  snapshotAt: string;
   policyVersion: string;
   smallCellThreshold: number;
-  totalRawReportsSubmitted: number;
-  totalConfirmedCorrections: number;
-  missingObservationLocations: number;
-  featureBreakdown: QualityInsightFeatureItem[];
-  regionBreakdown: QualityInsightRegionItem[];
+  disclaimer: string;
+  warnings: string[];
+  reports: QualityReportCountView[];
+  corrections: QualityCorrectionCountView[];
+  featureChanges: QualityFeatureChangeCountView[];
 }
 
 type ExportFormat = "CSV" | "GeoJSON" | "PDF";
+
+function normalizeUtcMicrosecondIso(date = new Date()): string {
+  return date.toISOString();
+}
 
 export default function CoverageReportsPage() {
   const [data, setData] = useState<CoverageOverviewResponse | null>(null);
   const [insights, setInsights] = useState<QualityInsightsResponse | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [exportMessage, setExportMessage] = useState<string | null>(null);
+  const [statusNotice, setStatusNotice] = useState<{ tone: "info" | "error"; text: string } | null>(null);
 
-  const [title, setTitle] = useState("Báo cáo độ phủ tiếp cận định kỳ");
-  const [region, setRegion] = useState("TP.HCM & Hà Nội");
-  const [category, setCategory] = useState("");
+  const [selectedRegion, setSelectedRegion] = useState<string>(CONFIGURED_REGIONS[0].id);
+  const [purpose, setPurpose] = useState("Báo cáo độ phủ tiếp cận định kỳ");
   const [isCreating, setIsCreating] = useState(false);
   const [reviewingId, setReviewingId] = useState<string | null>(null);
   const [downloadingKey, setDownloadingKey] = useState<string | null>(null);
@@ -101,7 +155,9 @@ export default function CoverageReportsPage() {
       try {
         const [covRes, insightsRes] = await Promise.all([
           apiRequest<CoverageOverviewResponse>("/api/v1/admin/coverage-reports"),
-          apiRequest<QualityInsightsResponse>("/api/v1/admin/quality-insights").catch(() => null),
+          apiRequest<QualityInsightsResponse>(
+            `/api/v1/admin/quality-insights?regionId=${encodeURIComponent(selectedRegion)}`,
+          ).catch(() => null),
         ]);
         if (!cancelled) {
           setData(covRes.data);
@@ -123,25 +179,36 @@ export default function CoverageReportsPage() {
     return () => {
       cancelled = true;
     };
-  }, [reloadToken]);
+  }, [reloadToken, selectedRegion]);
 
   async function handleCreateSnapshot(event: FormEvent) {
     event.preventDefault();
-    if (!title.trim() || !region.trim()) return;
+    if (!purpose.trim() || !selectedRegion.trim()) return;
     setIsCreating(true);
-    setExportMessage(null);
+    setStatusNotice(null);
     try {
-      await apiRequest<CoverageSnapshot>("/api/v1/admin/coverage-reports", {
+      await apiRequest<{ reportId: string; status: string }>("/api/v1/admin/coverage-reports", {
         method: "POST",
         body: {
-          title: title.trim(),
-          region: region.trim(),
-          category: category.trim() || null,
+          regionId: selectedRegion,
+          timeMode: "AsOf",
+          from: null,
+          to: normalizeUtcMicrosecondIso(),
+          featureTypes: [...ALL_COVERAGE_FEATURES],
+          purpose: purpose.trim(),
         },
       });
+      setStatusNotice({
+        tone: "info",
+        text: "Đã gửi yêu cầu tổng hợp bản chụp. Hangfire Worker đang xử lý số liệu bất biến...",
+      });
       triggerReload();
+      setTimeout(() => setReloadToken((prev) => prev + 1), 2500);
     } catch (cause) {
-      setExportMessage(cause instanceof Error ? cause.message : "Không thể tạo bản chụp báo cáo.");
+      setStatusNotice({
+        tone: "error",
+        text: cause instanceof Error ? cause.message : "Không thể tạo bản chụp báo cáo.",
+      });
     } finally {
       setIsCreating(false);
     }
@@ -149,15 +216,35 @@ export default function CoverageReportsPage() {
 
   async function handleReviewSnapshot(reportId: string) {
     setReviewingId(reportId);
-    setExportMessage(null);
+    setStatusNotice(null);
     try {
-      await apiRequest<CoverageSnapshot>(`/api/v1/admin/coverage-reports/${encodeURIComponent(reportId)}/review`, {
+      const detailRes = await apiRequest<CoverageReportDetailResponse>(
+        `/api/v1/admin/coverage-reports/${encodeURIComponent(reportId)}`,
+      );
+      const detail = detailRes.data;
+      if (!detail.snapshotAt) {
+        throw new Error(
+          detail.aggregation?.status === "Failed"
+            ? `Tổng hợp snapshot thất bại (${detail.aggregation.failureCode ?? "FAILED"}).`
+            : "Bản chụp đang được worker tổng hợp. Vui lòng làm mới sau vài giây.",
+        );
+      }
+      await apiRequest(`/api/v1/admin/coverage-reports/${encodeURIComponent(reportId)}/review`, {
         method: "POST",
-        body: { note: "Đã đối soát số liệu trước khi kết xuất" },
+        body: {
+          snapshotAt: detail.snapshotAt,
+          parametersHash: detail.parametersHash,
+          policyVersion: detail.policyVersion,
+          decisionNote: "Đã đối soát số liệu trước khi kết xuất",
+        },
       });
+      setStatusNotice({ tone: "info", text: "Đã phê duyệt bản chụp báo cáo. Bạn có thể kết xuất CSV / GeoJSON / PDF." });
       triggerReload();
     } catch (cause) {
-      setExportMessage(cause instanceof Error ? cause.message : "Không thể phê duyệt bản chụp.");
+      setStatusNotice({
+        tone: "error",
+        text: cause instanceof Error ? cause.message : "Không thể phê duyệt bản chụp.",
+      });
     } finally {
       setReviewingId(null);
     }
@@ -166,48 +253,56 @@ export default function CoverageReportsPage() {
   async function handleExport(reportId: string, format: ExportFormat) {
     const key = `${reportId}:${format}`;
     setDownloadingKey(key);
-    setExportMessage(null);
+    setStatusNotice(null);
     try {
-      const apiBaseUrl = getApiBaseUrl();
-      if (!apiBaseUrl) throw new Error("Chưa cấu hình NEXT_PUBLIC_API_BASE_URL.");
-
-      const portalAuth = getStoredPortalAuth();
-      let token = portalAuth?.accessToken;
-      if (!token) {
-        const supabase = createBrowserSupabaseClient();
-        const { data: sessionData } = await supabase.auth.getSession();
-        token = sessionData.session?.access_token;
-      }
-      if (!token) throw new Error("Phiên đăng nhập đã hết hạn.");
-
-      const headers = new Headers({ Authorization: `Bearer ${token}` });
-      if (portalAuth?.csrfToken) headers.set("X-CSRF-TOKEN", portalAuth.csrfToken);
-
-      const response = await fetch(
-        `${apiBaseUrl}/api/v1/admin/coverage-reports/${encodeURIComponent(reportId)}/export?format=${format}`,
+      const exportAccepted = await apiRequest<CoverageExportAccepted>(
+        `/api/v1/admin/coverage-reports/${encodeURIComponent(reportId)}/exports`,
         {
-          headers,
-          credentials: portalAuth ? "include" : "same-origin",
+          method: "POST",
+          body: {
+            format,
+            purpose: "Kết xuất dữ liệu độ phủ tiếp cận phục vụ kiểm duyệt & cộng tác",
+          },
         },
       );
 
-      if (!response.ok) {
-        const problem = (await response.json().catch(() => null)) as { message?: string; title?: string } | null;
-        throw new Error(problem?.message || problem?.title || `Không thể xuất ${format} (${response.status}).`);
+      let artifactId: string | null = null;
+      for (let attempt = 0; attempt < 20; attempt += 1) {
+        const statusRes = await apiRequest<CoverageExportStatus>(
+          `/api/v1/admin/coverage-reports/${encodeURIComponent(reportId)}/exports/${encodeURIComponent(exportAccepted.data.exportId)}`,
+        );
+        if (statusRes.data.status === "Ready" && statusRes.data.artifactId) {
+          artifactId = statusRes.data.artifactId;
+          break;
+        }
+        if (statusRes.data.status === "Failed") {
+          throw new Error(`Kết xuất ${format} thất bại (${statusRes.data.failureCode ?? "RENDER_FAILED"}).`);
+        }
+        await new Promise((resolve) => setTimeout(resolve, 1000));
       }
 
-      const ext = format === "GeoJSON" ? "geojson" : format.toLowerCase();
-      const blob = await response.blob();
-      const url = URL.createObjectURL(blob);
+      if (!artifactId) {
+        throw new Error(`Tệp ${format} đang được kết xuất trên worker. Vui lòng thử tải lại sau ít giây.`);
+      }
+
+      const dlRes = await apiRequest<CoverageDownloadLink>(
+        `/api/v1/admin/coverage-reports/${encodeURIComponent(reportId)}/downloads/${encodeURIComponent(artifactId)}`,
+      );
       const anchor = document.createElement("a");
-      anchor.href = url;
-      anchor.download = `accessmap-coverage-${reportId.slice(0, 8)}.${ext}`;
+      anchor.href = dlRes.data.downloadUrl;
+      anchor.target = "_blank";
+      anchor.rel = "noopener noreferrer";
+      anchor.download = `accessmap-coverage-${reportId.slice(0, 8)}.${format === "GeoJSON" ? "geojson" : format.toLowerCase()}`;
       document.body.appendChild(anchor);
       anchor.click();
       anchor.remove();
-      URL.revokeObjectURL(url);
+      setStatusNotice({ tone: "info", text: `Đã sẵn sàng tải tệp ${format} (${dlRes.data.sizeBytes.toLocaleString("vi-VN")} bytes).` });
+      triggerReload();
     } catch (cause) {
-      setExportMessage(cause instanceof Error ? cause.message : `Lỗi khi kết xuất tệp ${format}.`);
+      setStatusNotice({
+        tone: "error",
+        text: cause instanceof Error ? cause.message : `Lỗi khi kết xuất tệp ${format}.`,
+      });
     } finally {
       setDownloadingKey(null);
     }
@@ -232,10 +327,17 @@ export default function CoverageReportsPage() {
         </Button>
       </header>
 
-      {exportMessage && (
-        <div role="alert" className="flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+      {statusNotice && (
+        <div
+          role={statusNotice.tone === "error" ? "alert" : "status"}
+          className={`flex items-center gap-2 rounded-lg border px-4 py-3 text-sm ${
+            statusNotice.tone === "error"
+              ? "border-red-200 bg-red-50 text-red-700"
+              : "border-teal-200 bg-teal-50 text-teal-800"
+          }`}
+        >
           <ShieldAlert className="size-4 shrink-0" />
-          <span>{exportMessage}</span>
+          <span>{statusNotice.text}</span>
         </div>
       )}
 
@@ -313,8 +415,11 @@ export default function CoverageReportsPage() {
           {insights && (
             <Card>
               <CardHeader>
-                <CardTitle>Quality Insights — Báo cáo thô vs. Đã xác nhận sửa lỗi</CardTitle>
-                <CardDescription>Chính sách {insights.policyVersion} · Ngưỡng ẩn nhóm nhỏ: {insights.smallCellThreshold}</CardDescription>
+                <CardTitle>Quality Insights — Báo cáo thô vs. Đã xác nhận sửa lỗi ({insights.regionId})</CardTitle>
+                <CardDescription>
+                  Chính sách {insights.policyVersion} · Ngưỡng ẩn nhóm nhỏ: {insights.smallCellThreshold}
+                  {insights.warnings.length > 0 ? ` · ${insights.warnings.join(", ")}` : ""}
+                </CardDescription>
               </CardHeader>
               <CardContent className="space-y-4">
                 <div className="flex items-start gap-2 rounded-lg border border-teal-200 bg-teal-50/70 px-3.5 py-2.5 text-xs text-teal-900">
@@ -324,16 +429,28 @@ export default function CoverageReportsPage() {
 
                 <div className="grid gap-3 sm:grid-cols-3">
                   <div className="rounded-lg border border-slate-200 p-3">
-                    <p className="text-xs text-slate-500">Tổng báo cáo thô cộng đồng gửi</p>
-                    <p className="mt-1 text-2xl font-bold text-slate-900">{insights.totalRawReportsSubmitted}</p>
+                    <p className="text-xs text-slate-500">Nhóm báo cáo cộng đồng</p>
+                    <p className="mt-1 text-2xl font-bold text-slate-900">
+                      {insights.reports.some((r) => r.suppressed)
+                        ? "Có nhóm ẩn"
+                        : insights.reports.reduce((acc, r) => acc + (r.count ?? 0), 0)}
+                    </p>
                   </div>
                   <div className="rounded-lg border border-slate-200 p-3">
                     <p className="text-xs text-slate-500">Chỉnh sửa đã được Admin xác nhận</p>
-                    <p className="mt-1 text-2xl font-bold text-teal-700">{insights.totalConfirmedCorrections}</p>
+                    <p className="mt-1 text-2xl font-bold text-teal-700">
+                      {insights.corrections.some((c) => c.suppressed)
+                        ? "Có nhóm ẩn"
+                        : insights.corrections.reduce((acc, c) => acc + (c.count ?? 0), 0)}
+                    </p>
                   </div>
                   <div className="rounded-lg border border-slate-200 p-3">
-                    <p className="text-xs text-slate-500">Địa điểm thiếu quan sát tiện ích</p>
-                    <p className="mt-1 text-2xl font-bold text-amber-600">{insights.missingObservationLocations}</p>
+                    <p className="text-xs text-slate-500">Đơn vị thiếu quan sát tiện ích</p>
+                    <p className="mt-1 text-2xl font-bold text-amber-600">
+                      {insights.featureChanges.some((f) => f.suppressed)
+                        ? "Có nhóm ẩn"
+                        : insights.featureChanges.reduce((acc, f) => acc + (f.missingCount ?? 0), 0)}
+                    </p>
                   </div>
                 </div>
 
@@ -342,28 +459,30 @@ export default function CoverageReportsPage() {
                     <thead>
                       <tr className="border-b border-slate-200 text-xs uppercase text-slate-500">
                         <th className="py-2 pr-3">Hạng mục tiện ích</th>
+                        <th className="py-2 px-3">Phạm vi</th>
                         <th className="py-2 px-3 text-right">Đã công bố</th>
-                        <th className="py-2 px-3 text-right">Báo cáo thô</th>
-                        <th className="py-2 px-3 text-right">Đã xác nhận sửa</th>
+                        <th className="py-2 px-3 text-right">Tổng phạm vi</th>
+                        <th className="py-2 px-3 text-right">Chưa quan sát</th>
                         <th className="py-2 pl-3 text-right">Quyền riêng tư nhóm nhỏ</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
-                      {insights.featureBreakdown.map((item) => (
-                        <tr key={item.featureType}>
+                      {insights.featureChanges.map((item, idx) => (
+                        <tr key={`${item.featureType}-${item.scopeKind}-${idx}`}>
                           <td className="py-2.5 pr-3 font-medium text-slate-900">{item.featureType}</td>
+                          <td className="py-2.5 px-3 text-slate-600">{item.scopeKind}</td>
                           <td className="py-2.5 px-3 text-right text-slate-700">
-                            {item.smallCellSuppressed ? "Đã ẩn" : item.totalPublished}
+                            {item.suppressed ? "Đã ẩn" : item.publishedCount ?? 0}
                           </td>
                           <td className="py-2.5 px-3 text-right text-slate-700">
-                            {item.smallCellSuppressed ? "Đã ẩn" : item.rawReportsSubmitted}
+                            {item.suppressed ? "Đã ẩn" : item.denominator ?? 0}
                           </td>
-                          <td className="py-2.5 px-3 text-right font-semibold text-teal-700">
-                            {item.smallCellSuppressed ? "Đã ẩn" : item.confirmedCorrections}
+                          <td className="py-2.5 px-3 text-right font-semibold text-amber-700">
+                            {item.suppressed ? "Đã ẩn" : item.missingCount ?? 0}
                           </td>
                           <td className="py-2.5 pl-3 text-right">
-                            <Badge variant={item.smallCellSuppressed ? "amber" : "neutral"}>
-                              {item.smallCellSuppressed ? "Small-cell suppressed" : "Đạt ngưỡng"}
+                            <Badge variant={item.suppressed ? "amber" : "neutral"}>
+                              {item.suppressed ? "Small-cell suppressed" : "Đạt ngưỡng"}
                             </Badge>
                           </td>
                         </tr>
@@ -378,34 +497,44 @@ export default function CoverageReportsPage() {
           <Card>
             <CardHeader>
               <CardTitle>Tạo bản chụp, Phê duyệt & Kết xuất CSV / GeoJSON / PDF</CardTitle>
-              <CardDescription>Tạo snapshot bất biến, phê duyệt trước khi xuất và tải định dạng cần thiết</CardDescription>
+              <CardDescription>Tạo snapshot bất biến theo vùng cấu hình, phê duyệt trước khi xuất và tải định dạng cần thiết</CardDescription>
             </CardHeader>
             <CardContent className="space-y-5">
               <form onSubmit={handleCreateSnapshot} className="grid gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-4 sm:grid-cols-4">
-                <input
-                  value={title}
-                  onChange={(e) => setTitle(e.target.value)}
-                  placeholder="Tiêu đề báo cáo"
-                  required
-                  className="h-10 rounded-lg border border-slate-200 bg-white px-3 text-sm sm:col-span-2"
-                />
-                <input
-                  value={region}
-                  onChange={(e) => setRegion(e.target.value)}
-                  placeholder="Khu vực (VD: Quận 1)"
-                  required
-                  className="h-10 rounded-lg border border-slate-200 bg-white px-3 text-sm"
-                />
-                <div className="flex gap-2">
+                <div className="sm:col-span-2">
+                  <label htmlFor="coverage-purpose" className="mb-1 block text-xs font-medium text-slate-700">
+                    Mục đích báo cáo
+                  </label>
                   <input
-                    value={category}
-                    onChange={(e) => setCategory(e.target.value)}
-                    placeholder="Nhóm (tùy chọn)"
+                    id="coverage-purpose"
+                    value={purpose}
+                    onChange={(e) => setPurpose(e.target.value)}
+                    placeholder="Mục đích báo cáo độ phủ"
+                    required
                     className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm"
                   />
-                  <Button type="submit" disabled={isCreating} className="shrink-0">
+                </div>
+                <div>
+                  <label htmlFor="coverage-region" className="mb-1 block text-xs font-medium text-slate-700">
+                    Khu vực thống kê
+                  </label>
+                  <select
+                    id="coverage-region"
+                    value={selectedRegion}
+                    onChange={(e) => setSelectedRegion(e.target.value)}
+                    className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm"
+                  >
+                    {CONFIGURED_REGIONS.map((r) => (
+                      <option key={r.id} value={r.id}>
+                        {r.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="flex items-end">
+                  <Button type="submit" disabled={isCreating} className="h-10 w-full">
                     <FilePlus2 className="size-4" />
-                    Tạo
+                    {isCreating ? "Đang gửi..." : "Tạo snapshot"}
                   </Button>
                 </div>
               </form>
@@ -422,52 +551,59 @@ export default function CoverageReportsPage() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {data.snapshots.map((snap) => (
-                      <tr key={snap.id}>
-                        <td className="py-3 pr-3 font-semibold text-slate-900">{snap.title}</td>
-                        <td className="py-3 px-3 text-slate-600">
-                          {snap.region} {snap.category ? `· ${snap.category}` : ""}
-                        </td>
-                        <td className="py-3 px-3">
-                          <Badge variant={snap.status === "Reviewed" || snap.status === "Ready" ? "teal" : "amber"}>
-                            {snap.status}
-                          </Badge>
-                        </td>
-                        <td className="py-3 px-3 text-right text-slate-700">
-                          {snap.verifiedPlaces} / {snap.totalPlaces}
-                        </td>
-                        <td className="py-3 pl-3 text-right">
-                          <div className="flex flex-wrap justify-end gap-1.5">
-                            {snap.id !== "live-default" && snap.status === "Generated" && (
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                disabled={reviewingId === snap.id}
-                                onClick={() => void handleReviewSnapshot(snap.id)}
-                              >
-                                <CheckCircle2 className="size-3.5" />
-                                {reviewingId === snap.id ? "Đang duyệt..." : "Duyệt"}
-                              </Button>
-                            )}
-                            {(["CSV", "GeoJSON", "PDF"] as const).map((fmt) => {
-                              const dlKey = `${snap.id}:${fmt}`;
-                              return (
+                    {data.snapshots.map((snap) => {
+                      const canExport =
+                        snap.status === "Reviewed" ||
+                        snap.status === "Exported" ||
+                        snap.status === "SharedRecorded";
+                      return (
+                        <tr key={snap.id}>
+                          <td className="py-3 pr-3 font-semibold text-slate-900">{snap.title}</td>
+                          <td className="py-3 px-3 text-slate-600">
+                            {snap.region} {snap.category ? `· ${snap.category}` : ""}
+                          </td>
+                          <td className="py-3 px-3">
+                            <Badge variant={canExport ? "teal" : "amber"}>
+                              {snap.status}
+                            </Badge>
+                          </td>
+                          <td className="py-3 px-3 text-right text-slate-700">
+                            {snap.verifiedPlaces} / {snap.totalPlaces}
+                          </td>
+                          <td className="py-3 pl-3 text-right">
+                            <div className="flex flex-wrap justify-end gap-1.5">
+                              {snap.id !== "live-default" && snap.status === "Generated" && (
                                 <Button
-                                  key={fmt}
                                   size="sm"
                                   variant="outline"
-                                  disabled={downloadingKey === dlKey}
-                                  onClick={() => void handleExport(snap.id, fmt)}
+                                  disabled={reviewingId === snap.id}
+                                  onClick={() => void handleReviewSnapshot(snap.id)}
                                 >
-                                  <Download className="size-3.5" />
-                                  {downloadingKey === dlKey ? "..." : fmt}
+                                  <CheckCircle2 className="size-3.5" />
+                                  {reviewingId === snap.id ? "Đang duyệt..." : "Duyệt"}
                                 </Button>
-                              );
-                            })}
-                          </div>
-                        </td>
-                      </tr>
-                    ))}
+                              )}
+                              {(["CSV", "GeoJSON", "PDF"] as const).map((fmt) => {
+                                const dlKey = `${snap.id}:${fmt}`;
+                                return (
+                                  <Button
+                                    key={fmt}
+                                    size="sm"
+                                    variant="outline"
+                                    disabled={!canExport || downloadingKey === dlKey}
+                                    title={canExport ? `Xuất tệp ${fmt}` : "Cần duyệt bản chụp trước khi xuất tệp"}
+                                    onClick={() => void handleExport(snap.id, fmt)}
+                                  >
+                                    <Download className="size-3.5" />
+                                    {downloadingKey === dlKey ? "..." : fmt}
+                                  </Button>
+                                );
+                              })}
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>

@@ -92,7 +92,7 @@ const FEATURE_OPTIONS: FeatureItemOption[] = [
   { id: 'auto_door', label: 'Cửa ra vào', backendFeatureType: 'EntranceDoor' },
   { id: 'flat_entrance', label: 'Lối vào phẳng', backendFeatureType: 'EntranceDoor' },
   { id: 'accessible_toilet', label: 'WC tiếp cận', backendFeatureType: 'AccessibleRestroom' },
-  { id: 'tactile_paving', label: 'Gạch dẫn hướng', backendFeatureType: 'TactilePaving' },
+  { id: 'tactile_paving', label: 'Gạch dẫn hướng' },
   { id: 'priority_parking', label: 'Bãi đỗ xe ưu tiên' },
 ];
 
@@ -342,8 +342,8 @@ export function ReportFormModal({
       setErrorMessage('Bạn cần đăng nhập để gửi báo cáo.');
       return;
     }
-    if (description.trim().length < 5) {
-      setErrorMessage('Vui lòng nhập mô tả chi tiết quan sát (tối thiểu 5 ký tự).');
+    if (description.trim().length < 10) {
+      setErrorMessage('Vui lòng nhập mô tả chi tiết quan sát (tối thiểu 10 ký tự).');
       return;
     }
     if (isEvidenceLowConfidence) {
@@ -438,8 +438,6 @@ export function ReportFormModal({
           description: fullDescription,
           featureType: primaryFeatureType,
           observedFeatureVersion: state?.featureVersion,
-          evidenceMediaUrl: uploadedMediaUrl,
-          aiAnalysisJson,
         },
         user.id
       );

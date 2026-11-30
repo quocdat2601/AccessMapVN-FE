@@ -35,18 +35,12 @@ function getVideoStreamUrl(url?: string): string {
     return `${resolveMediaBaseUrl()}${url}`;
   }
   if (url.startsWith("http://") || url.startsWith("https://")) {
-    return `${resolveMediaBaseUrl()}/api/v1/media/video-stream?url=${encodeURIComponent(url)}`;
+    return url;
   }
   return url.startsWith("/") ? url : "/evidence/ramp-entrance.png";
 }
 
-function getVideoPosterUrl(url?: string): string {
-  if (!url || url.startsWith("file:") || url.startsWith("content:")) {
-    return "";
-  }
-  if (url.startsWith("/uploads/") || url.startsWith("http://") || url.startsWith("https://")) {
-    return `${resolveMediaBaseUrl()}/api/v1/media/video-poster?url=${encodeURIComponent(url)}`;
-  }
+function getVideoPosterUrl(_url?: string): string {
   return "";
 }
 

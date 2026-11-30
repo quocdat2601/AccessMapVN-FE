@@ -156,20 +156,12 @@ function resolveEvidenceImageUrl(rawUrl?: string | null): string {
   return rawUrl;
 }
 
-function buildVideoMediaUrls(rawUrl?: string | null, resolvedUrl?: string): {
+function buildVideoMediaUrls(_rawUrl?: string | null, resolvedUrl?: string): {
   thumbnailUrl?: string;
   videoUrl?: string;
 } {
-  if (!resolvedUrl || resolvedUrl.startsWith('file://')) {
-    return { videoUrl: resolvedUrl || undefined };
-  }
-  const baseUrl = resolveServiceUrl(5267, process.env.EXPO_PUBLIC_API_URL);
-  const paramUrl = rawUrl && rawUrl.startsWith('/uploads/') ? rawUrl : resolvedUrl;
-  const encoded = encodeURIComponent(paramUrl);
-  return {
-    thumbnailUrl: `${baseUrl}/api/v1/media/video-poster?url=${encoded}`,
-    videoUrl: `${baseUrl}/api/v1/media/video-stream?url=${encoded}`,
-  };
+  if (!resolvedUrl) return {};
+  return { videoUrl: resolvedUrl };
 }
 
 export function LocationDetailSheet({
