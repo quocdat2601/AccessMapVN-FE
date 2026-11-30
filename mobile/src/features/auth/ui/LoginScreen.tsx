@@ -36,8 +36,9 @@ import {
   validatePasswordRule,
 } from '../model/AuthProvider';
 
-type AuthMode = 'signIn' | 'signUp';
+type AuthMode = 'signIn' | 'signUp' | 'forgotPassword';
 type SignUpStep = 'form' | 'otp';
+type ForgotStep = 'input' | 'otp';
 type OtpChannel = 'Sms' | 'Email';
 
 function formatCountdown(targetIso: string | undefined, nowMs: number): number {
@@ -149,6 +150,7 @@ export default function LoginScreen() {
     isConfigured,
     isGuest,
     passwordRecoveryPending,
+    cancelPasswordRecovery,
     signIn,
     startRegistrationChallenge,
     completeRegistration,
@@ -156,6 +158,7 @@ export default function LoginScreen() {
     startGooglePhoneChallenge,
     completeGoogleProfile,
     sendPasswordReset,
+    verifyRecoveryOtp,
     completePasswordRecovery,
   } = useAuth();
 
@@ -177,6 +180,14 @@ export default function LoginScreen() {
   const [challenge, setChallenge] = useState<RegistrationChallengeResponse | null>(null);
   const [otpDestination, setOtpDestination] = useState('');
   const [otpCode, setOtpCode] = useState('');
+
+  // Forgot password flow state
+  const [forgotStep, setForgotStep] = useState<ForgotStep>('input');
+  const [forgotChannel, setForgotChannel] = useState<'Email' | 'Phone'>('Email');
+  const [forgotIdentifier, setForgotIdentifier] = useState('');
+  const [forgotOtpCode, setForgotOtpCode] = useState('');
+  const [forgotSentDestination, setForgotSentDestination] = useState('');
+  const [forgotCooldownUntil, setForgotCooldownUntil] = useState<number | null>(null);
 
   // Password recovery state
   const [recoveryPassword, setRecoveryPassword] = useState('');
@@ -227,8 +238,10 @@ export default function LoginScreen() {
   const stepKey = passwordRecoveryPending
     ? 'recovery'
     : registrationSuccess
-    ? 'reg-success'
-    : `${mode}-${regStep}`;
+      ? 'reg-success'
+      : mode === 'forgotPassword'
+        ? `forgot-${forgotStep}`
+        : `${mode}-${regStep}`;
 
   useEffect(() => {
     if (
@@ -307,10 +320,20 @@ export default function LoginScreen() {
   };
 
   useEffect(() => {
-    if (regStep !== 'otp' && !googlePhoneChallenge) return;
+    if (
+      regStep !== 'otp' &&
+      !googlePhoneChallenge &&
+      (!forgotCooldownUntil || forgotCooldownUntil < nowMs)
+    )
+      return;
     const timer = setInterval(() => setNowMs(Date.now()), 1000);
     return () => clearInterval(timer);
-  }, [regStep, googlePhoneChallenge]);
+  }, [regStep, googlePhoneChallenge, forgotCooldownUntil, nowMs]);
+
+  const forgotCooldownSeconds = Math.max(
+    0,
+    Math.ceil(((forgotCooldownUntil ?? 0) - nowMs) / 1000)
+  );
 
   const setFieldError = (key: string, value: string | null) => {
     setFieldErrors((prev) => ({ ...prev, [key]: value }));
@@ -471,26 +494,125 @@ export default function LoginScreen() {
     }
   };
 
-  const handlePasswordReset = async () => {
-    const targetEmail = (mode === 'signIn' ? loginIdentifier : email).trim().toLowerCase();
-    const emailErr = validateEmailRule(targetEmail);
+  const handleOpenForgotPassword = () => {
+    setMode('forgotPassword');
+    setForgotStep('input');
+    setForgotOtpCode('');
+    setForgotCooldownUntil(null);
+    const trimmed = loginIdentifier.trim();
+    if (trimmed) {
+      setForgotIdentifier(trimmed);
+      if (!trimmed.includes('@') && normalizeVietnamPhone(trimmed)) {
+        setForgotChannel('Phone');
+      } else {
+        setForgotChannel('Email');
+      }
+    } else {
+      setForgotIdentifier('');
+      setForgotChannel('Email');
+    }
+    setFieldErrors({});
+    resetMessages();
+    triggerHaptic(20);
+  };
+
+  const handleSendRecoveryChallenge = async () => {
+    const trimmed = forgotIdentifier.trim();
+    if (!trimmed) {
+      setFieldError(
+        'forgotIdentifier',
+        forgotChannel === 'Email' ? 'Vui lòng nhập địa chỉ email.' : 'Vui lòng nhập số điện thoại.'
+      );
+      setErrorMessage('Vui lòng nhập thông tin tài khoản cần khôi phục.');
+      return;
+    }
+
+    if (forgotChannel === 'Phone') {
+      const normalizedPhone = normalizeVietnamPhone(trimmed);
+      if (!normalizedPhone) {
+        setFieldError('forgotIdentifier', 'Số điện thoại Việt Nam chưa hợp lệ (VD: 0912345678).');
+        setErrorMessage('Số điện thoại Việt Nam chưa hợp lệ.');
+        return;
+      }
+      setFieldError('forgotIdentifier', 'Vui lòng chuyển sang tab Email để nhập email tài khoản.');
+      setErrorMessage(
+        'Hệ thống gửi mã khôi phục qua email liên kết. Vui lòng chọn tab Email và nhập địa chỉ email tài khoản của bạn.'
+      );
+      setForgotChannel('Email');
+      return;
+    }
+
+    const emailErr = validateEmailRule(trimmed);
     if (emailErr) {
-      setFieldError('loginIdentifier', 'Nhập email tài khoản để nhận hướng dẫn đặt lại mật khẩu.');
-      setErrorMessage('Nhập địa chỉ email hợp lệ vào ô tài khoản để đặt lại mật khẩu.');
+      setFieldError('forgotIdentifier', emailErr);
+      setErrorMessage(emailErr);
+      return;
+    }
+
+    const targetEmail = trimmed.toLowerCase();
+    setIsSubmitting(true);
+    resetMessages();
+    try {
+      await sendPasswordReset(targetEmail);
+      setForgotSentDestination(targetEmail);
+      setForgotStep('otp');
+      setForgotOtpCode('');
+      setForgotCooldownUntil(Date.now() + 60000);
+      triggerHaptic(40);
+      showToast({
+        message: 'Mã xác thực đã được gửi! Vui lòng kiểm tra email.',
+        variant: 'success',
+      });
+    } catch (error) {
+      setErrorMessage(
+        error instanceof Error ? error.message : 'Không thể gửi yêu cầu đặt lại mật khẩu.'
+      );
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleVerifyRecoveryOtp = async () => {
+    const cleanOtp = forgotOtpCode.replace(/\D/g, '');
+    if (cleanOtp.length !== 6) {
+      setFieldError('forgotOtp', 'Vui lòng nhập đủ 6 chữ số mã OTP.');
+      setErrorMessage('Vui lòng nhập đủ 6 chữ số mã xác thực.');
       return;
     }
 
     setIsSubmitting(true);
     resetMessages();
     try {
-      await sendPasswordReset(targetEmail);
-      Alert.alert(
-        'Đã gửi email đặt lại mật khẩu',
-        `Kiểm tra hộp thư ${targetEmail} và mở liên kết trong email bằng AccessMapVN.`
-      );
+      await verifyRecoveryOtp(forgotSentDestination, cleanOtp);
+      triggerHaptic(50);
+      showToast({
+        message: 'Xác thực thành công! Mời bạn tạo mật khẩu mới.',
+        variant: 'success',
+      });
     } catch (error) {
       setErrorMessage(
-        error instanceof Error ? error.message : 'Không thể gửi email đặt lại mật khẩu.'
+        error instanceof Error ? error.message : 'Mã xác thực không hợp lệ hoặc đã hết hạn.'
+      );
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleResendRecoveryOtp = async () => {
+    if (forgotCooldownSeconds > 0 || isSubmitting) return;
+    setIsSubmitting(true);
+    resetMessages();
+    try {
+      await sendPasswordReset(forgotSentDestination);
+      setForgotCooldownUntil(Date.now() + 60000);
+      triggerHaptic(30);
+      showToast({
+        message: 'Đã gửi lại mã xác thực tới email.',
+        variant: 'success',
+      });
+    } catch (error) {
+      setErrorMessage(
+        error instanceof Error ? error.message : 'Không thể gửi lại mã xác thực.'
       );
     } finally {
       setIsSubmitting(false);
@@ -670,14 +792,32 @@ export default function LoginScreen() {
   const screenTitle = passwordRecoveryPending
     ? 'Đặt lại mật khẩu mới'
     : registrationSuccess
-    ? 'Đăng ký thành công'
-    : mode === 'signUp' && regStep === 'otp'
-    ? 'Xác thực mã OTP'
-    : mode === 'signUp'
-    ? 'Tạo tài khoản mới'
-    : 'Đăng nhập AccessMap';
+      ? 'Đăng ký thành công'
+      : mode === 'forgotPassword'
+        ? forgotStep === 'otp'
+          ? 'Xác thực mã khôi phục'
+          : 'Khôi phục mật khẩu'
+        : mode === 'signUp' && regStep === 'otp'
+          ? 'Xác thực mã OTP'
+          : mode === 'signUp'
+            ? 'Tạo tài khoản mới'
+            : 'Đăng nhập AccessMap';
 
   const handleTopBack = () => {
+    if (passwordRecoveryPending) {
+      cancelPasswordRecovery();
+      resetMessages();
+      return;
+    }
+    if (mode === 'forgotPassword') {
+      if (forgotStep === 'otp') {
+        setForgotStep('input');
+        resetMessages();
+        return;
+      }
+      handleModeSwitch('signIn');
+      return;
+    }
     if (mode === 'signUp' && regStep === 'otp') {
       setRegStep('form');
       resetMessages();
@@ -827,7 +967,7 @@ export default function LoginScreen() {
               </View>
             ) : (
               <>
-                {!(mode === 'signUp' && regStep === 'otp') && (
+                {!(mode === 'signUp' && regStep === 'otp') && mode !== 'forgotPassword' && (
                   <>
                     <View style={styles.brandSection}>
                       <View style={styles.logoFrame}>
@@ -872,7 +1012,284 @@ export default function LoginScreen() {
                   </>
                 )}
 
-                {mode === 'signIn' ? (
+                {mode === 'forgotPassword' ? (
+                  forgotStep === 'input' ? (
+                    <View style={styles.formCard}>
+                      <View style={{ alignItems: 'center', marginBottom: 16 }}>
+                        <View style={styles.otpShieldCircle}>
+                          <Ionicons name="key-outline" size={28} color="#006874" />
+                        </View>
+                        <Text style={styles.sectionHeading}>Khôi phục mật khẩu</Text>
+                        <Text style={[styles.sectionSubText, { textAlign: 'center' }]}>
+                          Nhập thông tin tài khoản của bạn để nhận mã xác thực đặt lại mật khẩu.
+                        </Text>
+                      </View>
+
+                      <View style={{ marginBottom: 16 }}>
+                        <Text style={styles.label}>Nhận mã xác thực qua</Text>
+                        <View style={{ gap: 8, marginTop: 6 }}>
+                          <TouchableOpacity
+                            accessibilityRole="radio"
+                            accessibilityState={{ checked: forgotChannel === 'Email' }}
+                            activeOpacity={0.85}
+                            onPress={() => {
+                              setForgotChannel('Email');
+                              setFieldErrors({});
+                              resetMessages();
+                            }}
+                            style={[
+                              styles.channelCard,
+                              forgotChannel === 'Email' && styles.channelCardActive,
+                            ]}
+                          >
+                            <View
+                              style={[
+                                styles.radioDot,
+                                forgotChannel === 'Email' && styles.radioDotActive,
+                              ]}
+                            >
+                              {forgotChannel === 'Email' ? (
+                                <View style={styles.radioDotInner} />
+                              ) : null}
+                            </View>
+                            <Ionicons
+                              name="mail-unread-outline"
+                              size={19}
+                              color={forgotChannel === 'Email' ? '#004E58' : '#64748B'}
+                            />
+                            <View style={{ flex: 1 }}>
+                              <View style={styles.channelTitleRow}>
+                                <Text style={styles.channelTitle}>Địa chỉ Email</Text>
+                                <View style={styles.recommendedPill}>
+                                  <Text style={styles.recommendedPillText}>Khuyên dùng</Text>
+                                </View>
+                              </View>
+                              <Text style={styles.channelDesc}>
+                                Nhận mã OTP và liên kết qua hòm thư cá nhân
+                              </Text>
+                            </View>
+                          </TouchableOpacity>
+
+                          <TouchableOpacity
+                            accessibilityRole="radio"
+                            accessibilityState={{ checked: forgotChannel === 'Phone' }}
+                            activeOpacity={0.85}
+                            onPress={() => {
+                              setForgotChannel('Phone');
+                              setFieldErrors({});
+                              resetMessages();
+                            }}
+                            style={[
+                              styles.channelCard,
+                              forgotChannel === 'Phone' && styles.channelCardActive,
+                            ]}
+                          >
+                            <View
+                              style={[
+                                styles.radioDot,
+                                forgotChannel === 'Phone' && styles.radioDotActive,
+                              ]}
+                            >
+                              {forgotChannel === 'Phone' ? (
+                                <View style={styles.radioDotInner} />
+                              ) : null}
+                            </View>
+                            <Ionicons
+                              name="call-outline"
+                              size={19}
+                              color={forgotChannel === 'Phone' ? '#004E58' : '#64748B'}
+                            />
+                            <View style={{ flex: 1 }}>
+                              <Text style={styles.channelTitle}>Số điện thoại</Text>
+                              <Text style={styles.channelDesc}>
+                                Khôi phục tài khoản đăng ký bằng SĐT
+                              </Text>
+                            </View>
+                          </TouchableOpacity>
+                        </View>
+                      </View>
+
+                      <View style={styles.fieldGroup}>
+                        <Text style={styles.label}>
+                          {forgotChannel === 'Email'
+                            ? 'Địa chỉ email đã đăng ký *'
+                            : 'Số điện thoại đã đăng ký *'}
+                        </Text>
+                        <View
+                          style={[
+                            styles.inputShell,
+                            fieldErrors.forgotIdentifier ? styles.inputShellError : null,
+                          ]}
+                        >
+                          <Ionicons
+                            name={forgotChannel === 'Email' ? 'mail-outline' : 'call-outline'}
+                            size={20}
+                            color={branding.colors.mutedText}
+                          />
+                          <TextInput
+                            accessibilityLabel={
+                              forgotChannel === 'Email' ? 'Địa chỉ email' : 'Số điện thoại'
+                            }
+                            autoCapitalize="none"
+                            autoCorrect={false}
+                            keyboardType={
+                              forgotChannel === 'Email' ? 'email-address' : 'phone-pad'
+                            }
+                            onChangeText={(text) => {
+                              setForgotIdentifier(text);
+                              if (fieldErrors.forgotIdentifier)
+                                setFieldError('forgotIdentifier', null);
+                              if (errorMessage) resetMessages();
+                            }}
+                            placeholder={
+                              forgotChannel === 'Email'
+                                ? 'Nhập email (VD: vidu@gmail.com)'
+                                : 'Nhập SĐT (VD: 0912345678)'
+                            }
+                            placeholderTextColor="#8A9695"
+                            style={styles.input}
+                            value={forgotIdentifier}
+                          />
+                        </View>
+                        {fieldErrors.forgotIdentifier ? (
+                          <Text style={styles.inlineError}>{fieldErrors.forgotIdentifier}</Text>
+                        ) : null}
+                      </View>
+
+                      {errorMessage ? (
+                        <View accessibilityLiveRegion="polite" style={styles.errorBanner}>
+                          <Ionicons name="alert-circle" size={16} color="#93000A" />
+                          <Text style={styles.errorBannerText}>{errorMessage}</Text>
+                        </View>
+                      ) : null}
+
+                      <TouchableOpacity
+                        accessibilityRole="button"
+                        activeOpacity={0.84}
+                        disabled={isSubmitting}
+                        onPress={() => void handleSendRecoveryChallenge()}
+                        style={[styles.primaryButton, isSubmitting && styles.disabledButton]}
+                      >
+                        {isSubmitting ? (
+                          <ActivityIndicator color="#FFFFFF" />
+                        ) : (
+                          <View style={styles.primaryButtonInner}>
+                            <Text style={styles.primaryButtonText}>Gửi mã xác thực</Text>
+                            <Ionicons name="arrow-forward" size={18} color="#FFFFFF" />
+                          </View>
+                        )}
+                      </TouchableOpacity>
+
+                      <TouchableOpacity
+                        accessibilityRole="button"
+                        onPress={() => handleModeSwitch('signIn')}
+                        style={[styles.forgotButton, { alignSelf: 'center', marginTop: 14 }]}
+                      >
+                        <Text style={styles.linkText}>← Nhớ mật khẩu? Đăng nhập ngay</Text>
+                      </TouchableOpacity>
+                    </View>
+                  ) : (
+                    <View style={styles.formCard}>
+                      <View style={styles.otpHeader}>
+                        <View style={styles.otpShieldCircle}>
+                          <Ionicons name="mail-unread-outline" size={28} color="#006874" />
+                        </View>
+                        <Text style={styles.otpHeading}>Nhập mã xác thực</Text>
+                        <Text style={styles.otpSubtitle}>
+                          Mã xác thực 6 chữ số đã được gửi tới:
+                        </Text>
+                        <View style={styles.destinationPill}>
+                          <Ionicons name="mail-outline" size={15} color="#004E58" />
+                          <Text style={styles.destinationText}>{forgotSentDestination}</Text>
+                        </View>
+
+                        <View style={[styles.infoBanner, { marginTop: 12 }]}>
+                          <Ionicons name="information-circle-outline" size={16} color="#004E58" />
+                          <Text style={styles.infoBannerText}>
+                            Vui lòng kiểm tra Hộp thư đến (kể cả mục{' '}
+                            <Text style={{ fontWeight: '700' }}>Spam / Thư rác</Text>). Bạn cũng có
+                            thể bấm trực tiếp vào liên kết trong email nếu có.
+                          </Text>
+                        </View>
+                      </View>
+
+                      <OtpCodeBoxes
+                        value={forgotOtpCode}
+                        onChangeText={(next) => {
+                          setForgotOtpCode(next);
+                          if (fieldErrors.forgotOtp) setFieldError('forgotOtp', null);
+                          if (errorMessage) resetMessages();
+                        }}
+                        hasError={Boolean(errorMessage || fieldErrors.forgotOtp)}
+                      />
+
+                      {fieldErrors.forgotOtp ? (
+                        <Text style={[styles.inlineError, { textAlign: 'center', marginTop: 8 }]}>
+                          {fieldErrors.forgotOtp}
+                        </Text>
+                      ) : null}
+
+                      {errorMessage ? (
+                        <View accessibilityLiveRegion="polite" style={styles.errorBanner}>
+                          <Ionicons name="alert-circle" size={16} color="#93000A" />
+                          <Text style={styles.errorBannerText}>{errorMessage}</Text>
+                        </View>
+                      ) : null}
+
+                      <TouchableOpacity
+                        accessibilityRole="button"
+                        activeOpacity={0.84}
+                        disabled={isSubmitting || forgotOtpCode.replace(/\D/g, '').length !== 6}
+                        onPress={() => void handleVerifyRecoveryOtp()}
+                        style={[
+                          styles.primaryButton,
+                          (isSubmitting || forgotOtpCode.replace(/\D/g, '').length !== 6) &&
+                          styles.disabledButton,
+                          { marginTop: 18 },
+                        ]}
+                      >
+                        {isSubmitting ? (
+                          <ActivityIndicator color="#FFFFFF" />
+                        ) : (
+                          <Text style={styles.primaryButtonText}>Xác nhận mã OTP</Text>
+                        )}
+                      </TouchableOpacity>
+
+                      <View style={[styles.resendRow, { marginTop: 16 }]}>
+                        <Text style={styles.resendLabel}>Chưa nhận được mã?</Text>
+                        <TouchableOpacity
+                          accessibilityRole="button"
+                          disabled={forgotCooldownSeconds > 0 || isSubmitting}
+                          onPress={() => void handleResendRecoveryOtp()}
+                        >
+                          <Text
+                            style={[
+                              styles.resendAction,
+                              (forgotCooldownSeconds > 0 || isSubmitting) &&
+                              styles.resendActionDisabled,
+                            ]}
+                          >
+                            {forgotCooldownSeconds > 0
+                              ? `Gửi lại sau (${forgotCooldownSeconds}s)`
+                              : 'Gửi lại mã'}
+                          </Text>
+                        </TouchableOpacity>
+                      </View>
+
+                      <TouchableOpacity
+                        accessibilityRole="button"
+                        onPress={() => {
+                          setForgotStep('input');
+                          resetMessages();
+                        }}
+                        style={[styles.switchChannelBtn, { marginTop: 10 }]}
+                      >
+                        <Ionicons name="arrow-back" size={16} color="#006874" />
+                        <Text style={styles.switchChannelText}>Đổi email khác</Text>
+                      </TouchableOpacity>
+                    </View>
+                  )
+                ) : mode === 'signIn' ? (
                   <View style={styles.formCard}>
                     <View style={styles.fieldGroup}>
                       <Text style={styles.label}>Email hoặc số điện thoại *</Text>
@@ -967,7 +1384,7 @@ export default function LoginScreen() {
                       accessibilityRole="button"
                       activeOpacity={0.7}
                       disabled={isSubmitting}
-                      onPress={() => void handlePasswordReset()}
+                      onPress={handleOpenForgotPassword}
                       style={styles.forgotButton}
                     >
                       <Text style={styles.linkText}>Quên mật khẩu?</Text>
@@ -1639,8 +2056,8 @@ export default function LoginScreen() {
                         {googleOtpResendSec > 0
                           ? `${googleOtpResendSec}s`
                           : googlePhoneChallenge
-                          ? 'Gửi lại'
-                          : 'Gửi mã'}
+                            ? 'Gửi lại'
+                            : 'Gửi mã'}
                       </Text>
                     )}
                   </TouchableOpacity>
@@ -2072,6 +2489,24 @@ const styles = StyleSheet.create({
     fontSize: 12.5,
     lineHeight: 18,
     fontWeight: '600',
+  },
+  infoBanner: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 8,
+    backgroundColor: '#F0FDF4',
+    borderColor: '#BBF7D0',
+    borderWidth: 1,
+    borderRadius: 12,
+    padding: 10,
+    marginTop: 12,
+  },
+  infoBannerText: {
+    flex: 1,
+    color: '#166534',
+    fontSize: 12.5,
+    lineHeight: 18,
+    fontWeight: '500',
   },
   switchFallbackBtn: {
     marginTop: 6,

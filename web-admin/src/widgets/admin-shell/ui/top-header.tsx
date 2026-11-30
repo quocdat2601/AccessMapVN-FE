@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { Bell, ChevronDown, LogOut, Menu, Search, Settings, UserRound, X } from "lucide-react";
 import * as Avatar from "@radix-ui/react-avatar";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
+import { formatRelativeTime, useAdminLive } from "@/features/auth/model/admin-live-provider";
 import { useAdminIdentity } from "@/features/auth/model/use-admin-identity";
 import { Button } from "@/shared/ui/button";
 import { cn } from "@/shared/lib/cn";
@@ -17,6 +18,9 @@ export function TopHeader({ onMenuOpen }: { onMenuOpen: () => void }) {
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
   const [isSigningOut, setIsSigningOut] = useState(false);
   const { identity, signOut } = useAdminIdentity();
+  const live = useAdminLive();
+  const notifications = live?.notifications ?? [];
+  const unreadCount = live?.unreadCount ?? 0;
 
   async function handleSignOut() {
     setIsSigningOut(true);
@@ -57,27 +61,73 @@ export function TopHeader({ onMenuOpen }: { onMenuOpen: () => void }) {
         <DropdownMenu.Trigger asChild>
           <Button variant="outline" size="icon" className="relative" aria-label="Thông báo">
             <Bell className="size-[18px]" />
-            <span className="absolute right-2 top-2 size-2 rounded-full bg-red-500 ring-2 ring-white" />
+            {unreadCount > 0 && (
+              <span className="absolute -right-1 -top-1 flex min-w-[18px] items-center justify-center rounded-full bg-red-500 px-1 text-[10px] font-bold leading-[18px] text-white ring-2 ring-white">
+                {unreadCount > 9 ? "9+" : unreadCount}
+              </span>
+            )}
           </Button>
         </DropdownMenu.Trigger>
         <DropdownMenu.Portal>
-          <DropdownMenu.Content align="end" sideOffset={8} className="z-50 w-[320px] rounded-xl border border-slate-200 bg-white p-2 shadow-xl">
+          <DropdownMenu.Content align="end" sideOffset={8} className="z-50 w-[340px] rounded-xl border border-slate-200 bg-white p-2 shadow-xl">
             <div className="flex items-center justify-between px-2 py-2">
-              <p className="font-bold text-slate-900">Thông báo</p><span className="text-xs font-semibold text-teal-700">3 chưa đọc</span>
+              <div className="flex items-center gap-2">
+                <p className="font-bold text-slate-900">Thông báo</p>
+                {unreadCount > 0 && (
+                  <span className="rounded-full bg-teal-50 px-2 py-0.5 text-[11px] font-semibold text-teal-700">
+                    {unreadCount} chưa đọc
+                  </span>
+                )}
+              </div>
+              {unreadCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => live?.markAllAsRead()}
+                  className="text-xs font-medium text-teal-700 hover:text-teal-800 hover:underline"
+                >
+                  Đánh dấu đã đọc
+                </button>
+              )}
             </div>
-            {[
-              ["AI xử lý thất bại", "Tác vụ #9081 cần kiểm tra thủ công", "2 phút"],
-              ["Sắp quá hạn SLA", "Tranh chấp #0712 còn 35 phút", "18 phút"],
-              ["Độ phủ được cập nhật", "Quận Tây Hồ đạt 86% dữ liệu", "1 giờ"],
-            ].map(([title, text, time]) => (
-              <DropdownMenu.Item key={title} asChild>
-                <Link href="/admin/canh-bao-su-co" className={cn(menuItemClass, "items-start border-t border-slate-100 py-3")}>
-                  <span className="mt-1 size-2 shrink-0 rounded-full bg-teal-600" />
-                  <span className="min-w-0 flex-1"><span className="block text-xs font-semibold text-slate-900">{title}</span><span className="mt-0.5 block text-xs leading-5 text-slate-500">{text}</span></span>
-                  <span className="text-[10px] text-slate-400">{time}</span>
+            <div className="max-h-[360px] overflow-y-auto">
+              {notifications.length === 0 ? (
+                <div className="border-t border-slate-100 px-2 py-6 text-center text-xs text-slate-500">
+                  Chưa có hồ sơ đóng góp nào chờ duyệt.
+                </div>
+              ) : (
+                notifications.map((item) => (
+                  <DropdownMenu.Item key={item.id} asChild>
+                    <Link
+                      href={item.href}
+                      onClick={() => live?.markAsRead(item.id)}
+                      className={cn(menuItemClass, "items-start border-t border-slate-100 py-3", !item.read && "bg-teal-50/40")}
+                    >
+                      <span
+                        className={cn(
+                          "mt-1.5 size-2 shrink-0 rounded-full",
+                          item.read ? "bg-slate-300" : item.isNewArrival ? "bg-red-500" : "bg-teal-600",
+                        )}
+                      />
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-xs font-semibold text-slate-900">{item.title}</span>
+                        <span className="mt-0.5 block truncate text-xs leading-5 text-slate-500">{item.description}</span>
+                      </span>
+                      <span className="shrink-0 text-[10px] text-slate-400">{formatRelativeTime(item.createdAt)}</span>
+                    </Link>
+                  </DropdownMenu.Item>
+                ))
+              )}
+            </div>
+            <div className="border-t border-slate-100 pt-1.5">
+              <DropdownMenu.Item asChild>
+                <Link
+                  href="/admin/ho-so-dong-gop"
+                  className="block rounded-md px-2 py-1.5 text-center text-xs font-semibold text-teal-700 hover:bg-teal-50"
+                >
+                  Xem tất cả hồ sơ đóng góp
                 </Link>
               </DropdownMenu.Item>
-            ))}
+            </div>
           </DropdownMenu.Content>
         </DropdownMenu.Portal>
       </DropdownMenu.Root>
