@@ -6,6 +6,7 @@ import { getStoredPortalAuth } from "@/shared/api/api-client";
 import { isSupabaseConfigured } from "@/shared/config/runtime";
 import { cn } from "@/shared/lib/cn";
 import { createBrowserSupabaseClient } from "@/shared/lib/supabase/client";
+import { AdminLiveProvider } from "@/features/auth/model/admin-live-provider";
 import { TooltipProvider } from "@/shared/ui/tooltip";
 import { Sidebar } from "./sidebar";
 import { TopHeader } from "./top-header";
@@ -58,13 +59,15 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
 
   return (
     <TooltipProvider delayDuration={250}>
-      <div className="min-h-screen bg-[var(--surface-canvas)]">
-        <Sidebar collapsed={collapsed} mobileOpen={mobileOpen} onCollapsedChange={() => setCollapsed((value) => !value)} onMobileClose={() => setMobileOpen(false)} />
-        <div className={cn("min-h-screen transition-[padding] duration-200", collapsed ? "lg:pl-[76px]" : "lg:pl-[260px]")}>
-          <TopHeader onMenuOpen={() => setMobileOpen(true)} />
-          <main>{children}</main>
+      <AdminLiveProvider>
+        <div className="min-h-screen bg-[var(--surface-canvas)]">
+          <Sidebar collapsed={collapsed} mobileOpen={mobileOpen} onCollapsedChange={() => setCollapsed((value) => !value)} onMobileClose={() => setMobileOpen(false)} />
+          <div className={cn("min-h-screen transition-[padding] duration-200", collapsed ? "lg:pl-[76px]" : "lg:pl-[260px]")}>
+            <TopHeader onMenuOpen={() => setMobileOpen(true)} />
+            <main>{children}</main>
+          </div>
         </div>
-      </div>
+      </AdminLiveProvider>
     </TooltipProvider>
   );
 }

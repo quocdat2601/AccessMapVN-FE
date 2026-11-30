@@ -104,6 +104,8 @@ export interface AuthContextValue {
   }): Promise<void>;
   updateProfileName(name: string): Promise<void>;
   sendPasswordReset(email: string): Promise<void>;
+  verifyRecoveryOtp(email: string, token: string): Promise<void>;
+  cancelPasswordRecovery(): void;
   completePasswordRecovery(newPassword: string): Promise<void>;
   signOut(): Promise<void>;
 }
@@ -993,6 +995,31 @@ export function AuthProvider({ children }: PropsWithChildren) {
     if (error) throw new Error(mapAuthErrorMessage(error, 'Không thể gửi email đặt lại mật khẩu.'));
   }, []);
 
+  const verifyRecoveryOtp = useCallback(async (email: string, token: string) => {
+    if (!isSupabaseConfigured) {
+      throw new Error('Chưa cấu hình Supabase để xác thực mã.');
+    }
+    const cleanEmail = email.trim().toLowerCase();
+    const cleanToken = token.trim().replace(/\D/g, '');
+    if (cleanToken.length !== 6) {
+      throw new Error('Mã xác thực OTP phải gồm đúng 6 chữ số.');
+    }
+    const { data, error } = await supabase.auth.verifyOtp({
+      email: cleanEmail,
+      token: cleanToken,
+      type: 'recovery',
+    });
+    if (error) throw new Error(mapAuthErrorMessage(error, 'Mã xác thực không hợp lệ hoặc đã hết hạn.'));
+    if (data.session) {
+      setSession(data.session);
+    }
+    setPasswordRecoveryPending(true);
+  }, []);
+
+  const cancelPasswordRecovery = useCallback(() => {
+    setPasswordRecoveryPending(false);
+  }, []);
+
   const completePasswordRecovery = useCallback(async (newPassword: string) => {
     if (!isSupabaseConfigured) {
       throw new Error('Chưa cấu hình Supabase để cập nhật mật khẩu mới.');
@@ -1121,11 +1148,14 @@ export function AuthProvider({ children }: PropsWithChildren) {
       completeGoogleProfile,
       updateProfileName,
       sendPasswordReset,
+      verifyRecoveryOtp,
+      cancelPasswordRecovery,
       completePasswordRecovery,
       signOut,
     }),
     [
       completeGoogleProfile,
+      cancelPasswordRecovery,
       completePasswordRecovery,
       completeRegistration,
       isGuest,
@@ -1133,6 +1163,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
       passwordRecoveryPending,
       refreshProfile,
       sendPasswordReset,
+      verifyRecoveryOtp,
       session,
       signIn,
       signOut,

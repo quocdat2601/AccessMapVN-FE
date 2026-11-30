@@ -525,7 +525,7 @@ function normalizeSubmissionQueue(
     if (query.view === "warning" && item.priority !== "high") return false;
     if (query.view === "new_place" && item.type !== "new_place") return false;
     if (searchTerm) {
-      const hay = `${item.id} ${item.place.name} ${item.place.address} ${item.contributor.name}`.toLowerCase();
+      const hay = `${item.id} ${item.code ?? ""} ${item.place.name} ${item.place.address} ${item.contributor.name}`.toLowerCase();
       if (!hay.includes(searchTerm)) return false;
     }
     return true;

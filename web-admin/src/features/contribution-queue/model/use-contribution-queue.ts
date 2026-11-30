@@ -38,6 +38,33 @@ export function useContributionQueue(query: ContributionQueueQuery) {
 
   const refresh = useCallback(() => setRefreshTick((t) => t + 1), []);
 
+  useEffect(() => {
+    const intervalId = setInterval(() => {
+      if (document.visibilityState === "visible") {
+        setRefreshTick((t) => t + 1);
+      }
+    }, 12_000);
+
+    const handleNewSubmissions = () => {
+      setRefreshTick((t) => t + 1);
+    };
+
+    const handleVisibility = () => {
+      if (document.visibilityState === "visible") {
+        setRefreshTick((t) => t + 1);
+      }
+    };
+
+    window.addEventListener("admin:new-submissions", handleNewSubmissions);
+    document.addEventListener("visibilitychange", handleVisibility);
+
+    return () => {
+      clearInterval(intervalId);
+      window.removeEventListener("admin:new-submissions", handleNewSubmissions);
+      document.removeEventListener("visibilitychange", handleVisibility);
+    };
+  }, []);
+
   return {
     data: state.data,
     error: state.error,
