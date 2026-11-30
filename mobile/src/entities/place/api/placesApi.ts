@@ -179,12 +179,13 @@ async function fetchSearchPage(
   limit: number,
   cursor?: string
 ): Promise<{ items: any[]; nextCursor?: string } | null> {
+  const clampedLimit = Math.min(20, Math.max(1, Math.round(limit)));
   const raw = await apiClient.get<any>('/api/v1/locations/search', {
     params: {
       lat,
       lng,
       radiusMeters,
-      limit,
+      limit: clampedLimit,
       source: 'accessmap',
       ...(cursor ? { cursor } : {}),
     },
@@ -197,19 +198,83 @@ async function fetchSearchPage(
   return { items, nextCursor };
 }
 
-async function fetchRegionPage(
-  lat: number,
-  lng: number,
-  radiusMeters: number,
-  limit: number,
-  cursor?: string,
-  criteria?: DiscoveryCriteriaPayload
-): Promise<{ items: any[]; nextCursor?: string } | null> {
-  try {
-    return await fetchDiscoveryPage(lat, lng, radiusMeters, limit, cursor, criteria);
-  } catch {
-    return await fetchSearchPage(lat, lng, radiusMeters, Math.min(limit, 50), cursor);
+async function collectBBoxItems(
+  bbox: BoundingBox,
+  pageLimit: number,
+  fetchPage: (
+    lat: number,
+    lng: number,
+    radiusMeters: number,
+    limit: number,
+    cursor?: string
+  ) => Promise<{ items: any[]; nextCursor?: string } | null>,
+  maxPages: number = 3
+): Promise<any[] | null> {
+  const centerLat = (bbox.north + bbox.south) / 2;
+  const centerLng = (bbox.east + bbox.west) / 2;
+  const latSpan = Math.abs(bbox.north - bbox.south);
+  const lngSpan = Math.abs(bbox.east - bbox.west);
+
+  if (latSpan > 0.018) {
+    const points: Array<[number, number]> = [
+      [centerLat, centerLng],
+      [bbox.south + latSpan * 0.25, bbox.west + lngSpan * 0.25],
+      [bbox.south + latSpan * 0.25, bbox.west + lngSpan * 0.75],
+      [bbox.south + latSpan * 0.75, bbox.west + lngSpan * 0.25],
+      [bbox.south + latSpan * 0.75, bbox.west + lngSpan * 0.75],
+    ];
+    const quadrantRadius = Math.min(20000, Math.max(500, Math.round((latSpan * 111320) / 3)));
+    const settled = await Promise.allSettled(
+      points.map(([lat, lng]) => fetchPage(lat, lng, quadrantRadius, pageLimit, undefined))
+    );
+    const fulfilled = settled.filter(
+      (res): res is PromiseFulfilledResult<{ items: any[]; nextCursor?: string } | null> =>
+        res.status === 'fulfilled'
+    );
+    if (fulfilled.length === 0) {
+      const firstRejected = settled.find((res) => res.status === 'rejected') as
+        | PromiseRejectedResult
+        | undefined;
+      throw firstRejected?.reason ?? new Error('ALL_SEARCH_POINTS_FAILED');
+    }
+
+    const collected: any[] = [];
+    let hasValidArray = false;
+    for (const res of fulfilled) {
+      if (res.value) {
+        hasValidArray = true;
+        collected.push(...res.value.items);
+      }
+    }
+    return hasValidArray ? collected : null;
   }
+
+  const radiusMeters = Math.min(5000, Math.max(500, Math.round((latSpan * 111320) / 2)));
+  const collected: any[] = [];
+  let hasValidPage = false;
+  let cursor: string | undefined;
+
+  for (let page = 0; page < maxPages; page += 1) {
+    let pageResult: { items: any[]; nextCursor?: string } | null;
+    try {
+      pageResult = await fetchPage(centerLat, centerLng, radiusMeters, pageLimit, cursor);
+    } catch (err) {
+      if (page === 0) throw err;
+      break;
+    }
+
+    if (!pageResult) {
+      break;
+    }
+
+    hasValidPage = true;
+    collected.push(...pageResult.items);
+
+    if (!pageResult.nextCursor || pageResult.items.length < pageLimit) break;
+    cursor = pageResult.nextCursor;
+  }
+
+  return hasValidPage ? collected : null;
 }
 
 export async function fetchPlacesInBBox(
@@ -218,82 +283,50 @@ export async function fetchPlacesInBBox(
   categories?: string[],
   discoveryCriteria?: DiscoveryCriteriaPayload
 ): Promise<PlaceDto[]> {
-  const PAGE_LIMIT = 50;
-  const centerLat = (bbox.north + bbox.south) / 2;
-  const centerLng = (bbox.east + bbox.west) / 2;
-  const latSpan = Math.abs(bbox.north - bbox.south);
-  const lngSpan = Math.abs(bbox.east - bbox.west);
+  const DISCOVERY_PAGE_LIMIT = 50;
+  const SEARCH_PAGE_LIMIT = 20;
+  const includeUnratedSearch = !(
+    discoveryCriteria?.requiredFeatures && discoveryCriteria.requiredFeatures.length > 0
+  );
 
   let items: any[] | null = null;
   try {
-    if (latSpan > 0.018) {
-      const points: Array<[number, number]> = [
-        [centerLat, centerLng],
-        [bbox.south + latSpan * 0.25, bbox.west + lngSpan * 0.25],
-        [bbox.south + latSpan * 0.25, bbox.west + lngSpan * 0.75],
-        [bbox.south + latSpan * 0.75, bbox.west + lngSpan * 0.25],
-        [bbox.south + latSpan * 0.75, bbox.west + lngSpan * 0.75],
-      ];
-      const quadrantRadius = Math.min(20000, Math.max(500, Math.round((latSpan * 111320) / 3)));
-      const settled = await Promise.allSettled(
-        points.map(([lat, lng]) =>
-          fetchRegionPage(lat, lng, quadrantRadius, PAGE_LIMIT, undefined, discoveryCriteria)
-        )
-      );
-      const fulfilled = settled.filter(
-        (res): res is PromiseFulfilledResult<{ items: any[]; nextCursor?: string } | null> =>
-          res.status === 'fulfilled'
-      );
-      if (fulfilled.length === 0) {
-        const firstRejected = settled.find((res) => res.status === 'rejected') as
-          | PromiseRejectedResult
-          | undefined;
-        throw firstRejected?.reason ?? new Error('ALL_SEARCH_POINTS_FAILED');
-      }
+    const requests: Array<Promise<any[] | null>> = [
+      collectBBoxItems(
+        bbox,
+        DISCOVERY_PAGE_LIMIT,
+        (lat, lng, radiusMeters, limit, cursor) =>
+          fetchDiscoveryPage(lat, lng, radiusMeters, limit, cursor, discoveryCriteria),
+        3
+      ),
+    ];
+    if (includeUnratedSearch) {
+      requests.push(collectBBoxItems(bbox, SEARCH_PAGE_LIMIT, fetchSearchPage, 2));
+    }
 
-      const collected: any[] = [];
-      let hasValidArray = false;
-      for (const res of fulfilled) {
-        if (res.value) {
-          hasValidArray = true;
-          collected.push(...res.value.items);
-        }
-      }
-      items = hasValidArray ? collected : null;
-    } else {
-      const MAX_PAGES = 3;
-      const radiusMeters = Math.min(5000, Math.max(500, Math.round((latSpan * 111320) / 2)));
-      const collected: any[] = [];
-      let cursor: string | undefined;
+    const settled = await Promise.allSettled(requests);
+    const fulfilled = settled.filter(
+      (res): res is PromiseFulfilledResult<any[] | null> => res.status === 'fulfilled'
+    );
+    if (fulfilled.length === 0) {
+      const firstRejected = settled.find((res) => res.status === 'rejected') as
+        | PromiseRejectedResult
+        | undefined;
+      throw firstRejected?.reason ?? new Error('ALL_REGION_SEARCHES_FAILED');
+    }
 
-      for (let page = 0; page < MAX_PAGES; page += 1) {
-        let pageResult: { items: any[]; nextCursor?: string } | null;
-        try {
-          pageResult = await fetchRegionPage(
-            centerLat,
-            centerLng,
-            radiusMeters,
-            PAGE_LIMIT,
-            cursor,
-            discoveryCriteria
-          );
-        } catch (err) {
-          if (page === 0) throw err;
-          break;
-        }
-
-        if (!pageResult) {
-          if (page === 0) items = null;
-          break;
-        }
-
-        collected.push(...pageResult.items);
-        items = collected;
-
-        if (!pageResult.nextCursor || pageResult.items.length < PAGE_LIMIT) break;
-        cursor = pageResult.nextCursor;
+    const collected: any[] = [];
+    let hasValidArray = false;
+    for (const res of fulfilled) {
+      if (res.value) {
+        hasValidArray = true;
+        collected.push(...res.value);
       }
     }
+    if (!hasValidArray) {
+      throw new Error('NO_VALID_SEARCH_ITEMS');
+    }
+    items = collected;
   } catch {
     const legacyRaw = await apiClient.get<any[]>('/api/v1/places', {
       params: {
@@ -753,7 +786,9 @@ export async function fetchPlaceEvidence(placeId: string): Promise<PlaceEvidence
       // Fallback to legacy endpoint when running against monorepo backend
     }
 
-    const raw = await apiClient.get<PlaceEvidenceDto[]>(`/api/v1/places/${encodeURIComponent(placeId)}/evidence`);
+    const raw = await apiClient.get<PlaceEvidenceDto[]>(`/api/v1/locations/${encodeURIComponent(placeId)}/evidence`, {
+      auth: 'none',
+    });
     return Array.isArray(raw) ? raw : [];
   } catch {
     return [];

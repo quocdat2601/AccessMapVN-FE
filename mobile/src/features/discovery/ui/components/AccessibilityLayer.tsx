@@ -227,7 +227,7 @@ export function AccessibilityLayer({
         type="symbol"
         id="places-unrated-symbols"
         minZoomLevel={15}
-        filter={['==', ['get', 'isRated'], false]}
+        filter={['all', ['==', ['get', 'isRated'], false], ['!=', ['get', 'isSelected'], true]]}
         layout={{
           textField: ['get', 'name'],
           textSize: 10.5,
@@ -322,7 +322,7 @@ export function AccessibilityLayer({
         type="symbol"
         id="places-rated-label"
         minZoomLevel={14}
-        filter={['==', ['get', 'isRated'], true]}
+        filter={['all', ['==', ['get', 'isRated'], true], ['!=', ['get', 'isSelected'], true]]}
         layout={{
           textField: ['get', 'name'],
           textSize: 11,

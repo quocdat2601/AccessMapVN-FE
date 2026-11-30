@@ -527,6 +527,31 @@ export default function ProfileScreen({
               <Ionicons name="chevron-forward" size={16} color="#64748B" />
             </Pressable>
 
+            {/* Báo cáo của tôi Card */}
+            {!isGuest && (
+              <Pressable
+                style={({ pressed }) => [
+                  styles.card,
+                  styles.favoriteCardRow,
+                  pressed && styles.pressedCard,
+                ]}
+                onPress={() => router.push('/reports' as any)}
+                accessibilityRole="button"
+                accessibilityLabel="Báo cáo của tôi"
+              >
+                <View style={styles.mintSquareIcon}>
+                  <MaterialCommunityIcons name="flag-outline" size={19} color="#004F58" />
+                </View>
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <Text style={styles.cardTitle}>Báo cáo của tôi</Text>
+                  <Text style={styles.favoriteSubText} numberOfLines={2}>
+                    Theo dõi tiến trình &amp; bổ sung minh chứng báo cáo
+                  </Text>
+                </View>
+                <Ionicons name="chevron-forward" size={16} color="#64748B" />
+              </Pressable>
+            )}
+
             {/* 4. Uy tín & Danh vọng đóng góp Card */}
             <View style={styles.card}>
               <View style={styles.cardHeaderRow}>
@@ -699,20 +724,6 @@ export default function ProfileScreen({
             <Text style={styles.menuRowLabel}>Quyền riêng tư & Dữ liệu vị trí</Text>
             <Ionicons name="chevron-forward" size={17} color="#64748B" />
           </TouchableOpacity>
-
-          {!isGuest && (
-            <TouchableOpacity
-              style={styles.menuRow}
-              onPress={() => router.push('/reports' as any)}
-              activeOpacity={0.75}
-            >
-              <View style={styles.menuIconCircle}>
-                <MaterialCommunityIcons name="headset" size={19} color="#334155" />
-              </View>
-              <Text style={styles.menuRowLabel}>Trợ giúp & Phản hồi khẩn cấp</Text>
-              <Ionicons name="chevron-forward" size={17} color="#64748B" />
-            </TouchableOpacity>
-          )}
 
           <TouchableOpacity
             style={styles.menuRow}

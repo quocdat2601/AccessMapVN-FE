@@ -25,6 +25,14 @@ const STATUS_LABELS: Record<ReportStatus, string> = {
   Rejected: 'Không chấp nhận',
 };
 
+const FEATURE_LABELS: Record<string, string> = {
+  Ramp: 'Ram dốc',
+  Elevator: 'Thang máy',
+  EntranceDoor: 'Cửa ra vào',
+  AccessibleRestroom: 'Nhà vệ sinh tiếp cận',
+  TactilePaving: 'Gạch dẫn hướng',
+};
+
 const REASON_LABELS: Record<ReportReason, string> = {
   IncorrectFeature: 'Tiện ích không đúng',
   MissingFeature: 'Thiếu tiện ích',
@@ -142,7 +150,11 @@ export function ReportListScreen() {
             <View style={styles.reportHeader}>
               <View style={styles.reportCopy}>
                 <Text numberOfLines={1} style={styles.reportLocation}>{report.locationName}</Text>
-                <Text style={styles.reportReason}>{REASON_LABELS[report.reason] ?? report.reason}</Text>
+                <Text style={styles.reportReason}>
+                  {report.featureType
+                    ? (FEATURE_LABELS[report.featureType] ?? report.featureType)
+                    : (REASON_LABELS[report.reason] ?? 'Báo cáo thông tin địa điểm')}
+                </Text>
               </View>
               <View style={[styles.statusBadge, report.status === 'AwaitingMoreInfo' && styles.statusAttention]}>
                 <Text style={[styles.statusText, report.status === 'AwaitingMoreInfo' && styles.statusAttentionText]}>
@@ -150,7 +162,19 @@ export function ReportListScreen() {
                 </Text>
               </View>
             </View>
-            <Text numberOfLines={2} style={styles.description}>{report.description}</Text>
+            <Text
+              numberOfLines={2}
+              style={[
+                styles.description,
+                !report.description && report.status === 'AwaitingMoreInfo' && { color: '#B45309', fontWeight: '600' },
+              ]}
+            >
+              {report.description
+                ? report.description
+                : report.status === 'AwaitingMoreInfo'
+                  ? 'Quản trị viên yêu cầu bổ sung minh chứng — chạm để gửi thêm.'
+                  : 'Chạm để xem chi tiết nội dung và trạng thái xử lý.'}
+            </Text>
             <View style={styles.reportFooter}>
               <Text style={styles.dateText}>{formatDate(report.createdAt)}</Text>
               <MaterialCommunityIcons name="chevron-right" size={20} color="#94A3B8" />

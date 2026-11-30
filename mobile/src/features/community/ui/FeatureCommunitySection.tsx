@@ -14,7 +14,7 @@ import {
 
 import { useAuth } from '@/features/auth';
 import { ApiError, AuthenticationRequiredError } from '@/shared/api/client';
-import { castCommunityVote, fetchCommunityState, withdrawCommunityVote } from '../api/communityApi';
+import { castCommunityVote, fetchCommunityState } from '../api/communityApi';
 import type {
   CommunityFeatureInput,
   CommunityFeatureState,
@@ -43,6 +43,7 @@ const COMMUNITY_COPY: Record<FeatureCommunityLabel, { title: string; icon: strin
 
 export interface SubmittedObservation {
   voteType: CommunityVoteType;
+  featureVersion?: number;
   proposedStatus?: PublishedFeatureStatus;
   comment?: string;
   reportId?: string;
@@ -56,8 +57,6 @@ export interface SubmittedObservation {
   submittedAt: number;
 }
 
-const GRACE_PERIOD_MS = 30 * 60 * 1000; // 30 minutes grace period
-
 interface FeatureCardProps {
   locationId: string;
   feature: CommunityFeatureInput;
@@ -69,7 +68,6 @@ function FeatureCard({ locationId, feature, onRequestReport, refreshTrigger }: F
   const router = useRouter();
   const { user } = useAuth();
   const [state, setState] = useState<CommunityFeatureState | null>(null);
-  const [originalBaselineState, setOriginalBaselineState] = useState<CommunityFeatureState | null>(null);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [showChanges, setShowChanges] = useState(false);
@@ -100,32 +98,12 @@ function FeatureCard({ locationId, feature, onRequestReport, refreshTrigger }: F
     };
   }, [storageKey, refreshTrigger]);
 
-  const [currentTimestamp, setCurrentTimestamp] = useState(() => Date.now());
-
-  useEffect(() => {
-    if (!submittedObservation) return;
-    const timer = setInterval(() => {
-      setCurrentTimestamp(Date.now());
-    }, 30000);
-    return () => clearInterval(timer);
-  }, [submittedObservation]);
-
-  const isFinalized = submittedObservation
-    ? currentTimestamp - submittedObservation.submittedAt > GRACE_PERIOD_MS
-    : false;
-  const remainingMinutes = submittedObservation
-    ? Math.max(1, Math.round((GRACE_PERIOD_MS - (currentTimestamp - submittedObservation.submittedAt)) / (60 * 1000)))
-    : 0;
-
   const load = useCallback(async () => {
     setLoading(true);
     setUnavailable(false);
     try {
       const fetched = await fetchCommunityState(locationId, feature.featureType);
       setState(fetched);
-      if (fetched.label !== 'ConflictReported') {
-        setOriginalBaselineState(fetched);
-      }
     } catch (error) {
       if (error instanceof ApiError && error.status === 404) {
         setState({
@@ -184,6 +162,7 @@ function FeatureCard({ locationId, feature, onRequestReport, refreshTrigger }: F
 
       const observation: SubmittedObservation = {
         voteType,
+        featureVersion: state.featureVersion,
         proposedStatus,
         comment: note.trim() || undefined,
         originalState: state,
@@ -223,7 +202,7 @@ function FeatureCard({ locationId, feature, onRequestReport, refreshTrigger }: F
   };
 
   const handleEditObservation = () => {
-    if (!submittedObservation || isFinalized) return;
+    if (!submittedObservation) return;
     if (onRequestReport && submittedObservation.voteType === 'Changed') {
       onRequestReport(feature, submittedObservation.reportData);
       return;
@@ -241,63 +220,19 @@ function FeatureCard({ locationId, feature, onRequestReport, refreshTrigger }: F
     setMessage(null);
   };
 
-  const handleDeleteObservation = () => {
-    if (!submittedObservation || isFinalized) return;
-    Alert.alert(
-      'Hủy quan sát & báo cáo',
-      'Bạn có muốn xóa quan sát và báo cáo đã gửi để quay lại trạng thái ban đầu không?',
-      [
-        { text: 'Giữ lại', style: 'cancel' },
-        {
-          text: 'Hủy quan sát',
-          style: 'destructive',
-          onPress: async () => {
-            try {
-              try {
-                await withdrawCommunityVote(locationId, feature.featureType);
-              } catch {}
-              await AsyncStorage.removeItem(storageKey);
-
-              if (submittedObservation.originalState) {
-                setState(submittedObservation.originalState);
-              } else if (originalBaselineState) {
-                setState(originalBaselineState);
-              } else {
-                setState((prev) => {
-                  if (!prev) return null;
-                  return {
-                    ...prev,
-                    label: prev.eligibleVoterCount > 0 ? 'Reinforced' : 'Uncorroborated',
-                    contradictingVoterCount: 0,
-                  };
-                });
-              }
-
-              setSubmittedObservation(null);
-              setShowChanges(false);
-              setSelectedStatus(null);
-              setNote('');
-              setMessage('Đã hủy quan sát. Trạng thái đã được khôi phục về ban đầu.');
-            } catch {
-              setMessage('Chưa thể hủy quan sát. Vui lòng thử lại.');
-            }
-          },
-        },
-      ]
-    );
-  };
-
-  const effectiveState = useMemo(() => {
-    if (!state) return null;
-    if (submittedObservation?.voteType === 'Changed') {
-      return {
-        ...state,
-        label: 'ConflictReported' as FeatureCommunityLabel,
-        contradictingVoterCount: Math.max(1, state.contradictingVoterCount || 1),
-      };
+  const activeSubmittedObservation = useMemo(() => {
+    if (!submittedObservation) return null;
+    if (
+      state &&
+      submittedObservation.featureVersion &&
+      submittedObservation.featureVersion !== state.featureVersion
+    ) {
+      return null;
     }
-    return state;
-  }, [state, submittedObservation]);
+    return submittedObservation;
+  }, [submittedObservation, state]);
+
+  const effectiveState = state;
 
   const displayedStatus = (effectiveState?.publishedStatus ?? feature.publishedStatus) as PublishedFeatureStatus;
   const community = effectiveState
@@ -342,13 +277,17 @@ function FeatureCard({ locationId, feature, onRequestReport, refreshTrigger }: F
             <View style={styles.statusCopy}>
               <Text style={styles.communityLabel}>{community?.title ?? 'Đang cập nhật trạng thái cộng đồng'}</Text>
               <Text style={styles.communityMetric}>
-                {voters === 0 ? 'Chưa có quan sát độc lập' : `${voters} người đã đóng góp quan sát đủ điều kiện`}
+                {voters === 0
+                  ? effectiveState?.label === 'ConflictReported' || effectiveState?.label === 'CommunityUnderReview'
+                    ? 'Đang chờ cộng đồng & điều phối viên đối chiếu'
+                    : 'Chưa có quan sát độc lập'
+                  : `${voters} người đã đóng góp quan sát đủ điều kiện`}
               </Text>
             </View>
           </View>
 
-          {submittedObservation ? (
-            /* Post-submission Thank You Box with Edit/Delete options */
+          {activeSubmittedObservation ? (
+            /* Post-submission Thank You Box */
             <View style={styles.submittedBox}>
               <View style={styles.submittedHeader}>
                 <View style={styles.submittedIconCircle}>
@@ -357,9 +296,7 @@ function FeatureCard({ locationId, feature, onRequestReport, refreshTrigger }: F
                 <View style={styles.submittedCopy}>
                   <Text style={styles.submittedTitle}>Cảm ơn bạn đã hỗ trợ xác thực!</Text>
                   <Text style={styles.submittedSubtitle}>
-                    {isFinalized
-                      ? 'Quan sát đã được lưu hoàn toàn vào hệ thống cộng đồng.'
-                      : `Hệ thống đã ghi nhận quan sát. Bạn có thể chỉnh sửa trong vòng ~${remainingMinutes} phút.`}
+                    Quan sát đã được ghi nhận. Bạn có thể gửi lại quan sát mới nếu hiện trạng thay đổi.
                   </Text>
                 </View>
               </View>
@@ -368,51 +305,35 @@ function FeatureCard({ locationId, feature, onRequestReport, refreshTrigger }: F
                 <Text style={styles.submittedDetailHeading}>Nội dung bạn đã gửi:</Text>
                 <View style={styles.submittedDetailRow}>
                   <MaterialCommunityIcons
-                    name={submittedObservation.voteType === 'StillAccurate' ? 'check' : 'alert-circle-outline'}
+                    name={activeSubmittedObservation.voteType === 'StillAccurate' ? 'check' : 'alert-circle-outline'}
                     size={16}
-                    color={submittedObservation.voteType === 'StillAccurate' ? '#007D78' : '#B45309'}
+                    color={activeSubmittedObservation.voteType === 'StillAccurate' ? '#007D78' : '#B45309'}
                   />
                   <Text style={styles.submittedDetailValue}>
-                    {submittedObservation.voteType === 'StillAccurate'
+                    {activeSubmittedObservation.voteType === 'StillAccurate'
                       ? 'Xác nhận vẫn chính xác theo thực tế'
-                      : `Báo thay đổi thành: ${STATUS_LABELS[submittedObservation.proposedStatus ?? 'Unknown']}`}
+                      : `Báo thay đổi thành: ${STATUS_LABELS[activeSubmittedObservation.proposedStatus ?? 'Unknown']}`}
                   </Text>
                 </View>
-                {submittedObservation.comment ? (
+                {activeSubmittedObservation.comment ? (
                   <Text style={styles.submittedCommentText}>
-                    "{submittedObservation.comment}"
+                    "{activeSubmittedObservation.comment}"
                   </Text>
                 ) : null}
               </View>
 
-              {!isFinalized ? (
-                <View style={styles.submittedButtonsRow}>
-                  <TouchableOpacity
-                    accessibilityRole="button"
-                    onPress={handleEditObservation}
-                    style={styles.editBtn}
-                    activeOpacity={0.8}
-                  >
-                    <MaterialCommunityIcons name="pencil-outline" size={15} color="#007D78" />
-                    <Text style={styles.editBtnText}>Chỉnh sửa</Text>
-                  </TouchableOpacity>
-
-                  <TouchableOpacity
-                    accessibilityRole="button"
-                    onPress={handleDeleteObservation}
-                    style={styles.deleteBtn}
-                    activeOpacity={0.8}
-                  >
-                    <MaterialCommunityIcons name="trash-can-outline" size={15} color="#DC2626" />
-                    <Text style={styles.deleteBtnText}>Hủy quan sát</Text>
-                  </TouchableOpacity>
-                </View>
-              ) : (
-                <View style={styles.finalizedBadge}>
-                  <MaterialCommunityIcons name="lock-outline" size={13} color="#64748B" />
-                  <Text style={styles.finalizedBadgeText}>Đã lưu hoàn toàn · Không thể chỉnh sửa</Text>
-                </View>
-              )}
+              <View style={styles.submittedButtonsRow}>
+                <TouchableOpacity
+                  accessibilityRole="button"
+                  accessibilityLabel="Cập nhật hoặc gửi quan sát mới"
+                  onPress={handleEditObservation}
+                  style={styles.editBtn}
+                  activeOpacity={0.8}
+                >
+                  <MaterialCommunityIcons name="pencil-outline" size={15} color="#007D78" />
+                  <Text style={styles.editBtnText}>Cập nhật / Gửi quan sát mới</Text>
+                </TouchableOpacity>
+              </View>
             </View>
           ) : (
             /* Pre-submission Question & 2 Action Buttons */

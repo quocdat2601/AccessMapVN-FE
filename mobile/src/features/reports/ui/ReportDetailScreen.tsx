@@ -17,9 +17,8 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useAuth } from '@/features/auth';
-import { runAiPreScan } from '@/features/contribution/api/aiPreScanService';
 import { ApiError } from '@/shared/api/client';
-import { addReportEvidence, fetchMyReport, uploadReportMedia } from '../api/reportsApi';
+import { addReportEvidence, createReportEvidenceSubmission, fetchMyReport } from '../api/reportsApi';
 import type { ReportDetail, ReportStatus } from '../model/types';
 
 const STATUS_LABELS: Record<ReportStatus, string> = {
@@ -73,14 +72,26 @@ export function ReportDetailScreen() {
     setSubmitting(true);
     setErrorMessage(null);
     try {
-      const ownedMediaId = evidenceAsset
-        ? await uploadReportMedia(report.locationId, evidenceAsset, user.id)
-        : undefined;
+      let linkedSubmissionId: string | undefined;
+      if (evidenceAsset) {
+        const subRes = await createReportEvidenceSubmission({
+          locationId: report.locationId,
+          locationName: report.locationName,
+          uri: evidenceAsset.uri,
+          base64: evidenceAsset.base64 ?? undefined,
+          featureType: report.featureType ?? undefined,
+          description: evidenceText.trim() || 'Minh chứng bổ sung cho báo cáo',
+        });
+        linkedSubmissionId = subRes.submissionId;
+        if (!linkedSubmissionId) {
+          throw new Error('Không thể tải tệp minh chứng lên máy chủ.');
+        }
+      }
       const updated = await addReportEvidence(
         report.id,
         {
           description: evidenceText.trim() || undefined,
-          ownedMediaId,
+          linkedSubmissionId,
           expectedVersion: report.version,
         },
         user.id
@@ -114,26 +125,7 @@ export function ReportDetailScreen() {
       selectionLimit: 1,
     });
     if (!result.canceled && result.assets && result.assets.length > 0) {
-      const asset = result.assets[0];
-      if (asset.type !== 'video') {
-        try {
-          const scan = await runAiPreScan(asset.uri);
-          const detected = scan.features.filter((f) => f.detected && f.confidence > 0);
-          const maxConf = detected.length > 0 ? Math.max(...detected.map((f) => f.confidence)) : 0;
-          const score = Math.round(maxConf * 100);
-          if (detected.length === 0 || score < 60) {
-            Alert.alert(
-              'Độ tin cậy quá thấp',
-              `Ảnh được chọn không phát hiện rõ đặc điểm tiếp cận nào hoặc độ tin cậy AI quá thấp (${score}% < 60%).\n\nMinh chứng bổ sung yêu cầu đạt từ 60% độ tin cậy AI trở lên để kiểm duyệt viên xác thực.`,
-              [{ text: 'Đồng ý', style: 'default' }]
-            );
-            return;
-          }
-        } catch {
-          // ignore scan error
-        }
-      }
-      setEvidenceAsset(asset);
+      setEvidenceAsset(result.assets[0]);
     }
   };
 
@@ -175,7 +167,7 @@ export function ReportDetailScreen() {
               <View style={styles.card}>
                 <View style={styles.titleRow}>
                   <Text style={styles.locationName}>{report.locationName}</Text>
-                  <View style={styles.statusBadge}><Text style={styles.statusText}>{STATUS_LABELS[report.status]}</Text></View>
+                  <View style={styles.statusBadge}><Text style={styles.statusText}>{STATUS_LABELS[report.status] ?? report.status}</Text></View>
                 </View>
                 <Text style={styles.description}>{report.description}</Text>
                 <Text style={styles.meta}>Mã báo cáo: {report.id}</Text>
@@ -231,6 +223,9 @@ export function ReportDetailScreen() {
                       <View style={styles.timelineDot} />
                       <View style={styles.timelineCopy}>
                         <Text style={styles.timelineTitle}>{item.description || 'Bằng chứng hình ảnh riêng tư'}</Text>
+                        {item.ownedMediaId ? (
+                          <Text style={styles.meta}>Đã đính kèm tệp minh chứng riêng tư (quản trị viên sẽ xem khi kiểm duyệt)</Text>
+                        ) : null}
                         <Text style={styles.meta}>{formatDate(item.createdAt)}</Text>
                       </View>
                     </View>
@@ -240,16 +235,29 @@ export function ReportDetailScreen() {
 
               <View style={styles.card}>
                 <Text style={styles.cardTitle}>Tiến trình xử lý</Text>
-                {report.history.map((item) => (
-                  <View key={item.id} style={styles.timelineItem}>
+                {report.history.length > 0 ? (
+                  report.history.map((item) => (
+                    <View key={item.id} style={styles.timelineItem}>
+                      <View style={styles.timelineDot} />
+                      <View style={styles.timelineCopy}>
+                        <Text style={styles.timelineTitle}>{STATUS_LABELS[item.toStatus] ?? item.toStatus}</Text>
+                        {item.reason ? <Text style={styles.timelineText}>{item.reason}</Text> : null}
+                        <Text style={styles.meta}>{formatDate(item.occurredAt)}</Text>
+                      </View>
+                    </View>
+                  ))
+                ) : (
+                  <View style={styles.timelineItem}>
                     <View style={styles.timelineDot} />
                     <View style={styles.timelineCopy}>
-                      <Text style={styles.timelineTitle}>{STATUS_LABELS[item.toStatus] ?? item.toStatus}</Text>
-                      {item.reason ? <Text style={styles.timelineText}>{item.reason}</Text> : null}
-                      <Text style={styles.meta}>{formatDate(item.occurredAt)}</Text>
+                      <Text style={styles.timelineTitle}>{STATUS_LABELS[report.status] ?? report.status}</Text>
+                      <Text style={styles.meta}>Gửi lúc {formatDate(report.createdAt)}</Text>
+                      {report.updatedAt && report.updatedAt !== report.createdAt ? (
+                        <Text style={styles.meta}>Cập nhật gần nhất: {formatDate(report.updatedAt)}</Text>
+                      ) : null}
                     </View>
                   </View>
-                ))}
+                )}
               </View>
             </>
           ) : null}

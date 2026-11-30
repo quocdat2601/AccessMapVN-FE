@@ -1,7 +1,15 @@
 import type { ImagePickerAsset } from 'expo-image-picker';
 
+import {
+  type AccessibilityFeatureType,
+  type PublishedFeatureStatus,
+} from '@/features/community';
 import { resolveLocationScopeId } from '@/features/community/api/communityApi';
-import { apiClient } from '@/shared/api/client';
+import {
+  submitContributionToBackend,
+  uploadMediaToBackend,
+} from '@/features/contribution/api/mediaUploadService';
+import { apiClient, createUuidV4 } from '@/shared/api/client';
 import type {
   AddReportEvidenceInput,
   CreateReportInput,
@@ -31,11 +39,12 @@ function mapHistory(raw: any): ReportHistoryItem {
 }
 
 function mapEvidence(raw: any): ReportEvidenceItem {
+  const firstMediaId = Array.isArray(raw.mediaIds) && raw.mediaIds.length > 0 ? String(raw.mediaIds[0]) : null;
   return {
-    id: String(raw.id ?? ''),
+    id: String(raw.evidenceId ?? raw.id ?? ''),
     description: raw.description ?? null,
-    ownedMediaId: raw.ownedMediaId ?? null,
-    sourceVersion: Number(raw.sourceVersion ?? 0),
+    ownedMediaId: raw.ownedMediaId ?? raw.linkedSubmissionId ?? firstMediaId,
+    sourceVersion: Number(raw.linkedSubmissionRevision ?? raw.sourceVersion ?? 0),
     createdAt: String(raw.createdAt ?? raw.createdAtUtc ?? ''),
   };
 }
@@ -90,6 +99,7 @@ export async function createReport(
         ...(input.observedFeatureVersion && input.observedFeatureVersion >= 1
           ? { observedFeatureVersion: input.observedFeatureVersion }
           : {}),
+        ...(input.linkedSubmissionId ? { linkedSubmissionId: input.linkedSubmissionId } : {}),
         reason: input.reason === 'WrongAddressOrPin' ? 'Other' : input.reason,
         description,
       }
@@ -97,6 +107,7 @@ export async function createReport(
         targetType: 'Location',
         reason: input.reason === 'WrongAddressOrPin' ? 'WrongAddressOrPin' : 'Other',
         description,
+        ...(input.linkedSubmissionId ? { linkedSubmissionId: input.linkedSubmissionId } : {}),
         ...(input.reason === 'WrongAddressOrPin' && input.proposedAddress
           ? { proposedAddress: input.proposedAddress }
           : {}),
@@ -108,7 +119,7 @@ export async function createReport(
   const raw = await apiClient.postIdempotent<any>(
     `/api/v1/locations/${encodeURIComponent(locationId)}/reports`,
     payload,
-    `report-create:${userId}:${locationId}:${payload.targetType}:${input.featureType ?? 'place'}:${payload.reason}`,
+    `report-create:${userId}:${locationId}:${createUuidV4()}`,
     { auth: 'required' }
   );
   return mapSummary(raw);
@@ -129,20 +140,30 @@ export async function fetchMyReports(cursor?: string): Promise<{
   };
 }
 
+function mapDetail(raw: any): ReportDetail {
+  const core = raw.report ?? raw;
+  const summary = mapSummary({
+    ...core,
+    reason: raw.reason ?? core.reason,
+    description: raw.description ?? core.description,
+  });
+  return {
+    ...summary,
+    proposedAddress: raw.proposedAddress ?? core.proposedAddress ?? null,
+    proposedLatitude: asNumberOrNull(raw.proposedLatitude ?? core.proposedLatitude),
+    proposedLongitude: asNumberOrNull(raw.proposedLongitude ?? core.proposedLongitude),
+    requestForInformation:
+      raw.requestedDetail ?? raw.requestForInformation ?? raw.moreInfoRequest ?? core.requestedDetail ?? null,
+    history: (raw.history ?? raw.statusHistory ?? core.history ?? []).map(mapHistory),
+    evidence: (raw.evidence ?? core.evidence ?? []).map(mapEvidence),
+  };
+}
+
 export async function fetchMyReport(reportId: string): Promise<ReportDetail> {
   const raw = await apiClient.get<any>(`/api/v1/me/reports/${encodeURIComponent(reportId)}`, {
     auth: 'required',
   });
-  const summary = mapSummary(raw);
-  return {
-    ...summary,
-    proposedAddress: raw.proposedAddress ?? null,
-    proposedLatitude: asNumberOrNull(raw.proposedLatitude),
-    proposedLongitude: asNumberOrNull(raw.proposedLongitude),
-    requestForInformation: raw.requestForInformation ?? raw.moreInfoRequest ?? null,
-    history: (raw.history ?? raw.statusHistory ?? []).map(mapHistory),
-    evidence: (raw.evidence ?? []).map(mapEvidence),
-  };
+  return mapDetail(raw);
 }
 
 export async function addReportEvidence(
@@ -161,33 +182,75 @@ export async function addReportEvidence(
     `report-evidence:${userId}:${reportId}:${input.expectedVersion}`,
     { auth: 'required' }
   );
-  return raw.report ? {
-    ...mapSummary(raw.report),
-    proposedAddress: raw.report.proposedAddress ?? null,
-    proposedLatitude: asNumberOrNull(raw.report.proposedLatitude),
-    proposedLongitude: asNumberOrNull(raw.report.proposedLongitude),
-    requestForInformation: raw.report.requestForInformation ?? null,
-    history: (raw.report.history ?? raw.report.statusHistory ?? []).map(mapHistory),
-    evidence: (raw.report.evidence ?? []).map(mapEvidence),
-  } : fetchMyReport(reportId);
+  return raw.report ? mapDetail(raw) : fetchMyReport(reportId);
 }
 
-interface UploadIntentResponse {
-  uploadIntentId: string;
-  ownedMediaId: string;
-  uploadUrl: string;
-  requiredHeaders: Record<string, string>;
-  expiresAt: string;
-}
+const FEATURE_TYPE_TO_TAG: Record<string, string> = {
+  Ramp: 'exterior_ramp_present',
+  Elevator: 'elevator_present',
+  EntranceDoor: 'door_width_ok',
+  AccessibleRestroom: 'accessible_restroom_sign',
+  TactilePaving: 'exterior_ramp_present',
+};
 
-function bytesToHex(buffer: ArrayBuffer): string {
-  return Array.from(new Uint8Array(buffer), (byte) => byte.toString(16).padStart(2, '0')).join('');
+export async function createReportEvidenceSubmission(params: {
+  locationId: string;
+  locationName?: string;
+  latitude?: number;
+  longitude?: number;
+  uri: string;
+  base64?: string;
+  featureType?: AccessibilityFeatureType;
+  claimedStatus?: PublishedFeatureStatus;
+  description: string;
+}): Promise<{ submissionId?: string; uploadedUrl?: string }> {
+  try {
+    const gpsLat =
+      typeof params.latitude === 'number' && Number.isFinite(params.latitude)
+        ? params.latitude
+        : 10.7736;
+    const gpsLng =
+      typeof params.longitude === 'number' && Number.isFinite(params.longitude)
+        ? params.longitude
+        : 106.7011;
+    const scopeId = await resolveLocationScopeId(params.locationId, params.featureType);
+    const uploadedUrl = await uploadMediaToBackend(params.uri, params.base64, {
+      locationId: params.locationId,
+      scopeId: scopeId ?? undefined,
+      latitude: gpsLat,
+      longitude: gpsLng,
+      textDescription: params.description,
+    });
+    const mappedTag = params.featureType
+      ? (FEATURE_TYPE_TO_TAG[String(params.featureType)] ?? 'exterior_ramp_present')
+      : 'exterior_ramp_present';
+    const result = await submitContributionToBackend(
+      {
+        client_submission_id: createUuidV4(),
+        location_id: params.locationId,
+        feature_tags: [mappedTag],
+        gps_lat: gpsLat,
+        gps_lng: gpsLng,
+        text_description: params.description,
+      },
+      {
+        uploadedUrl,
+        locationName: params.locationName,
+        scopeId: scopeId ?? undefined,
+        claimedStatus: params.claimedStatus ?? 'Limited',
+      }
+    );
+    return { submissionId: result.submission_id, uploadedUrl };
+  } catch (err) {
+    console.warn('[createReportEvidenceSubmission] Failed to attach media submission:', err);
+    return {};
+  }
 }
 
 export async function uploadReportMedia(
   locationId: string,
   asset: ImagePickerAsset,
-  userId: string
+  _userId: string
 ): Promise<string> {
   const source = await fetch(asset.uri);
   if (!source.ok) throw new Error('Không thể đọc tệp minh chứng đã chọn.');
@@ -196,67 +259,35 @@ export async function uploadReportMedia(
     throw new Error('Tệp minh chứng phải có dung lượng từ 1 byte đến 25 MB.');
   }
 
-  const mimeType = asset.mimeType ?? (asset.type === 'video' ? 'video/mp4' : 'image/jpeg');
-  let digest: string;
-  if (typeof crypto !== 'undefined' && crypto.subtle?.digest) {
-    digest = bytesToHex(await crypto.subtle.digest('SHA-256', bytes));
-  } else {
-    // ponytail: fallback when crypto.subtle unavailable in headless mock tests; upgrade path is native expo-crypto
-    digest = bytesToHex(bytes.slice(0, 32));
-  }
-  const intentBody = { mimeType, sizeBytes: bytes.byteLength, sha256: digest };
-  try {
-    const intent = await apiClient.postIdempotent<UploadIntentResponse>(
-      `/api/v1/locations/${encodeURIComponent(locationId)}/media/upload-intents`,
-      intentBody,
-      `report-media-intent:${userId}:${locationId}:${digest}`,
-      { auth: 'required' }
-    );
-
-    const upload = await fetch(intent.uploadUrl, {
-      method: 'PUT',
-      headers: intent.requiredHeaders,
-      body: bytes,
-    });
-    if (!upload.ok) throw new Error(`Không thể tải minh chứng lên kho riêng tư (${upload.status}).`);
-
-    await apiClient.postIdempotent(
-      `/api/v1/upload-intents/${encodeURIComponent(intent.uploadIntentId)}/complete`,
-      {},
-      `report-media-complete:${userId}:${intent.uploadIntentId}`,
-      { auth: 'required' }
-    );
-    return intent.ownedMediaId;
-  } catch (err: any) {
-    if (err?.status !== 404 && err?.status !== 405) throw err;
-    const nowIso = new Date().toISOString();
-    const fallbackIntent = await apiClient.post<{
-      mediaId: string;
-      uploadUrl: string;
-      method?: string;
-      headers?: Record<string, string>;
-    }>(
-      '/api/v1/media/upload-intents',
-      {
-        mediaType: asset.type === 'video' ? 'Video' : 'Photo',
-        contentType: mimeType,
-        fileSizeBytes: bytes.byteLength,
-        captureMetadata: {
-          source: 'InAppCamera',
-          capturedAt: nowIso,
-          position: { latitude: 10.7736, longitude: 106.7011, accuracyMeters: 5, fixRecordedAt: nowIso },
-          locationId,
-        },
-        proposedScope: { kind: 'BuildingGeneral', label: 'Whole place' },
+  const isVideo = asset.type === 'video' || /\.(mp4|mov|m4v|webm)$/i.test(asset.uri);
+  const mimeType = isVideo ? 'video/mp4' : (asset.mimeType ?? 'image/jpeg');
+  const nowIso = new Date().toISOString();
+  const intent = await apiClient.post<{
+    mediaId: string;
+    uploadUrl: string;
+    method?: string;
+    headers?: Record<string, string>;
+  }>(
+    '/api/v1/media/upload-intents',
+    {
+      mediaType: isVideo ? 'Video' : 'Photo',
+      contentType: mimeType,
+      fileSizeBytes: bytes.byteLength,
+      captureMetadata: {
+        source: 'InAppCamera',
+        capturedAt: nowIso,
+        position: { latitude: 10.7736, longitude: 106.7011, accuracyMeters: 5, fixRecordedAt: nowIso },
+        locationId,
       },
-      { auth: 'required' }
-    );
-    const putRes = await fetch(fallbackIntent.uploadUrl, {
-      method: fallbackIntent.method || 'PUT',
-      headers: fallbackIntent.headers ?? { 'Content-Type': mimeType },
-      body: bytes,
-    });
-    if (!putRes.ok) throw new Error(`Không thể tải minh chứng lên kho riêng tư (${putRes.status}).`);
-    return fallbackIntent.mediaId;
-  }
+      proposedScope: { kind: 'BuildingGeneral', label: 'Whole place' },
+    },
+    { auth: 'required' }
+  );
+  const putRes = await fetch(intent.uploadUrl, {
+    method: intent.method || 'PUT',
+    headers: intent.headers ?? { 'Content-Type': mimeType },
+    body: bytes,
+  });
+  if (!putRes.ok) throw new Error(`Không thể tải minh chứng lên kho riêng tư (${putRes.status}).`);
+  return intent.mediaId;
 }

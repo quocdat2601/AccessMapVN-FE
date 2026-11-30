@@ -2,6 +2,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Alert,
+  BackHandler,
   Linking,
   Platform,
   ScrollView,
@@ -13,6 +14,7 @@ import {
 } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
   runOnJS,
@@ -186,6 +188,7 @@ function formatCategory(category?: string | null): string {
 
     // Tòa nhà & Khu vực / Đường phố (OSM / Nominatim)
     building: 'Tòa nhà',
+    apartment: 'Chung cư / Căn hộ',
     apartments: 'Chung cư / Căn hộ',
     residential: 'Khu dân cư',
     commercial: 'Khu thương mại',
@@ -275,6 +278,27 @@ function buildVideoMediaUrls(_rawUrl?: string | null, resolvedUrl?: string): {
   return { videoUrl: resolvedUrl };
 }
 
+const TIMELINE_ENTRY_TYPE_LABELS: Record<string, string> = {
+  PublishedFeature: 'Công bố tiện ích',
+  LocationMetadata: 'Cập nhật địa điểm',
+  LocationMerge: 'Hợp nhất địa điểm',
+  DisputeResolved: 'Phân xử tranh chấp',
+  ReportResolved: 'Xử lý báo cáo',
+};
+
+function formatTimelineEntryType(entryType: string): string {
+  return TIMELINE_ENTRY_TYPE_LABELS[entryType] ?? entryType;
+}
+
+function localizeTimelineSummary(summary: string): string {
+  return summary
+    .replace(/\bEntranceDoor\b/g, 'Cửa ra vào')
+    .replace(/\bAccessibleRestroom\b/g, 'WC tiếp cận')
+    .replace(/\bTactilePaving\b/g, 'Lối đi xúc giác')
+    .replace(/\bElevator\b/g, 'Thang máy')
+    .replace(/\bRamp\b/g, 'Ram dốc');
+}
+
 export function LocationDetailSheet({
   place,
   userLatitude,
@@ -286,6 +310,7 @@ export function LocationDetailSheet({
   onReportIssue,
 }: LocationDetailSheetProps) {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const { user } = useAuth();
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const isTablet = windowWidth >= 768;
@@ -306,6 +331,7 @@ export function LocationDetailSheet({
   const [loginModalFeature, setLoginModalFeature] = useState('đóng góp dữ liệu tiếp cận');
   const [reportInitialFeature, setReportInitialFeature] = useState<AccessibilityFeatureType | undefined>(undefined);
   const [reportInitialData, setReportInitialData] = useState<ReportFormData | undefined>(undefined);
+  const [reportOpenedFromVerification, setReportOpenedFromVerification] = useState(false);
   const [verificationRefreshKey, setVerificationRefreshKey] = useState(0);
   const [liveFeatureStates, setLiveFeatureStates] = useState<
     Partial<Record<AccessibilityFeatureType, CommunityFeatureState>>
@@ -574,6 +600,7 @@ export function LocationDetailSheet({
         ]);
         return;
       }
+      setReportOpenedFromVerification(true);
       setShowVerificationModal(false);
       setReportInitialFeature(feature.featureType);
       setReportInitialData(
@@ -612,7 +639,10 @@ export function LocationDetailSheet({
               observedFeatureVersion: currentVersion,
               proposedStatus: derivedStatus,
               comment: formData.description,
-            },
+              ...(formData.linkedSubmissionId
+                ? { evidenceSubmissionId: formData.linkedSubmissionId }
+                : {}),
+            } as any,
             user?.id ?? 'anon'
           );
         } catch {}
@@ -620,6 +650,7 @@ export function LocationDetailSheet({
         const storageKey = `@accessmap_vote_${user?.id ?? 'anon'}_${place.id}_${primaryFeatureType}`;
         const observation: SubmittedObservation = {
           voteType: 'Changed',
+          featureVersion: currentVersion,
           proposedStatus: derivedStatus,
           comment: formData.description,
           reportId: report.id,
@@ -632,9 +663,12 @@ export function LocationDetailSheet({
       }
 
       setVerificationRefreshKey((k) => k + 1);
-      setShowVerificationModal(true);
+      if (reportOpenedFromVerification) {
+        setShowVerificationModal(true);
+      }
+      setReportOpenedFromVerification(false);
     },
-    [liveFeatureStates, place.id, user]
+    [liveFeatureStates, place.id, reportOpenedFromVerification, user]
   );
 
   useEffect(() => {
@@ -843,8 +877,10 @@ export function LocationDetailSheet({
         }
       }
       let remoteMapped: CommunityReview[] = [];
+      let fetchedOk = false;
       try {
         const items = await fetchCommunityComments(place.id);
+        fetchedOk = true;
         if (items && items.length > 0) {
           remoteMapped = items.map((c) => {
             const author = c.authorLabel || 'Thành viên cộng đồng';
@@ -873,9 +909,11 @@ export function LocationDetailSheet({
       } catch {
       } finally {
         if (isMounted) {
-          reviewsCacheByPlaceId.set(place.id, remoteMapped);
-          setCommunityReviews(remoteMapped);
-          setLoadedCommentsPlaceId(place.id);
+          if (fetchedOk) {
+            reviewsCacheByPlaceId.set(place.id, remoteMapped);
+            setCommunityReviews(remoteMapped);
+            setLoadedCommentsPlaceId(place.id);
+          }
           setIsLoadingComments(false);
         }
       }
@@ -1070,6 +1108,28 @@ export function LocationDetailSheet({
     });
   }, [onClose, sheetHeight, translateY]);
 
+  useEffect(() => {
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (showReportForm || showVerificationModal || showLoginModal) {
+        return false;
+      }
+      if (activeSubview === 'comments') {
+        closeCommentsSection();
+        return true;
+      }
+      dismissSheet();
+      return true;
+    });
+    return () => subscription.remove();
+  }, [
+    activeSubview,
+    closeCommentsSection,
+    dismissSheet,
+    showLoginModal,
+    showReportForm,
+    showVerificationModal,
+  ]);
+
   const panGesture = useMemo(
     () =>
       Gesture.Pan()
@@ -1126,6 +1186,10 @@ export function LocationDetailSheet({
     transform: [{ translateX: sheetWidth * (1 - subviewProgress.value) }],
   }));
 
+  const stickyFooterStyle = useAnimatedStyle(() => ({
+    transform: [{ translateY: -Math.min(Math.max(translateY.value, 0), collapsedOffset) }],
+  }));
+
   return (
     <Animated.View style={[styles.sheet, { height: sheetHeight }, animatedSheetStyle]}>
       <GestureDetector gesture={panGesture}>
@@ -1152,7 +1216,7 @@ export function LocationDetailSheet({
             style={styles.scrollView}
             contentContainerStyle={[
               styles.scrollContent,
-              snap === 'collapsed' && { paddingBottom: collapsedOffset + 24 },
+              snap === 'collapsed' && { paddingBottom: collapsedOffset + 110 },
             ]}
             scrollEnabled={snap !== 'peek'}
             nestedScrollEnabled
@@ -1165,7 +1229,7 @@ export function LocationDetailSheet({
               category={localizedCategory}
               brand={place.brand}
               distanceStr={distanceStr}
-              standardLabel={isFullyVerified ? 'Đối chiếu QCVN 10:2024' : undefined}
+              standardLabel={undefined}
               address={place.address}
               isAddressLoading={place.isAddressLoading}
               openingHours={place.opening_hours}
@@ -1422,10 +1486,10 @@ export function LocationDetailSheet({
                           }}
                         >
                           <Text style={{ fontSize: 12.5, fontWeight: '600', color: '#0f172a' }}>
-                            {entry.summary}
+                            {localizeTimelineSummary(entry.summary)}
                           </Text>
                           <Text style={{ fontSize: 11, color: '#64748b', marginTop: 2 }}>
-                            {entry.entryType} · {new Date(entry.effectiveAt).toLocaleString('vi-VN')}
+                            {formatTimelineEntryType(entry.entryType)} · {new Date(entry.effectiveAt).toLocaleString('vi-VN')}
                           </Text>
                         </View>
                       ))}
@@ -1433,7 +1497,17 @@ export function LocationDetailSheet({
                   ) : null}
                 </View>
               ) : null}
+            </View>
+          </ScrollView>
 
+          {snap !== 'peek' ? (
+            <Animated.View
+              style={[
+                styles.stickyFooter,
+                { paddingBottom: Math.max(insets.bottom, 12) },
+                stickyFooterStyle,
+              ]}
+            >
               <ContributionCTA
                 locationId={place.id}
                 locationName={place.name}
@@ -1445,7 +1519,7 @@ export function LocationDetailSheet({
                   }
                   onContribute?.(place);
                 }}
-                showReportIssue={false}
+                showReportIssue={!isUnrated}
                 onReportIssue={() => {
                   if (!user) {
                     setLoginModalFeature('báo thay đổi thông tin tiếp cận');
@@ -1453,13 +1527,14 @@ export function LocationDetailSheet({
                     return;
                   }
                   onReportIssue?.(place);
+                  setReportOpenedFromVerification(false);
                   setReportInitialFeature(undefined);
                   setReportInitialData(undefined);
                   setShowReportForm(true);
                 }}
               />
-            </View>
-          </ScrollView>
+            </Animated.View>
+          ) : null}
         </Animated.View>
 
         {/* Right-to-Left Community Comments Subview Page */}
@@ -1492,10 +1567,13 @@ export function LocationDetailSheet({
         features={features}
         locationId={place.id}
         locationName={place.name}
+        locationLatitude={place.lat}
+        locationLongitude={place.lng}
         initialFeatureType={reportInitialFeature}
         initialFormData={reportInitialData}
         onClose={() => {
           setShowReportForm(false);
+          setReportOpenedFromVerification(false);
           setReportInitialFeature(undefined);
           setReportInitialData(undefined);
         }}
@@ -1580,5 +1658,13 @@ const styles = StyleSheet.create({
   },
   sectionInset: {
     paddingHorizontal: 20,
+  },
+  stickyFooter: {
+    borderTopWidth: 1,
+    borderTopColor: '#E2E8F0',
+    backgroundColor: '#FFFFFF',
+    paddingHorizontal: 20,
+    paddingTop: 10,
+    elevation: 8,
   },
 });

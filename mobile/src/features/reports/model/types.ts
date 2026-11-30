@@ -21,6 +21,7 @@ export interface CreateReportInput {
   scopeId?: string;
   featureType?: AccessibilityFeatureType;
   observedFeatureVersion?: number;
+  linkedSubmissionId?: string;
   proposedAddress?: string;
   proposedPosition?: {
     latitude: number;

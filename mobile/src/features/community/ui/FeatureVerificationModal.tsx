@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   KeyboardAvoidingView,
   Modal,
@@ -34,6 +34,8 @@ export function FeatureVerificationModal({
   onRequestReport,
   refreshTrigger,
 }: FeatureVerificationModalProps) {
+  const [showGuidance, setShowGuidance] = useState(false);
+
   return (
     <Modal
       animationType="slide"
@@ -89,30 +91,48 @@ export function FeatureVerificationModal({
             </Text>
           </View>
 
-          {/* Informative Guidance Banner */}
+          {/* Compact Collapsible Guidance Banner */}
           <View style={styles.guidanceBanner}>
-            <View style={styles.guidanceHeader}>
-              <MaterialCommunityIcons name="shield-check-outline" size={17} color="#007D78" />
-              <Text style={styles.guidanceTitle}>Hướng dẫn xác thực nhanh</Text>
-            </View>
-            <View style={styles.guidanceRow}>
-              <Text style={styles.guidanceBullet}>•</Text>
-              <Text style={styles.guidanceText}>
-                Chọn <Text style={styles.guidanceBold}>Vẫn chính xác</Text> nếu tiện ích thực tế hoạt động tốt.
-              </Text>
-            </View>
-            <View style={styles.guidanceRow}>
-              <Text style={styles.guidanceBullet}>•</Text>
-              <Text style={styles.guidanceText}>
-                Chọn <Text style={styles.guidanceBold}>Báo thay đổi</Text> nếu bị rào chắn, hư hỏng hoặc sai lệch.
-              </Text>
-            </View>
-            <View style={styles.guidanceRow}>
-              <Text style={styles.guidanceBullet}>•</Text>
-              <Text style={styles.guidanceText}>
-                Hệ thống cho phép <Text style={styles.guidanceBold}>chỉnh sửa hoặc hủy</Text> quan sát trong vòng 30 phút.
-              </Text>
-            </View>
+            <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityLabel="Xem hướng dẫn xác thực nhanh"
+              activeOpacity={0.8}
+              hitSlop={8}
+              onPress={() => setShowGuidance((v) => !v)}
+              style={styles.guidanceToggleRow}
+            >
+              <View style={styles.guidanceHeader}>
+                <MaterialCommunityIcons name="shield-check-outline" size={16} color="#007D78" />
+                <Text style={styles.guidanceTitle}>Hướng dẫn xác thực nhanh</Text>
+              </View>
+              <MaterialCommunityIcons
+                name={showGuidance ? 'chevron-up' : 'chevron-down'}
+                size={18}
+                color="#007D78"
+              />
+            </TouchableOpacity>
+            {showGuidance ? (
+              <View style={{ marginTop: 6 }}>
+                <View style={styles.guidanceRow}>
+                  <Text style={styles.guidanceBullet}>•</Text>
+                  <Text style={styles.guidanceText}>
+                    Chọn <Text style={styles.guidanceBold}>Vẫn chính xác</Text> nếu tiện ích thực tế hoạt động tốt.
+                  </Text>
+                </View>
+                <View style={styles.guidanceRow}>
+                  <Text style={styles.guidanceBullet}>•</Text>
+                  <Text style={styles.guidanceText}>
+                    Chọn <Text style={styles.guidanceBold}>Báo thay đổi</Text> nếu bị rào chắn, hư hỏng hoặc sai lệch.
+                  </Text>
+                </View>
+                <View style={styles.guidanceRow}>
+                  <Text style={styles.guidanceBullet}>•</Text>
+                  <Text style={styles.guidanceText}>
+                    Bạn có thể gửi quan sát mới bất cứ lúc nào khi hiện trạng thực tế thay đổi.
+                  </Text>
+                </View>
+              </View>
+            ) : null}
           </View>
 
           {/* Features List ScrollView */}
@@ -259,18 +279,23 @@ const styles = StyleSheet.create({
   },
   guidanceBanner: {
     marginHorizontal: 20,
-    marginBottom: 12,
+    marginBottom: 10,
     backgroundColor: '#F3FAF8',
     borderWidth: 1,
     borderColor: '#BFE7E0',
-    borderRadius: 14,
-    padding: 12,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+  },
+  guidanceToggleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
   },
   guidanceHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    marginBottom: 6,
   },
   guidanceTitle: {
     fontSize: 12.5,

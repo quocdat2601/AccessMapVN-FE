@@ -1,6 +1,10 @@
+import type { PublishedFeatureStatus } from '@/features/community';
+
 export interface ReportEvidenceDraft {
   uri: string;
   base64?: string;
+  mediaType?: 'photo' | 'video';
+  durationSeconds?: number;
   aiScore?: number;
   confidenceScore?: number;
   featureTags: string[];
@@ -14,6 +18,7 @@ export interface ReportDraft {
   locationId: string;
   locationName: string;
   reason: 'Changed' | 'Blocked' | 'Incorrect' | 'Other';
+  proposedStatus?: PublishedFeatureStatus;
   description: string;
   featureIds: string[];
   evidence?: ReportEvidenceDraft | null;

@@ -1,6 +1,6 @@
 import { Platform } from 'react-native';
 import { supabase, isSupabaseConfigured } from '@/shared/lib/supabase';
-import { ApiError, apiClient, resolveServiceUrl } from '@/shared/api/client';
+import { ApiError, apiClient } from '@/shared/api/client';
 
 export interface MediaUploadResponse {
   url: string;
@@ -45,6 +45,7 @@ export interface UploadCaptureContext {
   longitude?: number;
   accuracyMeters?: number;
   locationId?: string;
+  scopeId?: string;
   textDescription?: string;
   proposedScope?: ProposedUploadScope;
 }
@@ -54,9 +55,19 @@ export interface UploadedMediaMetadata {
   suggestionCorrelationId?: string;
 }
 
-const UUID_V4_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const UUID_V4_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const uploadedMediaMetadataByUrl = new Map<string, UploadedMediaMetadata>();
 let lastUploadIntentError: string | null = null;
+
+function sanitizeControlText(value?: string): string | undefined {
+  if (!value) return undefined;
+  const cleaned = value
+    .replace(/[\r\n\t]+/g, ' ')
+    .replace(/[\u0000-\u001F\u007F]/g, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+  return cleaned.length > 0 ? cleaned : undefined;
+}
 
 const FEATURE_TAG_TO_BACKEND_TYPE: Record<string, string> = {
   exterior_ramp_present: 'Ramp',
@@ -112,14 +123,8 @@ async function resolveBase64(uri: string, existingBase64?: string): Promise<stri
 
 function getMediaFileInfo(uri: string): { ext: string; mimeType: string; isVideo: boolean } {
   const cleanPath = uri.split('?')[0].toLowerCase();
-  if (cleanPath.endsWith('.mp4')) {
+  if (cleanPath.endsWith('.mp4') || cleanPath.endsWith('.mov') || cleanPath.endsWith('.m4v') || cleanPath.endsWith('.webm')) {
     return { ext: 'mp4', mimeType: 'video/mp4', isVideo: true };
-  }
-  if (cleanPath.endsWith('.mov')) {
-    return { ext: 'mov', mimeType: 'video/quicktime', isVideo: true };
-  }
-  if (cleanPath.endsWith('.webm')) {
-    return { ext: 'webm', mimeType: 'video/webm', isVideo: true };
   }
   if (cleanPath.endsWith('.png')) {
     return { ext: 'png', mimeType: 'image/png', isVideo: false };
@@ -151,6 +156,10 @@ async function tryUploadViaBackendIntent(
     captureContext?.locationId && UUID_V4_RE.test(captureContext.locationId)
   );
 
+  const hasScopeUuid = Boolean(
+    captureContext?.scopeId && UUID_V4_RE.test(captureContext.scopeId)
+  );
+
   try {
     const intent = await apiClient.post<{
       mediaId: string;
@@ -176,7 +185,9 @@ async function tryUploadViaBackendIntent(
             ? { locationId: captureContext!.locationId }
             : { proposedPlacePosition: { latitude: lat, longitude: lng } }),
         },
-        proposedScope: captureContext?.proposedScope ?? { kind: 'BuildingGeneral', label: 'Whole place' },
+        ...(hasScopeUuid
+          ? { scopeId: captureContext!.scopeId }
+          : { proposedScope: captureContext?.proposedScope ?? { kind: 'BuildingGeneral', label: 'Whole place' } }),
       },
       { auth: 'required' }
     );
@@ -203,33 +214,28 @@ async function tryUploadViaBackendIntent(
     }
 
     // Best-effort owned pre-scan & AI suggestions correlation for AccessMapVN-Backend
+    const cleanText = sanitizeControlText(captureContext?.textDescription);
     await apiClient
       .post(
         '/api/v1/submissions/pre-scan',
         {
           mediaIds: [intent.mediaId],
-          textDescription: captureContext?.textDescription || undefined,
+          textDescription: cleanText,
         },
         { auth: 'required' }
       )
-      .catch((err) => {
-        if (isClientValidationApiError(err)) throw err;
-        return null;
-      });
+      .catch(() => null);
 
     const suggRes = await apiClient
       .post<{ correlationId?: string }>(
         '/api/v1/ai/suggestions',
         {
           mediaIds: [intent.mediaId],
-          textDescription: captureContext?.textDescription || undefined,
+          textDescription: cleanText,
         },
         { auth: 'required' }
       )
-      .catch((err) => {
-        if (isClientValidationApiError(err)) throw err;
-        return null;
-      });
+      .catch(() => null);
 
     const cleanUrl = intent.uploadUrl.split('?')[0];
     const meta: UploadedMediaMetadata = {
@@ -326,72 +332,7 @@ export async function uploadMediaToBackend(
     }
   }
 
-  // 2. Fallback to backend upload if Supabase Storage failed or offline
-  const baseUrl = resolveServiceUrl(5267, process.env.EXPO_PUBLIC_API_URL);
-  let authHeaders: Record<string, string> = {};
-  try {
-    const { data: sessionData } = await supabase.auth.getSession();
-    const token = sessionData?.session?.access_token;
-    if (token) {
-      authHeaders = { Authorization: `Bearer ${token}` };
-    }
-  } catch {
-    // Continue without auth header if session lookup fails
-  }
-
-  if (!isVideo && effectiveBase64) {
-    try {
-      const response = await fetch(`${baseUrl}/api/v1/media/upload-base64`, {
-        method: 'POST',
-        headers: {
-          ...authHeaders,
-          'Content-Type': 'application/json',
-          Accept: 'application/json',
-        },
-        body: JSON.stringify({
-          fileName,
-          base64Data: effectiveBase64,
-        }),
-      });
-
-      if (response.ok) {
-        const data = (await response.json()) as MediaUploadResponse;
-        if (data.url) return data.url;
-      }
-    } catch (e) {
-      console.warn('[uploadMediaToBackend] Base64 backend upload failed, trying FormData fallback', e);
-    }
-  }
-
-  // 3. FormData fallback
-  try {
-    const formData = new FormData();
-    const cleanUri = Platform.OS === 'android' ? uri : uri.replace('file://', '');
-
-    formData.append('file', {
-      uri: cleanUri,
-      name: fileName,
-      type: mimeType,
-    } as any);
-
-    const response = await fetch(`${baseUrl}/api/v1/media/upload`, {
-      method: 'POST',
-      headers: {
-        ...authHeaders,
-        Accept: 'application/json',
-      },
-      body: formData,
-    });
-
-    if (response.ok) {
-      const data = (await response.json()) as MediaUploadResponse;
-      if (data.url) return data.url;
-    }
-  } catch (e) {
-    console.warn('[uploadMediaToBackend] FormData upload failed', e);
-  }
-
-  // Fallback: return original uri if all uploads failed
+  // 2. Fallback: return original uri if Supabase & backend intent both failed
   return uri;
 }
 
@@ -408,7 +349,9 @@ export async function submitContributionToBackend(
   options: {
     uploadedUrl: string;
     locationName?: string;
+    scopeId?: string;
     proposedScope?: ProposedUploadScope;
+    claimedStatus?: 'Available' | 'Limited' | 'NotAvailable' | 'Unknown';
     userMeasurements?: SubmissionUserMeasurements | null;
     identityConfirmation?: IdentityConfirmationInput;
   }
@@ -430,6 +373,7 @@ export async function submitContributionToBackend(
       measurementMethod: string;
       evidenceRefs: Array<{ mediaId: string }>;
     };
+    const cleanTextDescription = sanitizeControlText(legacyPayload.text_description);
     const claims: Array<{
       featureType: string;
       claimedStatus: string;
@@ -477,8 +421,8 @@ export async function submitContributionToBackend(
 
       claims.push({
         featureType: mapped,
-        claimedStatus: 'Available',
-        description: legacyPayload.text_description || undefined,
+        claimedStatus: options.claimedStatus ?? 'Available',
+        description: cleanTextDescription,
         ...(criterionObservations.length > 0 ? { criterionObservations } : {}),
       });
     }
@@ -486,11 +430,12 @@ export async function submitContributionToBackend(
       claims.push({
         featureType: 'Ramp',
         claimedStatus: 'Unknown',
-        description: legacyPayload.text_description || undefined,
+        description: cleanTextDescription,
       });
     }
 
     const hasUuidLocation = UUID_V4_RE.test(legacyPayload.location_id);
+    const hasUuidScope = Boolean(options.scopeId && UUID_V4_RE.test(options.scopeId));
     const resolvedConfirmation =
       !hasUuidLocation &&
       options.identityConfirmation &&
@@ -516,8 +461,10 @@ export async function submitContributionToBackend(
             longitude: legacyPayload.gps_lng,
             positionSource: 'ManualPin',
           }),
-      proposedScope: options.proposedScope ?? { kind: 'BuildingGeneral', label: 'Whole place' },
-      textDescription: legacyPayload.text_description || undefined,
+      ...(hasUuidScope
+        ? { scopeId: options.scopeId }
+        : { proposedScope: options.proposedScope ?? { kind: 'BuildingGeneral', label: 'Whole place' } }),
+      textDescription: cleanTextDescription,
       ...(meta.suggestionCorrelationId
         ? { suggestionCorrelationId: meta.suggestionCorrelationId }
         : {}),

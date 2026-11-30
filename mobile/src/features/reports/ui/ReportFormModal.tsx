@@ -1,7 +1,7 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import { useRouter } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -26,12 +26,10 @@ import type {
 } from '@/features/community';
 import { fetchCommunityState } from '@/features/community';
 import { runAiPreScan } from '@/features/contribution/api/aiPreScanService';
-import { uploadMediaToBackend } from '@/features/contribution/api/mediaUploadService';
 import { ApiError } from '@/shared/api/client';
-import { createReport } from '../api/reportsApi';
+import { createReport, createReportEvidenceSubmission, fetchMyReports } from '../api/reportsApi';
 import {
   clearReportDraft,
-  getActiveUploadPromise,
   getReportDraft,
   setActiveUploadPromise,
   setReportDraft,
@@ -102,12 +100,15 @@ export interface ReportFormData {
   featureIds: string[];
   imageUri?: string;
   proposedStatus?: PublishedFeatureStatus;
+  linkedSubmissionId?: string;
 }
 
 interface ReportFormModalProps {
   visible: boolean;
   locationId: string;
   locationName: string;
+  locationLatitude?: number;
+  locationLongitude?: number;
   features: CommunityFeatureInput[];
   initialFeatureType?: AccessibilityFeatureType;
   initialFormData?: Partial<ReportFormData>;
@@ -136,10 +137,23 @@ function resolveFeatureIds(type?: AccessibilityFeatureType): string[] {
   }
 }
 
+function getDefaultFeatureIds(
+  features: CommunityFeatureInput[],
+  initialFeatureType?: AccessibilityFeatureType
+): string[] {
+  if (initialFeatureType) {
+    return resolveFeatureIds(initialFeatureType);
+  }
+  const firstPublished = features.find((f) => f.publishedStatus !== 'Unknown');
+  return resolveFeatureIds(firstPublished?.featureType);
+}
+
 export function ReportFormModal({
   visible,
   locationId,
   locationName,
+  locationLatitude,
+  locationLongitude,
   features,
   initialFeatureType,
   initialFormData,
@@ -149,31 +163,63 @@ export function ReportFormModal({
   const router = useRouter();
   const { user } = useAuth();
   const [selectedReason, setSelectedReason] = useState<FormReasonType>('Changed');
-  const [selectedFeatureIds, setSelectedFeatureIds] = useState<string[]>(['ramp']);
+  const [selectedFeatureIds, setSelectedFeatureIds] = useState<string[]>(() =>
+    getDefaultFeatureIds(features, initialFeatureType)
+  );
   const [proposedStatus, setProposedStatus] = useState<PublishedFeatureStatus>('Limited');
   const [description, setDescription] = useState('');
   const [featureStates, setFeatureStates] = useState<Partial<Record<AccessibilityFeatureType, CommunityFeatureState>>>({});
   const [pickedAsset, setPickedAsset] = useState<ImagePicker.ImagePickerAsset | null>(null);
   const [evidence, setEvidence] = useState<ReportEvidenceDraft | null>(null);
-  const [pickedUploadedUrl, setPickedUploadedUrl] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [isAnalyzingImage, setIsAnalyzingImage] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-
-  const isEvidenceLowConfidence = Boolean(
-    evidence && evidence.aiScore != null && evidence.aiScore < 60
-  );
+  const [openLocationReports, setOpenLocationReports] = useState<ReportSummary[]>([]);
 
   useEffect(() => {
-    if (!visible) return;
+    if (!visible || !user || !locationId) {
+      setOpenLocationReports([]);
+      return;
+    }
+    let mounted = true;
+    const openStatuses = new Set(['Submitted', 'UnderReview', 'AwaitingMoreInfo', 'LinkedToDispute']);
+    void fetchMyReports()
+      .then((res) => {
+        if (!mounted) return;
+        setOpenLocationReports(
+          res.items.filter((item) => item.locationId === locationId && openStatuses.has(item.status))
+        );
+      })
+      .catch(() => {
+        if (mounted) setOpenLocationReports([]);
+      });
+    return () => {
+      mounted = false;
+    };
+  }, [visible, user, locationId]);
+
+  const initializedKeyRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!visible) {
+      initializedKeyRef.current = null;
+      return;
+    }
+
+    const initKey = `${locationId}|${initialFeatureType ?? ''}|${initialFormData?.reason ?? ''}|${initialFormData?.description ?? ''}`;
+    if (initializedKeyRef.current === initKey) return;
+    initializedKeyRef.current = initKey;
 
     const draft = getReportDraft();
     if (draft && (draft.locationId === locationId || !draft.locationId)) {
       setSelectedReason(draft.reason ?? 'Changed');
+      if (draft.proposedStatus) {
+        setProposedStatus(draft.proposedStatus);
+      }
       if (draft.featureIds && draft.featureIds.length > 0) {
         setSelectedFeatureIds(draft.featureIds);
       } else {
-        setSelectedFeatureIds(resolveFeatureIds(initialFeatureType));
+        setSelectedFeatureIds(getDefaultFeatureIds(features, initialFeatureType));
       }
       setDescription(draft.description ?? '');
       if (draft.evidence) {
@@ -197,14 +243,14 @@ export function ReportFormModal({
       if (initialFormData?.featureIds && initialFormData.featureIds.length > 0) {
         setSelectedFeatureIds(initialFormData.featureIds);
       } else {
-        setSelectedFeatureIds(resolveFeatureIds(initialFeatureType));
+        setSelectedFeatureIds(getDefaultFeatureIds(features, initialFeatureType));
       }
 
       setDescription(initialFormData?.description ?? '');
       setPickedAsset(initialFormData?.imageUri ? ({ uri: initialFormData.imageUri } as ImagePicker.ImagePickerAsset) : null);
     }
     setErrorMessage(null);
-  }, [visible, locationId, initialFeatureType, initialFormData]);
+  }, [visible, locationId, features, initialFeatureType, initialFormData]);
 
   useEffect(() => {
     if (!visible) return;
@@ -251,52 +297,54 @@ export function ReportFormModal({
     });
     if (!result.canceled && result.assets && result.assets.length > 0) {
       const asset = result.assets[0];
+      const isVideo = asset.type === 'video' || /\.(mp4|mov|m4v|webm)$/i.test(asset.uri);
+      if (isVideo) {
+        const durationSeconds =
+          typeof asset.duration === 'number' ? Math.round(asset.duration / 1000) : undefined;
+        setEvidence({
+          uri: asset.uri,
+          mediaType: 'video',
+          durationSeconds,
+          featureTags: [],
+          aiSummary: 'Video bằng chứng chọn từ thư viện',
+          isUploading: false,
+        });
+        setPickedAsset(null);
+        return;
+      }
+
       setIsAnalyzingImage(true);
       try {
-        const scanResult = await runAiPreScan(asset.uri);
-        const detected = scanResult.features.filter((f) => f.detected && f.confidence > 0);
-        const maxConf = detected.length > 0 ? Math.max(...detected.map((f) => f.confidence)) : 0;
-        const aiScore = Math.round(maxConf * 100);
+        let aiScore: number | undefined;
+        let maxConf: number | undefined;
+        let featureTags: string[] = [];
+        let aiSummary = 'Ảnh bằng chứng chọn từ thư viện';
 
-        if (detected.length === 0 || aiScore < 60) {
-          Alert.alert(
-            'Độ tin cậy quá thấp',
-            `Ảnh được chọn không phát hiện rõ đặc điểm tiếp cận nào hoặc độ tin cậy AI quá thấp (${aiScore}% < 60%).\n\nBáo cáo mâu thuẫn yêu cầu minh chứng đạt tối thiểu 60% độ tin cậy AI. Vui lòng chọn ảnh chụp rõ góc lối vào, ram dốc hoặc bậc thang.`,
-            [{ text: 'Đồng ý', style: 'default' }]
-          );
-          setPickedAsset(null);
-          setEvidence(null);
-          return;
+        try {
+          const scanResult = await runAiPreScan(asset.uri);
+          const detected = scanResult.features.filter((f) => f.detected && f.confidence > 0);
+          maxConf = detected.length > 0 ? Math.max(...detected.map((f) => f.confidence)) : 0;
+          aiScore = Math.round(maxConf * 100);
+          featureTags = detected.map((f) => f.label);
+          aiSummary =
+            scanResult.summary && aiScore > 0
+              ? `${scanResult.summary}\nAI tham khảo: ${aiScore}/100`
+              : scanResult.summary || aiSummary;
+        } catch (err) {
+          console.warn('Optional AI pre-scan failed for picked image', err);
         }
 
-        const evidenceObj: ReportEvidenceDraft = {
+        setEvidence({
           uri: asset.uri,
           base64: asset.base64 ?? undefined,
+          mediaType: 'photo',
           aiScore,
           confidenceScore: maxConf,
-          featureTags: detected.map((f) => f.label),
-          aiSummary: `Ảnh từ thư viện: ${scanResult.summary}\nĐiểm tin cậy AI: ${aiScore}/100`,
-          uploadedUrl: undefined,
-          isUploading: true,
-        };
-        setEvidence(evidenceObj);
+          featureTags,
+          aiSummary,
+          isUploading: false,
+        });
         setPickedAsset(null);
-
-        // Pre-upload in background immediately
-        if (asset.uri && !asset.uri.startsWith('http')) {
-          const promise = uploadMediaToBackend(asset.uri, asset.base64 ?? undefined);
-          setActiveUploadPromise(promise);
-          promise
-            .then((url) => {
-              setEvidence((prev) => (prev ? { ...prev, uploadedUrl: url, isUploading: false } : null));
-            })
-            .catch(() => {
-              setEvidence((prev) => (prev ? { ...prev, isUploading: false } : null));
-            });
-        }
-      } catch (err) {
-        console.warn('AI analysis failed for picked image', err);
-        setErrorMessage('Không thể phân tích ảnh đã chọn. Vui lòng thử lại.');
       } finally {
         setIsAnalyzingImage(false);
       }
@@ -308,6 +356,7 @@ export function ReportFormModal({
       locationId,
       locationName,
       reason: selectedReason,
+      proposedStatus,
       description,
       featureIds: selectedFeatureIds,
       evidence,
@@ -318,6 +367,7 @@ export function ReportFormModal({
       pathname: '/contribute/camera',
       params: {
         flow: 'report',
+        mode: targetMode,
         locationId,
         locationName,
       },
@@ -326,10 +376,9 @@ export function ReportFormModal({
 
   const resetAndClose = () => {
     setSelectedReason('Changed');
-    setSelectedFeatureIds(['ramp']);
+    setSelectedFeatureIds(getDefaultFeatureIds(features, initialFeatureType));
     setDescription('');
     setPickedAsset(null);
-    setPickedUploadedUrl(null);
     setEvidence(null);
     clearReportDraft();
     setActiveUploadPromise(null);
@@ -344,10 +393,6 @@ export function ReportFormModal({
     }
     if (description.trim().length < 10) {
       setErrorMessage('Vui lòng nhập mô tả chi tiết quan sát (tối thiểu 10 ký tự).');
-      return;
-    }
-    if (isEvidenceLowConfidence) {
-      setErrorMessage('Ảnh minh chứng có độ tin cậy AI quá thấp (< 60%). Vui lòng bấm Chụp lại hoặc gỡ bỏ ảnh để tiếp tục.');
       return;
     }
 
@@ -369,64 +414,24 @@ export function ReportFormModal({
         : description.trim();
 
     let uploadedMediaUrl: string | undefined = undefined;
-    let aiAnalysisJson: string | undefined = undefined;
+    let linkedSubmissionId: string | undefined = undefined;
+    const mediaUri = evidence?.uri || pickedAsset?.uri;
+    const mediaBase64 = evidence?.base64 || pickedAsset?.base64 || undefined;
 
-    if (evidence) {
-      if (evidence.uploadedUrl) {
-        uploadedMediaUrl = evidence.uploadedUrl;
-      } else if (evidence.uri.startsWith('http')) {
-        uploadedMediaUrl = evidence.uri;
-      } else {
-        const inFlight = getActiveUploadPromise();
-        if (inFlight) {
-          try {
-            uploadedMediaUrl = await inFlight;
-          } catch {
-            try {
-              uploadedMediaUrl = await uploadMediaToBackend(evidence.uri, evidence.base64);
-            } catch (e) {
-              console.warn('Upload fallback failed', e);
-            }
-          }
-        } else {
-          try {
-            uploadedMediaUrl = await uploadMediaToBackend(evidence.uri, evidence.base64);
-          } catch (uploadErr) {
-            console.warn('Failed to upload evidence to server', uploadErr);
-          }
-        }
-      }
-      aiAnalysisJson =
-        evidence.aiSummary ||
-        (evidence.aiScore != null
-          ? `Điểm tin cậy AI: ${evidence.aiScore}/100\nĐặc tính: ${evidence.featureTags.join(', ')}`
-          : 'Minh chứng chụp từ Camera AI');
-    } else if (pickedAsset) {
-      if (pickedUploadedUrl) {
-        uploadedMediaUrl = pickedUploadedUrl;
-      } else if (pickedAsset.uri.startsWith('http')) {
-        uploadedMediaUrl = pickedAsset.uri;
-      } else {
-        const inFlight = getActiveUploadPromise();
-        if (inFlight) {
-          try {
-            uploadedMediaUrl = await inFlight;
-          } catch {
-            try {
-              uploadedMediaUrl = await uploadMediaToBackend(pickedAsset.uri, pickedAsset.base64 ?? undefined);
-            } catch (e) {
-              console.warn('Upload fallback failed', e);
-            }
-          }
-        } else {
-          try {
-            uploadedMediaUrl = await uploadMediaToBackend(pickedAsset.uri, pickedAsset.base64 ?? undefined);
-          } catch (uploadErr) {
-            console.warn('Failed to upload picked asset to server', uploadErr);
-          }
-        }
-      }
-      aiAnalysisJson = 'Ảnh minh chứng đính kèm từ thư viện ảnh';
+    if (mediaUri) {
+      const evidenceResult = await createReportEvidenceSubmission({
+        locationId,
+        locationName,
+        latitude: locationLatitude,
+        longitude: locationLongitude,
+        uri: mediaUri,
+        base64: mediaBase64,
+        featureType: primaryFeatureType,
+        claimedStatus: proposedStatus,
+        description: fullDescription,
+      });
+      linkedSubmissionId = evidenceResult.submissionId;
+      uploadedMediaUrl = evidenceResult.uploadedUrl;
     }
 
     try {
@@ -438,6 +443,7 @@ export function ReportFormModal({
           description: fullDescription,
           featureType: primaryFeatureType,
           observedFeatureVersion: state?.featureVersion,
+          linkedSubmissionId,
         },
         user.id
       );
@@ -449,13 +455,17 @@ export function ReportFormModal({
         featureIds: selectedFeatureIds,
         imageUri: uploadedMediaUrl || evidence?.uri || pickedAsset?.uri,
         proposedStatus,
+        linkedSubmissionId,
       });
       resetAndClose();
 
+      const hasMedia = Boolean(mediaUri);
       Alert.alert(
         'Đã gửi báo cáo',
-        evidence
-          ? 'Báo cáo mâu thuẫn kèm minh chứng ảnh & phân tích AI đã được ghi nhận (+1 danh vọng & +1 uy tín khi xác nhận hợp lệ).'
+        hasMedia
+          ? linkedSubmissionId
+            ? 'Báo cáo mâu thuẫn kèm minh chứng ảnh/video đã được ghi nhận và gửi lên hệ thống kiểm duyệt.'
+            : 'Báo cáo đã được ghi nhận, tuy nhiên tệp minh chứng chưa đính kèm được lên máy chủ.'
           : 'Báo cáo đã được ghi nhận. Quản trị viên sẽ sớm kiểm tra và xác thực.',
         [{ text: 'Đóng', style: 'default' }]
       );
@@ -502,6 +512,58 @@ export function ReportFormModal({
             showsVerticalScrollIndicator={false}
             contentContainerStyle={styles.scrollContent}
           >
+            {(() => {
+              const awaitingReport = openLocationReports.find((r) => r.status === 'AwaitingMoreInfo');
+              const primarySelectedType = FEATURE_OPTIONS.find(
+                (f) => selectedFeatureIds.includes(f.id) && f.backendFeatureType
+              )?.backendFeatureType;
+              const matchingFeatureReports = primarySelectedType
+                ? openLocationReports.filter((r) => r.featureType === primarySelectedType)
+                : [];
+              const relevantOpenReports =
+                matchingFeatureReports.length > 0 ? matchingFeatureReports : openLocationReports;
+              if (relevantOpenReports.length === 0 && !awaitingReport) return null;
+              const targetId = awaitingReport
+                ? awaitingReport.id
+                : relevantOpenReports.length === 1
+                  ? relevantOpenReports[0].id
+                  : null;
+              return (
+                <View style={styles.existingReportBanner}>
+                  <View style={styles.existingReportHeader}>
+                    <MaterialCommunityIcons name="information-outline" size={16} color="#B45309" />
+                    <Text style={styles.existingReportTitle}>
+                      {awaitingReport
+                        ? 'Bạn có báo cáo đang chờ bổ sung minh chứng tại địa điểm này'
+                        : `Bạn đã gửi ${relevantOpenReports.length} báo cáo đang chờ xử lý${matchingFeatureReports.length > 0 ? ' cho hạng mục này' : ' tại địa điểm này'}`}
+                    </Text>
+                  </View>
+                  <Text style={styles.existingReportHint}>
+                    Bạn vẫn có thể gửi thêm nếu phát sinh vấn đề mới, hoặc mở báo cáo cũ để theo dõi / bổ sung minh chứng.
+                  </Text>
+                  <TouchableOpacity
+                    accessibilityRole="button"
+                    accessibilityLabel={awaitingReport ? 'Bổ sung minh chứng ngay' : 'Xem báo cáo đã gửi'}
+                    activeOpacity={0.8}
+                    hitSlop={6}
+                    onPress={() => {
+                      onClose();
+                      router.push((targetId ? `/reports/${targetId}` : '/reports') as never);
+                    }}
+                    style={styles.existingReportLinkBtn}
+                  >
+                    <Text style={styles.existingReportLinkText}>
+                      {awaitingReport
+                        ? 'Bổ sung minh chứng ngay →'
+                        : relevantOpenReports.length > 1
+                          ? 'Xem danh sách báo cáo →'
+                          : 'Xem báo cáo đã gửi →'}
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+              );
+            })()}
+
             {/* 1. Bạn muốn báo cáo điều gì? */}
             <View style={styles.stepHeaderRow}>
               <Text style={styles.stepTitle}>1. Bạn muốn báo cáo điều gì?</Text>
@@ -647,35 +709,29 @@ export function ReportFormModal({
               </View>
             )}
 
-            {/* Attached AI Evidence or Picked Asset */}
+            {/* Attached Evidence Preview */}
             {evidence ? (
-              <View style={[styles.aiEvidenceCard, isEvidenceLowConfidence && { borderColor: '#fca5a5', backgroundColor: '#fef2f2' }]}>
+              <View style={styles.aiEvidenceCard}>
                 <View style={styles.aiEvidenceHeader}>
                   <View style={styles.aiBadgeGroup}>
-                    {isEvidenceLowConfidence ? (
-                      <View style={[styles.aiScoreBadge, { backgroundColor: '#fee2e2', borderColor: '#fca5a5' }]}>
-                        <MaterialCommunityIcons name="alert-circle" size={14} color="#dc2626" />
-                        <Text style={[styles.aiScoreText, { color: '#dc2626' }]}>
-                          Độ tin cậy thấp: {evidence.aiScore ?? 0}/100 {'(< 60%)'}
-                        </Text>
-                      </View>
-                    ) : (
-                      <View style={styles.aiScoreBadge}>
-                        <MaterialCommunityIcons name="robot" size={14} color="#0D9488" />
-                        <Text style={styles.aiScoreText}>
-                          AI Duyệt: {evidence.aiScore ?? 90}/100
-                        </Text>
-                      </View>
-                    )}
+                    <View style={styles.aiScoreBadge}>
+                      <MaterialCommunityIcons
+                        name={evidence.mediaType === 'video' ? 'video-outline' : 'image-check-outline'}
+                        size={14}
+                        color="#0D9488"
+                      />
+                      <Text style={styles.aiScoreText}>
+                        {evidence.mediaType === 'video'
+                          ? `Video bằng chứng${evidence.durationSeconds ? ` (${evidence.durationSeconds}s)` : ''}`
+                          : evidence.aiScore != null && evidence.aiScore > 0
+                            ? `Ảnh bằng chứng · AI ${evidence.aiScore}%`
+                            : 'Ảnh bằng chứng'}
+                      </Text>
+                    </View>
                     {evidence.isUploading ? (
                       <View style={styles.uploadingBadge}>
                         <ActivityIndicator size="small" color="#0284C7" style={{ transform: [{ scale: 0.7 }] }} />
                         <Text style={styles.uploadingText}>Đang tải lên...</Text>
-                      </View>
-                    ) : isEvidenceLowConfidence ? (
-                      <View style={[styles.readyBadge, { backgroundColor: '#fee2e2' }]}>
-                        <MaterialCommunityIcons name="close-circle-outline" size={13} color="#dc2626" />
-                        <Text style={[styles.readyText, { color: '#dc2626' }]}>Không hợp lệ</Text>
                       </View>
                     ) : (
                       <View style={styles.readyBadge}>
@@ -686,37 +742,52 @@ export function ReportFormModal({
                   </View>
                   <View style={styles.aiEvidenceHeaderActions}>
                     <TouchableOpacity
-                      onPress={() => handleOpenAppCamera('photo')}
+                      onPress={() => handleOpenAppCamera(evidence.mediaType === 'video' ? 'video' : 'photo')}
                       style={styles.retakeBtn}
                       activeOpacity={0.7}
+                      accessibilityRole="button"
+                      accessibilityLabel={evidence.mediaType === 'video' ? 'Quay lại video minh chứng' : 'Chụp lại ảnh minh chứng'}
                     >
                       <MaterialCommunityIcons name="camera-retake-outline" size={13} color="#006874" />
-                      <Text style={styles.retakeBtnText}>Chụp lại</Text>
+                      <Text style={styles.retakeBtnText}>
+                        {evidence.mediaType === 'video' ? 'Quay lại' : 'Chụp lại'}
+                      </Text>
                     </TouchableOpacity>
                     <TouchableOpacity
                       onPress={() => setEvidence(null)}
                       style={styles.removeEvidenceBtn}
                       hitSlop={8}
                       activeOpacity={0.7}
+                      accessibilityRole="button"
+                      accessibilityLabel="Gỡ minh chứng"
                     >
                       <MaterialCommunityIcons name="trash-can-outline" size={16} color="#EF4444" />
                     </TouchableOpacity>
                   </View>
                 </View>
 
-                {isEvidenceLowConfidence && (
-                  <View style={{ marginTop: 8, marginHorizontal: 12, padding: 8, backgroundColor: '#ffffff', borderRadius: 6, borderWidth: 1, borderColor: '#fca5a5', flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                    <MaterialCommunityIcons name="alert-octagon" size={16} color="#dc2626" />
-                    <Text style={{ fontSize: 12, color: '#dc2626', flex: 1, fontWeight: '500' }}>
-                      Ảnh minh chứng có độ tin cậy AI thấp {'(< 60%)'}. Bạn cần bấm "Chụp lại" ảnh rõ nét hơn hoặc gỡ ảnh trước khi gửi báo cáo.
-                    </Text>
-                  </View>
-                )}
-
                 <View style={styles.aiEvidenceBody}>
-                  <Image source={{ uri: evidence.uri }} style={styles.aiEvidenceThumb} resizeMode="cover" />
+                  {evidence.mediaType === 'video' ? (
+                    <View
+                      style={[
+                        styles.aiEvidenceThumb,
+                        { backgroundColor: '#0F172A', alignItems: 'center', justifyContent: 'center', gap: 4 },
+                      ]}
+                    >
+                      <MaterialCommunityIcons name="video-outline" size={26} color="#FFFFFF" />
+                      {evidence.durationSeconds ? (
+                        <Text style={{ fontSize: 10.5, fontWeight: '700', color: '#CBD5E1' }}>
+                          {evidence.durationSeconds}s
+                        </Text>
+                      ) : null}
+                    </View>
+                  ) : (
+                    <Image source={{ uri: evidence.uri }} style={styles.aiEvidenceThumb} resizeMode="cover" />
+                  )}
                   <View style={styles.aiEvidenceInfo}>
-                    <Text style={styles.aiEvidenceTagTitle}>Đặc tính AI ghi nhận:</Text>
+                    <Text style={styles.aiEvidenceTagTitle}>
+                      {evidence.mediaType === 'video' ? 'Minh chứng video:' : 'Ghi nhận minh chứng:'}
+                    </Text>
                     <View style={styles.aiEvidenceTagsRow}>
                       {evidence.featureTags && evidence.featureTags.length > 0 ? (
                         evidence.featureTags.map((tag) => (
@@ -725,7 +796,7 @@ export function ReportFormModal({
                           </View>
                         ))
                       ) : (
-                        <Text style={styles.aiEmptyTagText}>Chung</Text>
+                        <Text style={styles.aiEmptyTagText}>Bằng chứng thực tế</Text>
                       )}
                     </View>
                     {evidence.aiSummary ? (
@@ -774,9 +845,9 @@ export function ReportFormModal({
               <Text style={styles.cancelBtnText}>Hủy</Text>
             </TouchableOpacity>
             <TouchableOpacity
-              disabled={submitting || isEvidenceLowConfidence || isAnalyzingImage}
+              disabled={submitting || isAnalyzingImage}
               onPress={() => void submit()}
-              style={[styles.submitBtn, (submitting || isEvidenceLowConfidence || isAnalyzingImage) && styles.disabled]}
+              style={[styles.submitBtn, (submitting || isAnalyzingImage) && styles.disabled]}
               activeOpacity={0.88}
             >
               {submitting ? (
@@ -1244,5 +1315,39 @@ const styles = StyleSheet.create({
     color: '#475569',
     lineHeight: 14,
     marginTop: 2,
+  },
+  existingReportBanner: {
+    backgroundColor: '#FFFBEB',
+    borderWidth: 1,
+    borderColor: '#FDE68A',
+    borderRadius: 12,
+    padding: 12,
+    marginBottom: 14,
+    gap: 6,
+  },
+  existingReportHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  existingReportTitle: {
+    flex: 1,
+    fontSize: 12.5,
+    fontWeight: '700',
+    color: '#92400E',
+  },
+  existingReportHint: {
+    fontSize: 11.5,
+    color: '#78350F',
+    lineHeight: 16,
+  },
+  existingReportLinkBtn: {
+    alignSelf: 'flex-start',
+    paddingVertical: 4,
+  },
+  existingReportLinkText: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: '#006874',
   },
 });

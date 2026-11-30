@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { ActivityIndicator, Alert, Animated, AppState, Easing, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Alert, Animated, AppState, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { StatusBar } from 'expo-status-bar';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -23,7 +23,6 @@ import {
 } from '../../api/mediaUploadService';
 import { mapContributionError, type VerificationMatrixResult } from '../../lib/verificationEngine';
 import { ScoreMatrixBreakdown } from '../components/review/ScoreMatrixBreakdown';
-import { ScoreMeterRing } from '../components/review/ScoreMeterRing';
 import {
   saveSurveyDraft,
   loadSurveyDraft,
@@ -92,11 +91,9 @@ export function FinalScorecardScreen({
 }: FinalScorecardScreenProps) {
   const insets = useSafeAreaInsets();
   const scrollViewRef = useRef<ScrollView>(null);
-  const { overallScore, status, statusLabel, statusDescription, pillars, spatialValid, spatialDistanceMeters } =
+  const { overallScore, statusLabel, statusDescription, pillars, spatialValid, spatialDistanceMeters } =
     matrixResult;
 
-  const badgeScale = useRef(new Animated.Value(0.7)).current;
-  const badgeOpacity = useRef(new Animated.Value(0)).current;
   const contentOpacity = useRef(new Animated.Value(0)).current;
   const contentTranslateY = useRef(new Animated.Value(12)).current;
 
@@ -212,13 +209,9 @@ export function FinalScorecardScreen({
   }, [media.locationId]);
 
   React.useEffect(() => {
-    if (flow !== 'report') {
-      badgeScale.setValue(1);
-      badgeOpacity.setValue(1);
-      contentOpacity.setValue(1);
-      contentTranslateY.setValue(0);
-    }
-  }, [flow, badgeScale, badgeOpacity, contentOpacity, contentTranslateY]);
+    contentOpacity.setValue(1);
+    contentTranslateY.setValue(0);
+  }, [contentOpacity, contentTranslateY]);
 
   // Keep draft updated when tags or notes change
   React.useEffect(() => {
@@ -412,65 +405,7 @@ export function FinalScorecardScreen({
     void submitContribution();
   };
 
-  const handleScoreAnimationComplete = () => {
-    Animated.parallel([
-      Animated.spring(badgeScale, {
-        toValue: 1,
-        friction: 6,
-        tension: 80,
-        useNativeDriver: true,
-      }),
-      Animated.timing(badgeOpacity, {
-        toValue: 1,
-        duration: 250,
-        useNativeDriver: true,
-      }),
-      Animated.timing(contentOpacity, {
-        toValue: 1,
-        duration: 350,
-        delay: 100,
-        useNativeDriver: true,
-      }),
-      Animated.timing(contentTranslateY, {
-        toValue: 0,
-        duration: 350,
-        delay: 100,
-        easing: Easing.out(Easing.cubic),
-        useNativeDriver: true,
-      }),
-    ]).start();
-  };
-
-  let statusBg = 'rgba(5, 150, 105, 0.12)';
-  let statusBorder = '#059669';
-  let statusIcon: any = 'check-decagram';
-  let statusColor = '#059669';
-
-  if (status === 'AwaitingMoreInfo') {
-    statusBg = 'rgba(225, 29, 72, 0.12)';
-    statusBorder = '#e11d48';
-    statusIcon = 'alert-circle-outline';
-    statusColor = '#e11d48';
-  } else if (overallScore < 80 || !spatialValid || matrixResult.unverifiedTagCount > 0) {
-    statusBg = 'rgba(217, 119, 6, 0.12)';
-    statusBorder = '#d97706';
-    statusIcon = 'clock-alert-outline';
-    statusColor = '#d97706';
-  }
-
   const handleAttachToReport = () => {
-    if (overallScore < 60) {
-      Alert.alert(
-        'Độ tin cậy quá thấp',
-        `Ảnh minh chứng chỉ đạt ${overallScore}% độ tin cậy AI (yêu cầu tối thiểu 60%).\n\nBáo cáo mâu thuẫn không chấp nhận ảnh độ tin cậy thấp để bảo vệ chất lượng dữ liệu tiếp cận. Vui lòng chụp lại ảnh rõ góc ram dốc hoặc lối vào.`,
-        [
-          { text: 'Chụp lại ngay', onPress: onRetakeOrReset, style: 'default' },
-          { text: 'Đóng', style: 'cancel' },
-        ]
-      );
-      return;
-    }
-
     // Start background upload immediately so it's ready before user finishes typing
     let uploadPromise: Promise<string> | null = null;
     if (media.uri && !media.uri.startsWith('http')) {
@@ -822,128 +757,94 @@ export function FinalScorecardScreen({
           })()
         ) : (
           <>
-            {/* Top Hero: Spec-aligned Pre-Submit Readiness (Contribution) or Score Meter (Report) */}
-            {flow === 'report' ? (
-              <View style={styles.heroCard}>
-                <ScoreMeterRing
-                  score={overallScore}
-                  size={130}
-                  strokeWidth={11}
-                  animated={true}
-                  onAnimationComplete={handleScoreAnimationComplete}
-                />
-
-                <Animated.View
-                  style={[
-                    styles.statusBadge,
-                    {
-                      backgroundColor: statusBg,
-                      borderColor: statusBorder,
-                      opacity: badgeOpacity,
-                      transform: [{ scale: badgeScale }],
-                    },
-                  ]}
-                >
-                  <MaterialCommunityIcons name={statusIcon} size={18} color={statusColor} />
-                  <Text style={[styles.statusTitle, { color: statusColor }]}>{statusLabel}</Text>
-                </Animated.View>
-
-                <Animated.View
-                  style={{
-                    width: '100%',
-                    alignItems: 'center',
-                    opacity: contentOpacity,
-                    transform: [{ translateY: contentTranslateY }],
-                  }}
-                >
-                  <Text style={styles.statusDescription}>{statusDescription}</Text>
-                </Animated.View>
-              </View>
-            ) : (
-              (() => {
-                const hasReadinessWarning =
-                  Boolean(qualityWarning) || selectedTagKeys.length === 0 || !spatialValid;
-                const readinessBadgeText =
-                  selectedTagKeys.length === 0
-                    ? 'Chưa chọn đặc điểm'
-                    : qualityWarning
-                      ? 'Ảnh cần kiểm tra lại'
-                      : !spatialValid
-                        ? 'Vị trí GPS bị lệch'
-                        : 'Sẵn sàng gửi kiểm duyệt';
-                const readinessDesc = qualityWarning
-                  ? qualityWarning
-                  : selectedTagKeys.length === 0
-                    ? 'Bạn chưa chọn đặc điểm tiếp cận nào ở Bước 2. Nên quay lại chọn ít nhất 1 đặc điểm trước khi gửi.'
+            {/* Top Hero: Spec-aligned Pre-Submit Readiness */}
+            {(() => {
+              const hasReadinessWarning =
+                Boolean(qualityWarning) || selectedTagKeys.length === 0 || !spatialValid;
+              const readinessBadgeText =
+                selectedTagKeys.length === 0
+                  ? 'Chưa chọn đặc điểm'
+                  : qualityWarning
+                    ? 'Ảnh cần kiểm tra lại'
                     : !spatialValid
-                      ? `Vị trí thiết bị đang cách địa điểm ${spatialDistanceMeters ?? '> 50'}m (vượt bán kính 50m). Nên chọn lại đúng vị trí hoặc chụp gần lối vào hơn trước khi gửi.`
+                      ? 'Vị trí GPS bị lệch'
+                      : flow === 'report'
+                        ? 'Sẵn sàng đính kèm báo cáo'
+                        : 'Sẵn sàng gửi kiểm duyệt';
+              const readinessDesc = qualityWarning
+                ? qualityWarning
+                : selectedTagKeys.length === 0
+                  ? 'Bạn chưa chọn đặc điểm tiếp cận nào ở Bước 2. Nên quay lại chọn ít nhất 1 đặc điểm trước khi gửi.'
+                  : !spatialValid
+                    ? `Vị trí thiết bị đang cách địa điểm ${spatialDistanceMeters ?? '> 50'}m (vượt bán kính 50m). Nên chọn lại đúng vị trí hoặc chụp gần lối vào hơn trước khi gửi.`
+                    : flow === 'report'
+                      ? 'Minh chứng đã sẵn sàng để đính kèm vào báo cáo sai lệch thông tin tiếp cận.'
                       : 'Hồ sơ đã sẵn sàng. Điểm tin cậy chính thức sẽ được hệ thống AI máy chủ thẩm định sau khi gửi để kiểm duyệt viên xét duyệt.';
 
-                return (
-                  <View style={styles.heroCard}>
-                    <View
-                      style={[
-                        styles.readinessIconWrap,
-                        {
-                          backgroundColor: hasReadinessWarning ? '#fef3c7' : '#ecfdf5',
-                        },
-                      ]}
-                    >
-                      <MaterialCommunityIcons
-                        name={hasReadinessWarning ? 'alert-circle-outline' : 'shield-check-outline'}
-                        size={34}
-                        color={hasReadinessWarning ? '#d97706' : '#059669'}
-                      />
-                    </View>
-
-                    <Text style={styles.readinessTitle}>Kiểm tra sơ bộ trước khi gửi</Text>
-
-                    <View
-                      style={[
-                        styles.statusBadge,
-                        {
-                          backgroundColor: hasReadinessWarning
-                            ? 'rgba(217, 119, 6, 0.12)'
-                            : 'rgba(5, 150, 105, 0.12)',
-                          borderColor: hasReadinessWarning ? '#d97706' : '#059669',
-                        },
-                      ]}
-                    >
-                      <MaterialCommunityIcons
-                        name={hasReadinessWarning ? 'alert-outline' : 'check-circle-outline'}
-                        size={16}
-                        color={hasReadinessWarning ? '#d97706' : '#059669'}
-                      />
-                      <Text
-                        style={[
-                          styles.statusTitle,
-                          {
-                            color: hasReadinessWarning ? '#d97706' : '#059669',
-                          },
-                        ]}
-                      >
-                        {readinessBadgeText}
-                      </Text>
-                    </View>
-
-                    <Text style={styles.statusDescription}>{readinessDesc}</Text>
-
-                    {qualityWarning ? (
-                      <Pressable
-                        style={({ pressed }) => [styles.readinessRetakeBtn, pressed && styles.pressed]}
-                        onPress={onRetakeOrReset}
-                        hitSlop={8}
-                        accessibilityRole="button"
-                        accessibilityLabel="Chụp lại ảnh rõ hơn"
-                      >
-                        <MaterialCommunityIcons name="camera-retake-outline" size={16} color="#92400e" />
-                        <Text style={styles.readinessRetakeText}>Chụp lại ảnh rõ hơn</Text>
-                      </Pressable>
-                    ) : null}
+              return (
+                <View style={styles.heroCard}>
+                  <View
+                    style={[
+                      styles.readinessIconWrap,
+                      {
+                        backgroundColor: hasReadinessWarning ? '#fef3c7' : '#ecfdf5',
+                      },
+                    ]}
+                  >
+                    <MaterialCommunityIcons
+                      name={hasReadinessWarning ? 'alert-circle-outline' : 'shield-check-outline'}
+                      size={34}
+                      color={hasReadinessWarning ? '#d97706' : '#059669'}
+                    />
                   </View>
-                );
-              })()
-            )}
+
+                  <Text style={styles.readinessTitle}>Kiểm tra sơ bộ trước khi gửi</Text>
+
+                  <View
+                    style={[
+                      styles.statusBadge,
+                      {
+                        backgroundColor: hasReadinessWarning
+                          ? 'rgba(217, 119, 6, 0.12)'
+                          : 'rgba(5, 150, 105, 0.12)',
+                        borderColor: hasReadinessWarning ? '#d97706' : '#059669',
+                      },
+                    ]}
+                  >
+                    <MaterialCommunityIcons
+                      name={hasReadinessWarning ? 'alert-outline' : 'check-circle-outline'}
+                      size={16}
+                      color={hasReadinessWarning ? '#d97706' : '#059669'}
+                    />
+                    <Text
+                      style={[
+                        styles.statusTitle,
+                        {
+                          color: hasReadinessWarning ? '#d97706' : '#059669',
+                        },
+                      ]}
+                    >
+                      {readinessBadgeText}
+                    </Text>
+                  </View>
+
+                  <Text style={styles.statusDescription}>{readinessDesc}</Text>
+
+                  {qualityWarning ? (
+                    <Pressable
+                      style={({ pressed }) => [styles.readinessRetakeBtn, pressed && styles.pressed]}
+                      onPress={onRetakeOrReset}
+                      hitSlop={8}
+                      accessibilityRole="button"
+                      accessibilityLabel="Chụp lại ảnh rõ hơn"
+                    >
+                      <MaterialCommunityIcons name="camera-retake-outline" size={16} color="#92400e" />
+                      <Text style={styles.readinessRetakeText}>Chụp lại ảnh rõ hơn</Text>
+                    </Pressable>
+                  ) : null}
+                </View>
+              );
+            })()}
 
             {/* Breakdown Matrix & Details */}
             <Animated.View

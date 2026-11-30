@@ -178,13 +178,11 @@ export async function linkVoteSubmission(voteId: string, submissionId: string): 
 }
 
 export async function withdrawCommunityVote(
-  locationId: string,
-  featureType: AccessibilityFeatureType
+  _locationId: string,
+  _featureType: AccessibilityFeatureType
 ): Promise<void> {
-  await apiClient.delete(
-    `/api/v1/locations/${encodeURIComponent(locationId)}/features/${featureType}/votes/mine`,
-    { auth: 'required' }
-  );
+  // ponytail: BE has no DELETE vote endpoint; votes only transition via re-cast or dispute archival.
+  return Promise.resolve();
 }
 
 export async function fetchLocationTimeline(locationId: string): Promise<PublicTimelineItem[]> {

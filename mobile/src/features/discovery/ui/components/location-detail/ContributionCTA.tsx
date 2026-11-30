@@ -34,7 +34,7 @@ export function ContributionCTA({
             adjustsFontSizeToFit
             minimumFontScale={0.85}
           >
-            Đóng góp dữ liệu tiếp cận
+            {showReportIssue ? 'Đóng góp' : 'Đóng góp dữ liệu tiếp cận'}
           </Text>
           {!showReportIssue ? (
             <View style={styles.expBadge}>
@@ -48,7 +48,7 @@ export function ContributionCTA({
             style={styles.reportButton}
             onPress={onReportIssue}
             accessibilityRole="button"
-            accessibilityLabel="Báo thay đổi thông tin tiếp cận"
+            accessibilityLabel="Báo sai lệch thông tin tiếp cận"
             activeOpacity={0.88}
           >
             <MaterialCommunityIcons name="alert-outline" size={17} color="#B45309" style={styles.buttonIcon} />
@@ -56,7 +56,7 @@ export function ContributionCTA({
               style={styles.reportButtonText}
               numberOfLines={1}
             >
-              Báo thay đổi
+              Báo sai lệch
             </Text>
           </TouchableOpacity>
         ) : null}
@@ -75,7 +75,7 @@ export function ContributionCTA({
 
 const styles = StyleSheet.create({
   container: {
-    paddingBottom: 24,
+    paddingBottom: 0,
   },
   buttonRow: {
     flexDirection: 'row',
@@ -84,7 +84,7 @@ const styles = StyleSheet.create({
     width: '100%',
   },
   button: {
-    height: 50,
+    height: 48,
     borderRadius: 16,
     backgroundColor: '#004E58',
     flexDirection: 'row',
@@ -96,10 +96,10 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   contributeButtonWithReport: {
-    flex: 1.5,
+    flex: 1.25,
   },
   reportButton: {
-    height: 50,
+    height: 48,
     borderRadius: 16,
     backgroundColor: '#FFFDF7',
     borderColor: '#F5D7A1',
@@ -139,7 +139,7 @@ const styles = StyleSheet.create({
     letterSpacing: -0.2,
   },
   noteRow: {
-    marginTop: 10,
+    marginTop: 6,
     paddingHorizontal: 4,
     flexDirection: 'row',
     alignItems: 'flex-start',

@@ -40,6 +40,7 @@ import { matchSelectedTagsWithCvDetections } from '../../model/tagReviewModel';
 import { getPoiAnchorCoords } from '../../testing/mocks/mockPoiAnchor';
 import { TestGalleryPickerButton } from '../../testing/components/TestGalleryPickerButton';
 import { fetchPlaceById } from '@/entities/place';
+import { setReportEvidence } from '@/features/reports/model/reportDraftStore';
 import { LocationSelectionModal, type SelectedLocationData } from '../components/location/LocationSelectionModal';
 
 
@@ -69,10 +70,12 @@ function ActiveCameraContributionScreen() {
     latitude?: string | string[];
     longitude?: string | string[];
     flow?: string | string[];
+    mode?: string | string[];
   }>();
   const locationId = firstParam(params.locationId, 'saigon-centre');
   const locationName = firstParam(params.locationName, 'Địa điểm mới gần bạn');
   const flow = firstParam(params.flow, 'contribute');
+  const initialMode: CaptureMode = firstParam(params.mode, 'photo') === 'video' ? 'video' : 'photo';
   const paramLat = parseFloat(firstParam(params.latitude, ''));
   const paramLng = parseFloat(firstParam(params.longitude, ''));
 
@@ -112,7 +115,7 @@ function ActiveCameraContributionScreen() {
   const [cameraPermission, requestCameraPermission, getCameraPermission] = ExpoCamera.useCameraPermissions();
   const [locationPermission, requestLocationPermission, getLocationPermission] = Location.useForegroundPermissions();
 
-  const [mode, setMode] = useState<CaptureMode>('photo');
+  const [mode, setMode] = useState<CaptureMode>(initialMode);
   const [facing, setFacing] = useState<CameraType>('back');
   const [flashMode, setFlashMode] = useState<'off' | 'on'>('off');
   const [cameraReady, setCameraReady] = useState(false);
@@ -375,6 +378,24 @@ function ActiveCameraContributionScreen() {
       return;
     }
 
+    if (flow === 'report') {
+      setMessage(null);
+      setReportEvidence({
+        uri: media.uri,
+        base64: media.base64,
+        mediaType: media.type === 'video' ? 'video' : 'photo',
+        durationSeconds: media.durationSeconds,
+        featureTags: [],
+        aiSummary:
+          media.type === 'video'
+            ? 'Video bằng chứng quay từ camera'
+            : 'Ảnh bằng chứng chụp từ camera',
+        isUploading: false,
+      });
+      handleBack();
+      return;
+    }
+
     setMessage(null);
     setCapturedMedia(media);
     setWorkflowStep('tag_review');
@@ -407,7 +428,7 @@ function ActiveCameraContributionScreen() {
       setVideoPreviewUri(result.previewFrameUri ?? null);
       setIsPreScanning(false);
     });
-  }, []);
+  }, [flow, handleBack]);
 
   const capturePhoto = useCallback(async () => {
     if (!cameraRef.current || !cameraReady || isCapturing) return;
@@ -662,7 +683,7 @@ function ActiveCameraContributionScreen() {
         style={StyleSheet.absoluteFill}
         facing={facing}
         mode={mode === 'photo' ? 'picture' : 'video'}
-        flash={flashMode}
+        flash="off"
         enableTorch={flashMode === 'on' && facing === 'back'}
         mute={true}
         videoQuality="720p"
@@ -709,7 +730,11 @@ function ActiveCameraContributionScreen() {
           onCapture={handleCapture}
           onFlip={() => {
             setCameraReady(false);
-            setFacing((current: CameraType) => (current === 'back' ? 'front' : 'back'));
+            setFacing((current: CameraType) => {
+              const next = current === 'back' ? 'front' : 'back';
+              if (next === 'front') setFlashMode('off');
+              return next;
+            });
           }}
           leftAction={
             __DEV__ ? (
