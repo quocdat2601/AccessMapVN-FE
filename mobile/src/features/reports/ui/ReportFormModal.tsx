@@ -673,7 +673,7 @@ export function ReportFormModal({
               <Text style={styles.stepTitle}>4. Thêm bằng chứng</Text>
               <View style={styles.rewardBadge}>
                 <MaterialCommunityIcons name="star-circle" size={13} color="#007D78" />
-                <Text style={styles.rewardBadgeText}>+1 danh vọng · +1 uy tín</Text>
+                <Text style={styles.rewardBadgeText}>Ghi điểm khi đủ điều kiện</Text>
               </View>
             </View>
             <View style={styles.evidenceBtnRow}>

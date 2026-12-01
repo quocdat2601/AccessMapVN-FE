@@ -14,140 +14,9 @@ import {
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { apiClient } from '@/shared/api/client';
 import { Colors } from '@/shared/theme';
-import { useAuth } from '../model/AuthProvider';
-
-export interface LeaderboardEntry {
-  rank: number;
-  rankBadge?: string | null;
-  userId: string;
-  displayName: string;
-  reputationScore: number;
-  reputationTier: string;
-  expPoints: number;
-  contributionsCount: number;
-}
-
-interface MyReputationResponse {
-  reputationScore: number;
-  reputationTier: string;
-  rankLabel: string;
-  accountStandingScore: number;
-  contributionAccuracyRate: number | null;
-  correctClaimCount: number;
-  incorrectClaimCount: number;
-  recentEvents: {
-    scoreType?: string;
-    delta: number;
-    newScore: number;
-    reason: string;
-    occurredAt: string;
-  }[];
-}
-
-export const FALLBACK_LEADERBOARD: LeaderboardEntry[] = [
-  {
-    rank: 1,
-    rankBadge: 'Top1',
-    userId: 'demo-user-1',
-    displayName: 'Nguyễn Minh Anh',
-    reputationScore: 120,
-    reputationTier: 'Top 1',
-    expPoints: 120,
-    contributionsCount: 42,
-  },
-  {
-    rank: 2,
-    rankBadge: 'Top2',
-    userId: 'demo-user-2',
-    displayName: 'Trần Quốc Đạt',
-    reputationScore: 95,
-    reputationTier: 'Top 2',
-    expPoints: 95,
-    contributionsCount: 35,
-  },
-  {
-    rank: 3,
-    rankBadge: 'Top3',
-    userId: 'demo-user-3',
-    displayName: 'Lê Hoàng Nam',
-    reputationScore: 78,
-    reputationTier: 'Top 3',
-    expPoints: 78,
-    contributionsCount: 28,
-  },
-  {
-    rank: 4,
-    rankBadge: 'Top4',
-    userId: 'demo-user-4',
-    displayName: 'Phạm Thu Hà',
-    reputationScore: 62,
-    reputationTier: 'Top 4',
-    expPoints: 62,
-    contributionsCount: 21,
-  },
-  {
-    rank: 5,
-    rankBadge: 'Top5',
-    userId: 'demo-user-5',
-    displayName: 'Võ Thanh Tùng',
-    reputationScore: 49,
-    reputationTier: 'Top 5',
-    expPoints: 49,
-    contributionsCount: 17,
-  },
-  {
-    rank: 6,
-    rankBadge: 'Top6',
-    userId: 'demo-user-6',
-    displayName: 'Đặng Ngọc Linh',
-    reputationScore: 38,
-    reputationTier: 'Top 6',
-    expPoints: 38,
-    contributionsCount: 13,
-  },
-  {
-    rank: 7,
-    rankBadge: 'Top7',
-    userId: 'demo-user-7',
-    displayName: 'Hoàng Văn Khôi',
-    reputationScore: 29,
-    reputationTier: 'Top 7',
-    expPoints: 29,
-    contributionsCount: 10,
-  },
-  {
-    rank: 8,
-    rankBadge: 'Top8',
-    userId: 'demo-user-8',
-    displayName: 'Bùi Thị Mai',
-    reputationScore: 21,
-    reputationTier: 'Top 8',
-    expPoints: 21,
-    contributionsCount: 7,
-  },
-  {
-    rank: 9,
-    rankBadge: 'Top9',
-    userId: 'demo-user-9',
-    displayName: 'Đỗ Anh Đức',
-    reputationScore: 14,
-    reputationTier: 'Top 9',
-    expPoints: 14,
-    contributionsCount: 5,
-  },
-  {
-    rank: 10,
-    rankBadge: 'Top10',
-    userId: 'demo-user-10',
-    displayName: 'Phan Khánh Huyền',
-    reputationScore: 7,
-    reputationTier: 'Top 10',
-    expPoints: 7,
-    contributionsCount: 4,
-  },
-];
+import { appendScoreHistory, formatAccuracy, getLeaderboard, getOwnerReputation, reputationError, reputationFeedback, scoreSourceLabel, type LeaderboardEntry, type OwnerReputation } from '../model/reputation';
+import { useReputationRead } from '../model/useReputationRead';
 
 function getInitials(name: string): string {
   const parts = name.trim().split(/\s+/);
@@ -269,9 +138,9 @@ interface LeaderboardPodiumProps {
 function LeaderboardPodium({ top3 }: LeaderboardPodiumProps) {
   if (top3.length === 0) return null;
 
-  const rank1 = top3.find((item) => item.rank === 1) || top3[0];
-  const rank2 = top3.find((item) => item.rank === 2) || (top3.length > 1 ? top3[1] : null);
-  const rank3 = top3.find((item) => item.rank === 3) || (top3.length > 2 ? top3[2] : null);
+  const rank1 = top3.find((item) => item.rank === 1);
+  const rank2 = top3.find((item) => item.rank === 2);
+  const rank3 = top3.find((item) => item.rank === 3);
 
   return (
     <View style={styles.podiumContainer}>
@@ -295,11 +164,11 @@ function LeaderboardPodium({ top3 }: LeaderboardPodiumProps) {
             </View>
             <Text style={styles.podiumName} numberOfLines={2}>{rank2.displayName}</Text>
             <View style={[styles.podiumScorePill, styles.silverScorePill]}>
-              <Text style={styles.silverScoreText}>{rank2.reputationScore}</Text>
+              <Text style={styles.silverScoreText}>{rank2.reputationPoints}</Text>
               <Text style={styles.podiumScoreLabel}>danh vọng</Text>
             </View>
             <Text style={styles.podiumSubText}>
-              {rank2.contributionsCount > 0 ? `${rank2.contributionsCount} đóng góp` : 'Đóng góp công nhận'}
+              {rank2.rankBadge}
             </Text>
             {/* Step Base */}
             <View style={[styles.stepBase, styles.silverStep]}>
@@ -332,13 +201,11 @@ function LeaderboardPodium({ top3 }: LeaderboardPodiumProps) {
               {rank1.displayName}
             </Text>
             <View style={[styles.podiumScorePill, styles.goldScorePill]}>
-              <Text style={styles.goldScoreText}>{rank1.reputationScore}</Text>
+              <Text style={styles.goldScoreText}>{rank1.reputationPoints}</Text>
               <Text style={styles.goldScoreLabel}>danh vọng</Text>
             </View>
             <Text style={[styles.podiumSubText, styles.goldSubText]}>
-              {rank1.contributionsCount > 0
-                ? `${rank1.contributionsCount} đóng góp · ${rank1.reputationScore} điểm`
-                : `${rank1.reputationScore} điểm danh vọng`}
+              {rank1.rankBadge}
             </Text>
             {/* Step Base */}
             <View style={[styles.stepBase, styles.goldStep]}>
@@ -362,11 +229,11 @@ function LeaderboardPodium({ top3 }: LeaderboardPodiumProps) {
             </View>
             <Text style={styles.podiumName} numberOfLines={2}>{rank3.displayName}</Text>
             <View style={[styles.podiumScorePill, styles.bronzeScorePill]}>
-              <Text style={styles.bronzeScoreText}>{rank3.reputationScore}</Text>
+              <Text style={styles.bronzeScoreText}>{rank3.reputationPoints}</Text>
               <Text style={styles.podiumScoreLabel}>danh vọng</Text>
             </View>
             <Text style={styles.podiumSubText}>
-              {rank3.contributionsCount > 0 ? `${rank3.contributionsCount} đóng góp` : 'Đóng góp công nhận'}
+              {rank3.rankBadge}
             </Text>
             {/* Step Base */}
             <View style={[styles.stepBase, styles.bronzeStep]}>
@@ -382,19 +249,18 @@ function LeaderboardPodium({ top3 }: LeaderboardPodiumProps) {
   );
 }
 
-const ENABLE_MOCK_FALLBACK = __DEV__ && process.env.EXPO_PUBLIC_ENABLE_MOCK_ACCESSIBILITY === 'true';
-
 export interface LeaderboardContentProps {
   isGuest: boolean;
+  active?: boolean;
   onStartContribution?: () => void;
 }
 
-export function LeaderboardContent({ isGuest, onStartContribution }: LeaderboardContentProps) {
+export function LeaderboardContent({ isGuest, active = true, onStartContribution }: LeaderboardContentProps) {
   const router = useRouter();
-  const { userProfile } = useAuth();
-  const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([]);
-  const [myRep, setMyRep] = useState<MyReputationResponse | null>(null);
-  const [isLoading, setIsLoading] = useState(false);
+  const { state: board, reload: reloadBoard } = useReputationRead(getLeaderboard, active && !isGuest);
+  const { state: owner, reload: reloadOwner, userId } = useReputationRead(getOwnerReputation, active && !isGuest);
+  const myRep = owner.data;
+  const leaderboard = board.data?.entries ?? [];
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [isPolicyExpanded, setIsPolicyExpanded] = useState(false);
 
@@ -410,106 +276,11 @@ export function LeaderboardContent({ isGuest, onStartContribution }: Leaderboard
     }
   }, [onStartContribution, router]);
 
-  const loadData = useCallback(async (isPullToRefresh = false) => {
-    if (isPullToRefresh) {
-      setIsRefreshing(true);
-    } else {
-      setIsLoading(true);
-    }
-
-    try {
-      // Parallel fetch with fast timeout to avoid hanging UI
-      const [lbResult, repResult] = await Promise.allSettled([
-        apiClient.get<any>('/api/v1/leaderboard', { auth: 'optional', timeoutMs: 3500 }),
-        !isGuest
-          ? apiClient.get<any>('/api/v1/me/reputation', { auth: 'optional', timeoutMs: 3500 })
-          : Promise.resolve(null),
-      ]);
-
-      // Process Leaderboard
-      if (lbResult.status === 'fulfilled' && lbResult.value) {
-        const rawLb = lbResult.value;
-        const rawItems = Array.isArray(rawLb?.items)
-          ? rawLb.items
-          : Array.isArray(rawLb?.entries)
-          ? rawLb.entries
-          : null;
-
-        if (rawItems && rawItems.length > 0) {
-          setLeaderboard(
-            rawItems.map((entry: any, index: number) => ({
-              rank: Number(entry.rank ?? index + 1),
-              rankBadge: entry.rankBadge ?? (index === 0 ? 'Quán Quân' : index === 1 ? 'Á Quân 1' : index === 2 ? 'Á Quân 2' : 'Top 10'),
-              userId: String(entry.userId ?? `leader-${index + 1}`),
-              displayName: String(entry.displayName ?? 'Thành viên'),
-              reputationScore: Number(entry.reputationScore ?? entry.reputationPoints ?? 0),
-              reputationTier: String(entry.reputationTier ?? entry.rankBadge ?? 'Thành viên'),
-              expPoints: Number(entry.expPoints ?? entry.reputationPoints ?? 0),
-              contributionsCount: Number(entry.contributionsCount ?? 0),
-            }))
-          );
-        } else {
-          setLeaderboard([]);
-        }
-      } else {
-        setLeaderboard(ENABLE_MOCK_FALLBACK ? FALLBACK_LEADERBOARD : []);
-      }
-
-      // Process Reputation
-      if (!isGuest) {
-        if (repResult.status === 'fulfilled' && repResult.value) {
-          const ownerRep = repResult.value;
-          if (typeof ownerRep?.reputationPoints === 'number' || typeof ownerRep?.reputationScore === 'number') {
-            const score = ownerRep.reputationPoints ?? ownerRep.reputationScore;
-            const resolvedRankLabel =
-              ownerRep.rankLabel && ownerRep.rankLabel !== 'Unranked'
-                ? String(ownerRep.rankLabel)
-                : ownerRep.rank
-                  ? `#${ownerRep.rank}`
-                  : 'Chưa xếp hạng';
-            setMyRep({
-              reputationScore: score,
-              reputationTier:
-                ownerRep.rankBadge ||
-                (resolvedRankLabel !== 'Chưa xếp hạng' ? resolvedRankLabel : null) ||
-                ownerRep.reputationTier ||
-                'Chưa xếp hạng',
-              rankLabel: resolvedRankLabel,
-              accountStandingScore: Number(ownerRep.accountStandingScore ?? 50),
-              contributionAccuracyRate:
-                typeof ownerRep.contributionAccuracyRate === 'number' ? ownerRep.contributionAccuracyRate : null,
-              correctClaimCount: Number(ownerRep.correctClaimCount ?? 0),
-              incorrectClaimCount: Number(ownerRep.incorrectClaimCount ?? 0),
-              recentEvents: Array.isArray(ownerRep.history)
-                ? ownerRep.history.map((h: any) => ({
-                    scoreType: String(h.scoreType ?? 'ReputationPoints'),
-                    delta: Number(h.appliedDelta ?? 0),
-                    newScore: Number(h.balanceAfter ?? 0),
-                    reason: String(h.sourceType ?? h.sourceOutcome ?? 'Cập nhật uy tín'),
-                    occurredAt: String(h.appliedAt ?? ''),
-                  }))
-                : [],
-            });
-          } else {
-            throw new Error('use fallback reputation');
-          }
-        } else {
-          throw new Error('fetch reputation failed');
-        }
-      } else {
-        setMyRep(null);
-      }
-    } catch {
-      setMyRep(null);
-    } finally {
-      setIsLoading(false);
-      setIsRefreshing(false);
-    }
-  }, [isGuest, userProfile.contributionsCount, userProfile.expPoints, userProfile.reputationTier]);
-
-  useEffect(() => {
-    void loadData();
-  }, [loadData]);
+  const reload = async () => {
+    setIsRefreshing(true);
+    try { await Promise.all([reloadBoard(), reloadOwner()]); }
+    finally { setIsRefreshing(false); }
+  };
 
   const top3 = leaderboard.slice(0, 3);
   const remainingRanks = leaderboard.slice(3);
@@ -521,7 +292,7 @@ export function LeaderboardContent({ isGuest, onStartContribution }: Leaderboard
       refreshControl={
         <RefreshControl
           refreshing={isRefreshing}
-          onRefresh={() => void loadData(true)}
+          onRefresh={() => void reload()}
           colors={[Colors.primary]}
           tintColor={Colors.primary}
         />
@@ -550,10 +321,10 @@ export function LeaderboardContent({ isGuest, onStartContribution }: Leaderboard
 
         {isPolicyExpanded && (
           <View style={styles.policyBody}>
-            <Text style={styles.policyLine}>• Địa điểm mới công bố: +5 điểm danh vọng · +2 điểm uy tín.</Text>
-            <Text style={styles.policyLine}>• Bổ sung tiện ích công bố: +2 điểm danh vọng · +2 điểm uy tín.</Text>
-            <Text style={styles.policyLine}>• Báo cáo sai lệch hợp lệ: +1 điểm danh vọng · +1 điểm uy tín.</Text>
-            <Text style={styles.policyLine}>• Độ tin cậy = tỷ lệ nhận định (claim) được kiểm duyệt viên xác nhận đúng.</Text>
+            <Text style={styles.policyLine}>• Công bố địa điểm mới đủ điều kiện: +5 danh vọng · +2 uy tín.</Text>
+            <Text style={styles.policyLine}>• Công bố thông tin bổ sung đủ điều kiện: +2 danh vọng · +2 uy tín.</Text>
+            <Text style={styles.policyLine}>• Báo cáo đủ điều kiện: +1 danh vọng · +1 uy tín sau khi hệ thống xử lý.</Text>
+            <Text style={styles.policyLine}>• Độ tin cậy = số nhận định đúng / tổng số nhận định đã đánh giá.</Text>
           </View>
         )}
       </View>
@@ -563,19 +334,19 @@ export function LeaderboardContent({ isGuest, onStartContribution }: Leaderboard
         <View style={styles.mySummaryCard}>
           <View style={styles.mySummaryHeaderRow}>
             <Text style={styles.mySummaryLabel}>THỨ HẠNG CÁ NHÂN CỦA BẠN</Text>
-            <View style={styles.tierPill}>
+            {myRep.rankBadge && <View style={styles.tierPill}>
               <Ionicons name="sparkles" size={11} color="#006874" />
-              <Text style={styles.tierPillText}>{myRep.reputationTier}</Text>
-            </View>
+              <Text style={styles.tierPillText}>{myRep.rankBadge}</Text>
+            </View>}
           </View>
           <View style={styles.mySummaryRow}>
             <View style={styles.myStat}>
-              <Text style={styles.myStatValue}>{myRep.rankLabel}</Text>
+              <Text style={styles.myStatValue}>{myRep.rankLabel === 'Unranked' ? 'Chưa xếp hạng' : myRep.rankLabel}</Text>
               <Text style={styles.myStatSub}>Xếp hạng</Text>
             </View>
             <View style={styles.myStatDivider} />
             <View style={styles.myStat}>
-              <Text style={[styles.myStatValue, { color: '#006874' }]}>{myRep.reputationScore}</Text>
+              <Text style={[styles.myStatValue, { color: '#006874' }]}>{myRep.reputationPoints}</Text>
               <Text style={styles.myStatSub}>Danh vọng</Text>
             </View>
             <View style={styles.myStatDivider} />
@@ -586,12 +357,7 @@ export function LeaderboardContent({ isGuest, onStartContribution }: Leaderboard
             <View style={styles.myStatDivider} />
             <View style={styles.myStat}>
               <Text style={styles.myStatValue}>
-                {myRep.contributionAccuracyRate != null
-                  ? `${(myRep.contributionAccuracyRate <= 1
-                      ? myRep.contributionAccuracyRate * 100
-                      : myRep.contributionAccuracyRate
-                    ).toFixed(0)}%`
-                  : 'Chưa có'}
+                {formatAccuracy(myRep.contributionAccuracyRate)}
               </Text>
               <Text style={styles.myStatSub}>Độ tin cậy</Text>
             </View>
@@ -600,9 +366,11 @@ export function LeaderboardContent({ isGuest, onStartContribution }: Leaderboard
       )}
 
       {/* Loading Skeleton State */}
-      {isLoading ? (
+      {!isGuest && board.status === 'loading' ? (
         <LeaderboardSkeleton />
-      ) : leaderboard.length === 0 ? (
+      ) : !isGuest && board.status !== 'loaded' ? (
+        <ReadFeedback status={board.status} onRetry={reloadBoard} />
+      ) : isGuest || leaderboard.length === 0 ? (
         /* Empty State */
         <LeaderboardEmptyState
           isGuest={isGuest}
@@ -616,18 +384,18 @@ export function LeaderboardContent({ isGuest, onStartContribution }: Leaderboard
           <LeaderboardPodium top3={top3} />
 
           {/* Ranks 4+ List */}
-          {remainingRanks.length > 0 && (
+          {board.data && (
             <View style={styles.remainingSection}>
               <View style={styles.listHeaderRow}>
                 <Text style={styles.listSectionTitle}>BẢNG XẾP HẠNG TỔNG HỢP</Text>
                 <View style={styles.listCountBadge}>
-                  <Text style={styles.listCountText}>Top {leaderboard.length}</Text>
+                  <Text style={styles.listCountText}>Top {board.data?.displayLimit}</Text>
                 </View>
               </View>
 
-              <View style={styles.list}>
+              {remainingRanks.length > 0 && <View style={styles.list}>
                 {remainingRanks.map((item) => (
-                  <View key={item.userId} style={styles.row}>
+                  <View key={item.rank} style={styles.row}>
                     <View style={styles.rankCircle}>
                       <Text style={styles.rankText}>{item.rank}</Text>
                     </View>
@@ -645,24 +413,99 @@ export function LeaderboardContent({ isGuest, onStartContribution }: Leaderboard
                           </View>
                         )}
                       </View>
-                      <Text style={styles.subText}>
-                        {item.reputationTier}
-                        {item.contributionsCount > 0 ? ` · ${item.contributionsCount} đóng góp` : ''} · {item.reputationScore} điểm
-                      </Text>
                     </View>
 
                     <View style={styles.scoreCol}>
-                      <Text style={styles.scoreVal}>{item.reputationScore}</Text>
+                      <Text style={styles.scoreVal}>{item.reputationPoints}</Text>
                       <Text style={styles.scoreUnit}>Danh vọng</Text>
                     </View>
                   </View>
                 ))}
-              </View>
+              </View>}
             </View>
           )}
         </View>
       )}
+      {!isGuest && owner.status !== 'loaded' && <ReadFeedback status={owner.status} onRetry={reloadOwner} />}
+      {!isGuest && userId && myRep && <ScoreHistory key={userId} userId={userId} initial={myRep} />}
     </ScrollView>
+  );
+}
+
+function ReadFeedback({ status, onRetry }: {
+  status: keyof typeof reputationFeedback;
+  onRetry: () => Promise<void>;
+}) {
+  return (
+    <View style={styles.list}>
+      <Text style={styles.subText} accessibilityLiveRegion="polite">{reputationFeedback[status]}</Text>
+      {status !== 'loading' && (
+        <TouchableOpacity accessibilityRole="button" onPress={() => void onRetry()}>
+          <Text style={styles.scoreVal}>Thử lại</Text>
+        </TouchableOpacity>
+      )}
+    </View>
+  );
+}
+
+function ScoreHistory({ userId, initial }: { userId: string; initial: OwnerReputation }) {
+  const [rows, setRows] = useState(() => appendScoreHistory([], initial.history));
+  const [cursor, setCursor] = useState(initial.nextCursor);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string>();
+  const request = useRef<AbortController | null>(null);
+  useEffect(() => () => request.current?.abort(), []);
+
+  const loadMore = async () => {
+    if (!cursor || request.current) return;
+    const controller = new AbortController();
+    request.current = controller;
+    setLoading(true);
+    setError(undefined);
+    try {
+      const page = await getOwnerReputation(userId, controller.signal, cursor);
+      if (controller.signal.aborted) return;
+      setRows((previous) => appendScoreHistory(previous, page.history));
+      setCursor(page.nextCursor === cursor ? null : page.nextCursor);
+    } catch (cause) {
+      if (!controller.signal.aborted) setError(reputationFeedback[reputationError(cause)]);
+    } finally {
+      request.current = null;
+      if (!controller.signal.aborted) setLoading(false);
+    }
+  };
+
+  return (
+    <View style={styles.remainingSection}>
+      <Text style={styles.listSectionTitle}>LỊCH SỬ ĐIỂM</Text>
+      <View style={styles.list}>
+        {rows.map((entry) => (
+          <View key={entry.id} style={styles.row}>
+            <View style={styles.itemInfo}>
+              <Text style={styles.nameText}>{scoreSourceLabel(entry.sourceType)}</Text>
+              <Text style={styles.subText}>
+                {entry.scoreType === 'AccountStanding' ? 'Uy tín' : entry.scoreType === 'ReputationPoints' ? 'Danh vọng' : 'Điểm'}
+                {' · '}{entry.balanceBefore} → {entry.balanceAfter}
+              </Text>
+              {entry.requestedDelta !== entry.appliedDelta && <Text style={styles.subText}>Thay đổi yêu cầu: {entry.requestedDelta}</Text>}
+              <Text style={styles.subText}>
+                {entry.sourceOutcome === 'Credited' ? 'Đã ghi nhận' : entry.sourceOutcome}
+                {' · '}{new Date(entry.appliedAt).toLocaleString('vi-VN')}
+              </Text>
+            </View>
+            <Text style={styles.scoreVal}>{entry.appliedDelta > 0 ? '+' : ''}{entry.appliedDelta}</Text>
+          </View>
+        ))}
+        <View style={styles.row}>
+          {cursor ? (
+            <TouchableOpacity accessibilityRole="button" disabled={loading} onPress={() => void loadMore()}>
+              <Text style={styles.scoreVal}>{loading ? 'Đang tải…' : error ? 'Thử lại' : 'Tải thêm'}</Text>
+            </TouchableOpacity>
+          ) : <Text style={styles.subText}>{rows.length ? 'Đã xem hết lịch sử điểm.' : 'Chưa có lịch sử điểm.'}</Text>}
+        </View>
+        {error && <Text style={styles.subText} accessibilityLiveRegion="polite">{error}</Text>}
+      </View>
+    </View>
   );
 }
 
@@ -701,7 +544,7 @@ export function LeaderboardModal({
           </TouchableOpacity>
         </View>
 
-        <LeaderboardContent isGuest={isGuest} onStartContribution={onStartContribution} />
+        <LeaderboardContent isGuest={isGuest} active={visible} onStartContribution={onStartContribution} />
       </View>
     </Modal>
   );

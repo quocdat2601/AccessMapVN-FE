@@ -19,6 +19,13 @@ function asString(value: unknown): string {
   return typeof value === 'string' ? value.trim() : '';
 }
 
+export function isWf04Notification({ sourceType, eventType }: { sourceType?: unknown; eventType?: unknown }) {
+  return sourceType === 'UserScoreHistory' || sourceType === 'ContributionEvent' ||
+    eventType === 'ClaimAssessmentRevised' || eventType === 'ContributionRewardGranted' ||
+    eventType === 'ReportRewardCorrected' || eventType === 'AccountStandingAdjusted' ||
+    eventType === 'ReputationAdjustmentApplied' || eventType === 'StandingReversalRequested';
+}
+
 export function mapBackendNotification(rawData: Record<string, unknown>): MappedNotification | null {
   const eventType = asString(rawData.eventType);
   if (!eventType) return null;
@@ -123,12 +130,21 @@ export function mapBackendNotification(rawData: Record<string, unknown>): Mapped
     eventType === 'StandingReversalRequested' ||
     eventType === 'SubmissionPublished'
   ) {
-    if (eventType === 'ContributionRewardGranted' || eventType === 'SubmissionPublished') {
+    if (eventType === 'ContributionRewardGranted' && sourceType === 'UserScoreHistory') {
       return {
         ...base,
         category: 'reward',
-        title: 'Bạn vừa được cộng điểm đóng góp',
-        body: 'Hệ thống đã ghi nhận điểm danh vọng & uy tín mới cho đóng góp hợp lệ của bạn.',
+        title: 'Hệ thống đã xử lý điểm đóng góp',
+        body: 'Xem lịch sử điểm để biết thay đổi thực tế từ đóng góp đủ điều kiện.',
+        targetRoute: '/profile',
+      };
+    }
+    if (eventType === 'SubmissionPublished') {
+      return {
+        ...base,
+        category: 'submission',
+        title: 'Hồ sơ đóng góp đã được công bố',
+        body: 'Điểm chỉ được ghi nhận sau khi hệ thống xử lý đóng góp đủ điều kiện.',
         targetRoute: '/profile',
       };
     }

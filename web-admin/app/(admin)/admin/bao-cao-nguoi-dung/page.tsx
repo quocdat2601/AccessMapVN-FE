@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Activity,
   AlertTriangle,
@@ -16,6 +16,9 @@ import {
   communityModerationRepository,
   type AdminUserModerationCase,
 } from "@/entities/community-moderation";
+import { ApiError } from "@/shared/api/api-client";
+import { caseResolution, getAdminMetrics, MutationAttempt, wf04Error } from "@/entities/community-moderation/api/wf04";
+import { VoteCaseDialog } from "./vote-case-dialog";
 import { Badge } from "@/shared/ui/badge";
 import { Button } from "@/shared/ui/button";
 import { Card } from "@/shared/ui/card";
@@ -25,6 +28,7 @@ const CASE_TYPE_LABELS: Record<string, { label: string; variant: "red" | "amber"
   CensoredProfanityComment: { label: "Cố tình đăng từ cấm (***)", variant: "amber" },
   RepeatedlyReportedUser: { label: "Bị nhiều người báo cáo", variant: "red" },
   ReporterSpamAbuse: { label: "Spam / Báo cáo sai nhiều lần", variant: "red" },
+  VoteManipulation: { label: "Thao túng phiếu bầu", variant: "amber" },
   CommentReported: { label: "Bình luận bị báo cáo", variant: "blue" },
 };
 
@@ -32,6 +36,9 @@ export default function UserModerationCasesPage() {
   const [statusFilter, setStatusFilter] = useState<string>("Open");
   const [caseTypeFilter, setCaseTypeFilter] = useState<string>("All");
   const [search, setSearch] = useState("");
+  const [page, setPage] = useState(1);
+  const [totalPages, setTotalPages] = useState(1);
+  const [voteDialog, setVoteDialog] = useState<{ caseId?: string } | null>(null);
   const [items, setItems] = useState<AdminUserModerationCase[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -40,11 +47,20 @@ export default function UserModerationCasesPage() {
   const [resolvingCase, setResolvingCase] = useState<AdminUserModerationCase | null>(null);
   const [actionType, setActionType] = useState<"Dismiss" | "WarnOnly" | "PenalizeStanding" | "SuspendAccount">("PenalizeStanding");
   const [penalty, setPenalty] = useState<number>(4);
-  const [hideComment, setHideComment] = useState<boolean>(true);
+  const [hideComment, setHideComment] = useState(false);
   const [resolveReason, setResolveReason] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [resolutionError, setResolutionError] = useState<string | null>(null);
+  const [sources, setSources] = useState<{ caseId: string; commentVersion?: number; profileVersion?: number }>();
+  const [sourceReload, setSourceReload] = useState(0);
+  const attempt = useRef(new MutationAttempt());
+  const [voteAttempt] = useState(() => new MutationAttempt());
+  const request = useRef<AbortController | null>(null);
 
   const loadCases = useCallback(async () => {
+    request.current?.abort();
+    const controller = new AbortController();
+    request.current = controller;
     setLoading(true);
     setError(null);
     try {
@@ -52,41 +68,67 @@ export default function UserModerationCasesPage() {
         status: statusFilter,
         caseType: caseTypeFilter,
         search: search.trim() || undefined,
-        page: 1,
+        page,
         pageSize: 50,
-      });
+      }, controller.signal);
+      if (controller.signal.aborted) return;
       setItems(res.items);
+      setTotalPages(res.totalPages);
+      return res.items;
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Không thể tải danh sách báo cáo người dùng.");
+      if (!controller.signal.aborted) setError(wf04Error(err));
     } finally {
-      setLoading(false);
+      if (!controller.signal.aborted) setLoading(false);
     }
-  }, [statusFilter, caseTypeFilter, search]);
+  }, [statusFilter, caseTypeFilter, search, page]);
 
   useEffect(() => {
-    void loadCases();
+    const timer = window.setTimeout(() => void loadCases(), 0);
+    return () => { window.clearTimeout(timer); request.current?.abort(); };
   }, [loadCases]);
 
-  const handleResolve = async () => {
+  useEffect(() => {
     if (!resolvingCase) return;
-    if (resolveReason.trim().length < 5) {
-      setError("Vui lòng nhập lý do xử lý tối thiểu 5 ký tự.");
-      return;
-    }
-    setIsSubmitting(true);
-    setError(null);
-    try {
-      await communityModerationRepository.resolveUserModerationCase(resolvingCase.id, {
-        action: actionType,
-        reason: resolveReason.trim(),
-        standingPenalty: actionType === "PenalizeStanding" ? penalty : undefined,
-        hideComment: resolvingCase.commentId ? hideComment : false,
+    const controller = new AbortController();
+    const target = resolvingCase;
+    void Promise.allSettled([
+      target.commentId ? communityModerationRepository.getUserActivity360(target.subjectUserId, controller.signal) : null,
+      getAdminMetrics(target.subjectUserId, controller.signal),
+    ]).then(([activity, account]) => {
+      if (controller.signal.aborted) return;
+      const comments = activity.status === "fulfilled" ? activity.value?.data.comments : undefined;
+      setSources({
+        caseId: target.id,
+        commentVersion: comments?.find((comment) => comment.commentId === target.commentId)?.version,
+        profileVersion: account.status === "fulfilled" ? account.value.profileVersion : undefined,
       });
+    });
+    return () => controller.abort();
+  }, [resolvingCase, sourceReload]);
+
+  const handleResolve = async () => {
+    if (!resolvingCase || !sources || sources.caseId !== resolvingCase.id || isSubmitting) return;
+    setIsSubmitting(true);
+    setResolutionError(null);
+    try {
+      const body = caseResolution({ action: actionType, reason: resolveReason, hideComment, penalty },
+        resolvingCase, sources.commentVersion, sources.profileVersion);
+      const saved = await attempt.current.run(resolvingCase.id, body, (key) =>
+        communityModerationRepository.resolveUserModerationCase(resolvingCase.id, body, key));
+      if (!saved) return;
       setResolvingCase(null);
       setResolveReason("");
       await loadCases();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Không thể xử lý hồ sơ vi phạm.");
+      setResolutionError(wf04Error(err));
+      if (err instanceof ApiError && err.isConcurrencyConflict) {
+        setSources(undefined);
+        const refreshed = await loadCases();
+        const latest = refreshed?.find((item) => item.id === resolvingCase.id);
+        if (latest?.status === "Open") setResolvingCase(latest);
+        else if (refreshed) { setResolvingCase(null); setError(wf04Error(err)); }
+        else setSourceReload((value) => value + 1);
+      }
     } finally {
       setIsSubmitting(false);
     }
@@ -108,9 +150,12 @@ export default function UserModerationCasesPage() {
             Theo dõi tài khoản cố tình vượt bộ lọc từ cấm (***), bị cộng đồng báo cáo nhiều lần hoặc spam báo cáo sai sự thật.
           </p>
         </div>
-        <Button variant="outline" onClick={() => void loadCases()}>
-          <RefreshCw className="size-4" /> Làm mới
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <Button variant="outline" onClick={() => setVoteDialog({})}>Mở vụ việc thao túng phiếu bầu</Button>
+          <Button variant="outline" onClick={() => void loadCases()}>
+            <RefreshCw className="size-4" /> Làm mới
+          </Button>
+        </div>
       </header>
 
       {/* KPI Summary */}
@@ -141,13 +186,13 @@ export default function UserModerationCasesPage() {
               className="h-9 w-full rounded-lg border border-slate-200 pl-9 pr-3 text-sm"
               placeholder="Tìm tên, email hoặc nội dung vi phạm..."
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
+              onChange={(e) => { setSearch(e.target.value); setPage(1); }}
             />
           </div>
           <select
             className="h-9 rounded-lg border border-slate-200 bg-white px-3 text-sm"
             value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
+            onChange={(e) => { setStatusFilter(e.target.value); setPage(1); }}
           >
             <option value="Open">Chờ xử lý</option>
             <option value="ActionTaken">Đã xử phạt</option>
@@ -157,12 +202,13 @@ export default function UserModerationCasesPage() {
           <select
             className="h-9 rounded-lg border border-slate-200 bg-white px-3 text-sm"
             value={caseTypeFilter}
-            onChange={(e) => setCaseTypeFilter(e.target.value)}
+            onChange={(e) => { setCaseTypeFilter(e.target.value); setPage(1); }}
           >
             <option value="All">Mọi loại vi phạm</option>
             <option value="CensoredProfanityComment">Từ cấm / Link lạ (***)</option>
             <option value="RepeatedlyReportedUser">Bị report nhiều lần</option>
             <option value="ReporterSpamAbuse">Spam báo cáo sai</option>
+            <option value="VoteManipulation">Thao túng phiếu bầu</option>
             <option value="CommentReported">Bình luận bị báo cáo</option>
           </select>
         </div>
@@ -200,7 +246,7 @@ export default function UserModerationCasesPage() {
                       )}
                       {item.status !== "Open" && (
                         <Badge variant={item.status === "ActionTaken" ? "teal" : "neutral"}>
-                          {item.status === "ActionTaken" ? `Đã xử lý (-${item.standingPenaltyApplied}đ)` : "Đã bỏ qua"}
+                          {item.status === "ActionTaken" ? item.caseType === "VoteManipulation" ? "Đã xác nhận" : "Đã xử lý (" + item.standingPenaltyApplied + " điểm uy tín)" : "Đã bỏ qua"}
                         </Badge>
                       )}
                     </div>
@@ -211,9 +257,6 @@ export default function UserModerationCasesPage() {
                       <Badge variant={item.subjectAccountStatus === "Active" ? "teal" : "red"}>
                         {item.subjectAccountStatus === "Active" ? "Active" : "Disabled"}
                       </Badge>
-                      <span className="text-xs font-semibold text-slate-600">
-                        Uy tín: <strong>{item.subjectStandingScore}/100</strong> · Danh vọng: <strong>{item.subjectReputationPoints}</strong>
-                      </span>
                     </div>
 
                     {item.locationName && (
@@ -274,15 +317,20 @@ export default function UserModerationCasesPage() {
                     >
                       <Activity className="size-4" /> Nhật ký 360°
                     </Button>
-                    {item.status === "Open" && (
+                    {item.caseType === "VoteManipulation" && (
+                      <Button variant="outline" size="sm" onClick={() => setVoteDialog({ caseId: item.id })}>Xem bằng chứng và xử lý</Button>
+                    )}
+                    {item.status === "Open" && item.caseType !== "VoteManipulation" && (
                       <Button
                         size="sm"
                         className="bg-teal-600 hover:bg-teal-700 text-white"
                         onClick={() => {
                           setResolvingCase(item);
+                          setSources(undefined);
+                          setResolutionError(null);
                           setActionType("PenalizeStanding");
                           setPenalty(item.caseType === "ReporterSpamAbuse" ? 4 : 6);
-                          setHideComment(Boolean(item.commentId));
+                          setHideComment(false);
                           setResolveReason("");
                         }}
                       >
@@ -297,6 +345,18 @@ export default function UserModerationCasesPage() {
         )}
       </div>
 
+      {totalPages > 1 && (
+        <div className="flex items-center justify-end gap-2">
+          <Button variant="outline" size="sm" disabled={loading || page <= 1} onClick={() => setPage(page - 1)}>Trang trước</Button>
+          <span className="text-xs text-slate-600">{page}/{totalPages}</span>
+          <Button variant="outline" size="sm" disabled={loading || page >= totalPages} onClick={() => setPage(page + 1)}>Trang sau</Button>
+        </div>
+      )}
+      {voteDialog && (
+        <VoteCaseDialog key={voteDialog.caseId ?? "new"} caseId={voteDialog.caseId} mutation={voteAttempt}
+          onNavigate={(caseId) => setVoteDialog({ caseId })} onClose={() => setVoteDialog(null)} onChanged={() => void loadCases()} />
+      )}
+
       {/* Resolve Case Modal */}
       {resolvingCase && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4">
@@ -304,7 +364,7 @@ export default function UserModerationCasesPage() {
             <div>
               <h3 className="text-lg font-extrabold text-slate-950">Xử lý hồ sơ vi phạm</h3>
               <p className="text-xs text-slate-500 mt-0.5">
-                Tài khoản: <strong>{resolvingCase.subjectName}</strong> (Uy tín hiện tại: {resolvingCase.subjectStandingScore}/100)
+                Tài khoản: <strong>{resolvingCase.subjectName}</strong>
               </p>
             </div>
 
@@ -343,7 +403,7 @@ export default function UserModerationCasesPage() {
             {actionType === "PenalizeStanding" && (
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Mức trừ điểm Uy tín (Standing)
+                  Mức trừ điểm Uy tín (1–30)
                 </label>
                 <div className="flex gap-2">
                   {[2, 4, 6, 10].map((val) => (
@@ -360,10 +420,13 @@ export default function UserModerationCasesPage() {
                       -{val} điểm
                     </button>
                   ))}
+                  <input aria-label="Mức trừ điểm uy tín" type="number" min={1} max={30} value={penalty || ""}
+                    onChange={(event) => setPenalty(Number(event.target.value))} className="w-16 rounded-lg border border-slate-200 px-2 text-xs" />
                 </div>
               </div>
             )}
 
+            {resolutionError && <p role="alert" className="text-xs text-red-700">{resolutionError}</p>}
             {resolvingCase.commentId && actionType !== "Dismiss" && (
               <label className="flex items-center gap-2 text-xs font-medium text-slate-800 cursor-pointer">
                 <input
@@ -378,7 +441,7 @@ export default function UserModerationCasesPage() {
 
             <div>
               <label className="block text-xs font-bold text-slate-700 mb-1">
-                Lý do quyết định (tối thiểu 5 ký tự)
+                Lý do quyết định (5–500 ký tự, tối thiểu 10 khi thực hiện xử lý)
               </label>
               <textarea
                 rows={3}
@@ -390,7 +453,7 @@ export default function UserModerationCasesPage() {
             </div>
 
             <div className="flex justify-end gap-2 pt-2">
-              <Button variant="outline" onClick={() => setResolvingCase(null)} disabled={isSubmitting}>
+              <Button variant="outline" onClick={() => setResolvingCase(null)} disabled={isSubmitting || sources?.caseId !== resolvingCase.id}>
                 Hủy
               </Button>
               <Button

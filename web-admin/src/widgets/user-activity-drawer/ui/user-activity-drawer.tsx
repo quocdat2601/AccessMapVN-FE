@@ -8,14 +8,13 @@ import {
   FileCheck2,
   Flag,
   MessageSquare,
-  ShieldAlert,
-  ShieldCheck,
   X,
 } from "lucide-react";
 import {
   communityModerationRepository,
   type AdminUserActivity360,
 } from "@/entities/community-moderation";
+import { getAdminMetrics, wf04Error, type AdminMetrics } from "@/entities/community-moderation/api/wf04";
 import { Badge } from "@/shared/ui/badge";
 import { Button } from "@/shared/ui/button";
 
@@ -27,34 +26,41 @@ interface UserActivityDrawerProps {
 type ActivityTab = "submissions" | "comments" | "reports" | "scores";
 
 export function UserActivityDrawer({ userId, onClose }: UserActivityDrawerProps) {
+  return userId ? <ActivityDrawer key={userId} userId={userId} onClose={onClose} /> : null;
+}
+
+function ActivityDrawer({ userId, onClose }: { userId: string; onClose: () => void }) {
   const [data, setData] = useState<AdminUserActivity360 | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [metrics, setMetrics] = useState<AdminMetrics>();
+  const [metricsError, setMetricsError] = useState<string>();
+  const [retry, setRetry] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [tab, setTab] = useState<ActivityTab>("submissions");
 
   useEffect(() => {
-    if (!userId) {
-      setData(null);
-      return;
-    }
     const controller = new AbortController();
-    setLoading(true);
-    setError(null);
-    communityModerationRepository
-      .getUserActivity360(userId, controller.signal)
-      .then((res) => setData(res.data))
-      .catch((err) => {
-        if (!controller.signal.aborted) {
-          setError(err instanceof Error ? err.message : "Không thể tải nhật ký hoạt động.");
-        }
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setLoading(false);
-      });
+    const signal = controller.signal;
+    void communityModerationRepository.getUserActivity360(userId, signal).then((result) => {
+      if (!signal.aborted) setData(result.data);
+    }).catch((cause) => {
+      if (!signal.aborted) setError(wf04Error(cause));
+    }).finally(() => {
+      if (!signal.aborted) setLoading(false);
+    });
     return () => controller.abort();
   }, [userId]);
 
-  if (!userId) return null;
+  useEffect(() => {
+    const controller = new AbortController();
+    const signal = controller.signal;
+    void getAdminMetrics(userId, signal).then((result) => {
+      if (!signal.aborted) { setMetrics(result); setMetricsError(undefined); }
+    }).catch((cause) => {
+      if (!signal.aborted) { setMetrics(undefined); setMetricsError(wf04Error(cause)); }
+    });
+    return () => controller.abort();
+  }, [userId, retry]);
 
   return (
     <div className="fixed inset-0 z-50 flex justify-end bg-slate-950/45 backdrop-blur-[1px]">
@@ -96,24 +102,27 @@ export function UserActivityDrawer({ userId, onClose }: UserActivityDrawerProps)
                     <p className="text-xs text-slate-600 mt-0.5">{data.email}</p>
                     <p className="text-[11px] font-mono text-slate-400 mt-0.5">ID: {data.userId}</p>
                   </div>
-                  <div className="flex flex-wrap gap-2">
+                  {metrics ? <div className="flex flex-wrap gap-2">
                     <div className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-center">
                       <p className="text-[10px] font-semibold uppercase text-slate-500">Uy tín (Standing)</p>
-                      <p className={`text-base font-extrabold ${data.accountStandingScore < 20 ? "text-red-600" : data.accountStandingScore < 40 ? "text-amber-600" : "text-teal-700"}`}>
-                        {data.accountStandingScore}/100
+                      <p className={`text-base font-extrabold ${metrics.accountStandingScore < 20 ? "text-red-600" : metrics.accountStandingScore < 40 ? "text-amber-600" : "text-teal-700"}`}>
+                        {metrics.accountStandingScore}/100
                       </p>
                     </div>
                     <div className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-center">
                       <p className="text-[10px] font-semibold uppercase text-slate-500">Danh vọng</p>
-                      <p className="text-base font-extrabold text-slate-900">{data.reputationPoints} đ</p>
+                      <p className="text-base font-extrabold text-slate-900">{metrics.reputationPoints} đ</p>
                     </div>
                     <div className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-center">
                       <p className="text-[10px] font-semibold uppercase text-slate-500">Độ chính xác</p>
                       <p className="text-base font-extrabold text-slate-900">
-                        {data.contributionAccuracyRate != null ? `${data.contributionAccuracyRate}%` : "N/A"}
+                        {metrics.contributionAccuracyRate === null ? "Chưa đủ dữ liệu" : (metrics.contributionAccuracyRate * 100).toFixed(1) + "%"}
                       </p>
                     </div>
-                  </div>
+                  </div> : <div className="text-xs text-slate-600" role="status">
+                    {metricsError ?? "Đang tải chỉ số…"}
+                    {metricsError && <Button size="sm" variant="ghost" onClick={() => setRetry((value) => value + 1)}>Thử lại</Button>}
+                  </div>}
                 </div>
 
                 {/* Risk Signals Summary */}

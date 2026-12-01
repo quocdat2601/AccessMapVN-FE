@@ -43,6 +43,8 @@ import {
 } from '../model/favoritesStorage';
 import { FavoritesModal } from './FavoritesModal';
 import { LeaderboardModal } from './LeaderboardModal';
+import { formatAccuracy, getOwnerReputation, reputationFeedback } from '../model/reputation';
+import { useReputationRead } from '../model/useReputationRead';
 import { AccessibilitySettingsModal, useAccessibility } from '@/features/accessibility';
 import { useToast } from '@/shared/ui/ToastProvider';
 
@@ -310,18 +312,17 @@ export default function ProfileScreen({
   const displayContact = isGuest
     ? 'Chưa đăng nhập'
     : userProfile.email || userProfile.phoneNumber || 'Chưa cập nhật liên hệ';
-  const displayExpPoints = userProfile.expPoints;
-  const displayContributions = userProfile.contributionsCount;
-  const displayTier = isGuest
-    ? 'Chế độ Khách'
-    : userProfile.reputationTier || 'Chưa xếp hạng';
-  const participationStatusLabel =
-    ({
-      Normal: 'Bình thường',
-      Restricted: 'Hạn chế',
-      Suspended: 'Tạm khóa',
-    } as Record<string, string>)[userProfile.participationStatus] ??
-    userProfile.participationStatus;
+  const { state: reputation, reload: reloadReputation } = useReputationRead(getOwnerReputation);
+  const metrics = reputation.data;
+  const displayExpPoints = metrics?.reputationPoints ?? '—';
+  const displayTier = metrics?.rankLabel === 'Unranked' ? 'Chưa xếp hạng' : metrics?.rankLabel ?? '—';
+  const participationStatus = metrics?.participationStatus ?? '';
+  const participationStatusLabel = ({
+    Normal: 'Bình thường',
+    Limited: 'Giới hạn',
+    Restricted: 'Hạn chế',
+    Suspended: 'Tạm khóa',
+  } as Record<string, string>)[participationStatus] ?? participationStatus;
 
   return (
     <View style={styles.container}>
@@ -571,6 +572,19 @@ export default function ProfileScreen({
                 </TouchableOpacity>
               </View>
 
+              {reputation.status !== 'loaded' && (
+                <TouchableOpacity
+                  style={styles.rewardBoxFootRow}
+                  accessibilityRole="button"
+                  disabled={reputation.status === 'loading'}
+                  onPress={() => void reloadReputation()}
+                >
+                  <Text style={styles.rewardBoxFootText}>{reputationFeedback[reputation.status]}
+                    {reputation.status !== 'loading' ? ' Thử lại' : ''}
+                  </Text>
+                </TouchableOpacity>
+              )}
+
               {/* Sub-box 1: Danh vọng xếp hạng */}
               <View style={styles.rewardInnerBox}>
                 <View style={styles.rewardBoxTopRow}>
@@ -584,7 +598,7 @@ export default function ProfileScreen({
                 <View style={styles.rewardBoxFootRow}>
                   <MaterialCommunityIcons name="star-outline" size={14} color="#006874" />
                   <Text style={styles.rewardBoxFootText}>
-                    Địa điểm mới +5 · Bổ sung +2 · Báo cáo hợp lệ +1.
+                    Điểm từ các đóng góp đủ điều kiện đã được xử lý.
                   </Text>
                 </View>
               </View>
@@ -597,14 +611,12 @@ export default function ProfileScreen({
                 </View>
                 <View style={styles.tierNameRow}>
                   <View style={styles.tierGreenDot} />
-                  <Text style={styles.tierNameText}>{displayTier}</Text>
+                  <Text style={styles.tierNameText}>{displayTier}{metrics?.rankBadge ? ' · ' + metrics.rankBadge : ''}</Text>
                 </View>
                 <View style={styles.rewardBoxFootRow}>
                   <MaterialCommunityIcons name="check-decagram-outline" size={14} color="#006874" />
                   <Text style={styles.rewardBoxFootText}>
-                    {displayContributions > 0
-                      ? `Dựa trên ${userProfile.correctClaimCount}/${displayContributions} nhận định đã kiểm chứng.`
-                      : 'Dựa trên điểm danh vọng từ đóng góp đã công bố.'}
+                    Xếp hạng theo điểm danh vọng từ các đóng góp đủ điều kiện.
                   </Text>
                 </View>
               </View>
@@ -616,7 +628,7 @@ export default function ProfileScreen({
                   <View style={{ flex: 1, backgroundColor: '#F8FAFC', borderRadius: 10, padding: 8 }}>
                     <Text style={{ fontSize: 10.5, color: '#64748B', fontWeight: '600' }}>Uy tín tài khoản</Text>
                     <Text style={{ fontSize: 15, fontWeight: '800', color: '#004F58', marginTop: 2 }}>
-                      {userProfile.accountStandingScore}/100
+                      {metrics ? metrics.accountStandingScore + '/100' : '—'}
                     </Text>
                     <Text style={{ fontSize: 10, color: '#475569' }}>{participationStatusLabel}</Text>
                   </View>
@@ -624,21 +636,16 @@ export default function ProfileScreen({
                     <Text style={{ fontSize: 10.5, color: '#64748B', fontWeight: '600' }}>Độ tin cậy</Text>
                     <Text
                       style={{
-                        fontSize: userProfile.contributionAccuracyRate != null ? 15 : 12.5,
+                        fontSize: metrics?.contributionAccuracyRate != null ? 15 : 12.5,
                         fontWeight: '800',
                         color: '#0F172A',
                         marginTop: 2,
                       }}
                     >
-                      {userProfile.contributionAccuracyRate != null
-                        ? `${(userProfile.contributionAccuracyRate <= 1
-                            ? userProfile.contributionAccuracyRate * 100
-                            : userProfile.contributionAccuracyRate
-                          ).toFixed(0)}%`
-                        : 'Chưa đủ dữ liệu'}
+                      {metrics ? formatAccuracy(metrics.contributionAccuracyRate) : '—'}
                     </Text>
                     <Text style={{ fontSize: 10, color: '#475569' }}>
-                      {userProfile.correctClaimCount} đúng / {userProfile.incorrectClaimCount} sai
+                      {metrics ? metrics.correctClaimCount + '/' + (metrics.correctClaimCount + metrics.incorrectClaimCount) + ' nhận định đúng' : ''}
                     </Text>
                   </View>
                   <View style={{ flex: 1, backgroundColor: '#F8FAFC', borderRadius: 10, padding: 8 }}>

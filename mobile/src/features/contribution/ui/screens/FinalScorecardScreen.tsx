@@ -387,7 +387,7 @@ export function FinalScorecardScreen({
         setLiveStatus(null);
         setSubmittedResult({
           submissionId: res.submission_id,
-          message: res.message || 'Hồ sơ đã được tiếp nhận. Điểm danh vọng và uy tín sẽ được cộng sau khi kiểm duyệt viên phê duyệt.',
+          message: res.message || 'Hồ sơ đã được tiếp nhận. Hệ thống ghi điểm sau khi xử lý đóng góp đủ điều kiện.',
           pointsAwarded: res.points_awarded ?? 0,
         });
       }
@@ -961,7 +961,7 @@ export function FinalScorecardScreen({
                   <View style={styles.expPill}>
                     <MaterialCommunityIcons name="star-circle-outline" size={14} color="#b45309" />
                     <Text style={styles.expPillText}>
-                      {flow === 'report' ? '+1 danh vọng · +1 uy tín khi xác nhận' : '+2~5 danh vọng · +2 uy tín khi công bố'}
+                      {flow === 'report' ? 'Báo cáo đủ điều kiện có thể được ghi điểm' : 'Đóng góp đủ điều kiện có thể được ghi điểm'}
                     </Text>
                   </View>
                 </View>

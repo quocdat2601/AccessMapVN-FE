@@ -1,5 +1,6 @@
 "use client";
 
+import type { CaseResolution } from "./wf04";
 import { apiRequest, type ApiResponse } from "@/shared/api/api-client";
 import type {
   AdminQueueQuery,
@@ -595,16 +596,12 @@ export const communityModerationRepository = {
 
   resolveUserModerationCase(
     caseId: string,
-    input: {
-      action: "Dismiss" | "WarnOnly" | "PenalizeStanding" | "SuspendAccount";
-      reason: string;
-      standingPenalty?: number;
-      hideComment?: boolean;
-    },
+    input: CaseResolution,
+    idempotencyKey: string,
   ) {
     return apiRequest<{ caseId: string; status: string; code: string }>(
       `/api/v1/admin/user-moderation/cases/${encodeURIComponent(caseId)}/resolve`,
-      { method: "POST", body: input },
+      { method: "POST", body: input, idempotencyKey },
     );
   },
 

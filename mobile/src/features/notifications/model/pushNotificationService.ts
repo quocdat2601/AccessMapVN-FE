@@ -5,7 +5,8 @@ import * as TaskManager from 'expo-task-manager';
 import { Platform } from 'react-native';
 
 import { ApiError, apiClient, createUuidV4 } from '@/shared/api/client';
-import { mapBackendNotification, type MappedNotification } from './notificationMapper';
+import { getOwnerReputation, refreshReputationAfterOutcome } from '@/features/auth/model/reputation';
+import { isWf04Notification, mapBackendNotification, type MappedNotification } from './notificationMapper';
 
 export const ANDROID_CHANNEL_ID = 'accessmap-updates';
 export const BACKGROUND_NOTIFICATION_TASK = 'ACCESSMAP_BACKGROUND_FCM_TASK';
@@ -32,6 +33,25 @@ interface NotificationEndpointResponse {
 type InboxListener = (items: MappedNotification[]) => void;
 const inboxListeners = new Set<InboxListener>();
 let handlerConfigured = false;
+let wf04InboxOwner: string | null = null;
+let inboxRevision = 0;
+let lastInbox: MappedNotification[] = [];
+let inboxWrite = Promise.resolve();
+
+function publishInbox(items: MappedNotification[]) {
+  lastInbox = items;
+  inboxListeners.forEach((listener) => listener(items));
+}
+
+export function setWf04NotificationOwner(userId: string | null) {
+  if (wf04InboxOwner === userId) return;
+  wf04InboxOwner = userId;
+  const revision = ++inboxRevision;
+  publishInbox(lastInbox.filter((item) => !isWf04Notification(item)));
+  void readInbox(revision).then((items) => {
+    if (revision === inboxRevision) publishInbox(items);
+  });
+}
 let registerInFlight: Promise<void> | null = null;
 
 export function configureForegroundNotificationHandler() {
@@ -41,11 +61,13 @@ export function configureForegroundNotificationHandler() {
     handleNotification: async (notification) => {
       const rawData = (notification.request.content.data ?? {}) as Record<string, unknown>;
       const isLocalBanner = rawData._local === '1' || rawData._local === true;
+      const canShow = !isWf04Notification(rawData) ||
+        (isLocalBanner && wf04InboxOwner !== null && rawData._wf04Owner === wf04InboxOwner);
       return {
-        shouldShowBanner: isLocalBanner || Boolean(notification.request.content.title),
-        shouldShowList: isLocalBanner || Boolean(notification.request.content.title),
-        shouldPlaySound: isLocalBanner,
-        shouldSetBadge: true,
+        shouldShowBanner: canShow && (isLocalBanner || Boolean(notification.request.content.title)),
+        shouldShowList: canShow && (isLocalBanner || Boolean(notification.request.content.title)),
+        shouldPlaySound: canShow && isLocalBanner,
+        shouldSetBadge: canShow,
       };
     },
   });
@@ -84,21 +106,42 @@ export function extractNotificationDataPayload(raw: unknown): Record<string, unk
   };
 }
 
-async function readInbox(): Promise<MappedNotification[]> {
+function privateInboxKey(userId: string) {
+  return INBOX_STORAGE_KEY + ':wf04:' + userId;
+}
+
+async function readInboxAt(key: string): Promise<MappedNotification[]> {
   try {
-    const raw = await AsyncStorage.getItem(INBOX_STORAGE_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? (parsed as MappedNotification[]) : [];
+    const raw = await AsyncStorage.getItem(key);
+    const parsed = raw ? JSON.parse(raw) : null;
+    return Array.isArray(parsed) ? parsed as MappedNotification[] : [];
   } catch {
     return [];
   }
 }
 
-async function writeInbox(items: MappedNotification[]) {
-  const trimmed = items.slice(0, MAX_INBOX_ITEMS);
-  await AsyncStorage.setItem(INBOX_STORAGE_KEY, JSON.stringify(trimmed)).catch(() => {});
-  inboxListeners.forEach((listener) => listener(trimmed));
+async function readInbox(revision = inboxRevision): Promise<MappedNotification[]> {
+  const owner = wf04InboxOwner;
+  const [general, privateItems] = await Promise.all([
+    readInboxAt(INBOX_STORAGE_KEY),
+    owner ? readInboxAt(privateInboxKey(owner)) : Promise.resolve([]),
+  ]);
+  const publicItems = general.filter((item) => !isWf04Notification(item));
+  if (revision !== inboxRevision) return publicItems;
+  return [...publicItems, ...privateItems].sort((a, b) => b.receivedAt.localeCompare(a.receivedAt)).slice(0, MAX_INBOX_ITEMS);
+}
+
+async function updateInboxAt(key: string, update: (items: MappedNotification[]) => MappedNotification[]) {
+  const action = inboxWrite.then(async () => {
+    const previous = await readInboxAt(key);
+    const items = update(key === INBOX_STORAGE_KEY ? previous.filter((item) => !isWf04Notification(item)) : previous);
+    await AsyncStorage.setItem(key, JSON.stringify(items.slice(0, MAX_INBOX_ITEMS)));
+  });
+  inboxWrite = action.catch(() => {});
+  await inboxWrite;
+  const revision = inboxRevision;
+  const items = await readInbox(revision);
+  if (revision === inboxRevision) publishInbox(items);
 }
 
 export async function loadNotificationInbox(): Promise<MappedNotification[]> {
@@ -107,38 +150,41 @@ export async function loadNotificationInbox(): Promise<MappedNotification[]> {
 
 export function subscribeNotificationInbox(listener: InboxListener): () => void {
   inboxListeners.add(listener);
-  void readInbox().then((items) => listener(items));
-  return () => {
-    inboxListeners.delete(listener);
-  };
+  const revision = inboxRevision;
+  void readInbox(revision).then((items) => {
+    if (revision === inboxRevision && inboxListeners.has(listener)) listener(items);
+  });
+  return () => { inboxListeners.delete(listener); };
 }
 
-export async function appendNotificationToInbox(mapped: MappedNotification): Promise<boolean> {
-  const existing = await readInbox();
-  if (existing.some((item) => item.outboxId === mapped.outboxId)) {
-    return false;
-  }
-  await writeInbox([mapped, ...existing]);
-  return true;
+export async function appendNotificationToInbox(mapped: MappedNotification, verifiedOwner?: string): Promise<boolean> {
+  const isPrivate = isWf04Notification(mapped);
+  if (isPrivate && !verifiedOwner) return false;
+  const key = isPrivate && verifiedOwner ? privateInboxKey(verifiedOwner) : INBOX_STORAGE_KEY;
+  let inserted = false;
+  await updateInboxAt(key, (items) => {
+    if (items.some((item) => item.outboxId === mapped.outboxId)) return items;
+    inserted = true;
+    return [mapped, ...items];
+  });
+  return inserted;
+}
+
+function markInboxRead(matches: (item: MappedNotification) => boolean) {
+  const owner = wf04InboxOwner;
+  const update = (items: MappedNotification[]) => items.map((item) => matches(item) ? { ...item, read: true } : item);
+  return Promise.all([
+    updateInboxAt(INBOX_STORAGE_KEY, update),
+    ...(owner ? [updateInboxAt(privateInboxKey(owner), update)] : []),
+  ]);
 }
 
 export async function markNotificationRead(id: string) {
-  const items = await readInbox();
-  let changed = false;
-  const next = items.map((item) => {
-    if (item.id === id && !item.read) {
-      changed = true;
-      return { ...item, read: true };
-    }
-    return item;
-  });
-  if (changed) await writeInbox(next);
+  await markInboxRead((item) => item.id === id);
 }
 
 export async function markAllNotificationsRead() {
-  const items = await readInbox();
-  if (items.every((item) => item.read)) return;
-  await writeInbox(items.map((item) => (item.read ? item : { ...item, read: true })));
+  await markInboxRead(() => true);
 }
 
 export async function ensureAndroidNotificationChannel() {
@@ -157,8 +203,31 @@ async function presentMappedNotification(rawData: Record<string, unknown>) {
   const mapped = mapBackendNotification(rawData);
   if (!mapped) return;
 
-  const inserted = await appendNotificationToInbox(mapped);
-  if (!inserted) return;
+  let owner: string | undefined;
+  if (isWf04Notification(mapped)) {
+    const revision = inboxRevision;
+    owner = wf04InboxOwner ?? (await readEndpointState())?.userId;
+    if (!owner) return;
+    // The push contract carries a source ID but no recipient ID.
+    // A matching current owner ledger entry is required before storing or displaying a private push.
+    if (mapped.sourceType !== 'UserScoreHistory' && mapped.sourceType !== 'ContributionEvent') {
+      if (wf04InboxOwner === owner && mapped.eventType === 'ClaimAssessmentRevised') refreshReputationAfterOutcome();
+      return;
+    }
+    try {
+      const reputation = await getOwnerReputation(owner, new AbortController().signal);
+      if (revision !== inboxRevision) return;
+      if (wf04InboxOwner === owner) refreshReputationAfterOutcome();
+      const belongsToOwner = reputation.history.some((entry) => mapped.sourceType === 'UserScoreHistory'
+        ? entry.id === mapped.sourceId : entry.eventId === mapped.sourceId);
+      if (!belongsToOwner) return;
+    } catch {
+      return;
+    }
+  }
+
+  const inserted = await appendNotificationToInbox(mapped, owner);
+  if (!inserted || (owner && wf04InboxOwner !== owner)) return;
 
   await ensureAndroidNotificationChannel();
   await Notifications.scheduleNotificationAsync({
@@ -169,6 +238,7 @@ async function presentMappedNotification(rawData: Record<string, unknown>) {
       data: {
         ...rawData,
         _local: '1',
+        ...(owner ? { _wf04Owner: owner } : {}),
       },
       ...(Platform.OS === 'android' ? { channelId: ANDROID_CHANNEL_ID } : {}),
     },

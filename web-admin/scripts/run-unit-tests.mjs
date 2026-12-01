@@ -9,9 +9,10 @@ const webAdminRoot = path.resolve(__dirname, '..');
 const require = createRequire(import.meta.url);
 const ts = require(require.resolve('typescript', { paths: [webAdminRoot, path.resolve(webAdminRoot, '..')] }));
 
-async function importTsModule(relativePath) {
+async function importTsModule(relativePath, imports = {}) {
   const fullPath = path.join(webAdminRoot, relativePath);
-  const source = fs.readFileSync(fullPath, 'utf8');
+  let source = fs.readFileSync(fullPath, 'utf8');
+  for (const [specifier, url] of Object.entries(imports)) source = source.replace(specifier, url);
   const { outputText } = ts.transpileModule(source, {
     fileName: fullPath,
     compilerOptions: {
@@ -116,8 +117,111 @@ try {
   }
   console.log('  ✅ Runtime config helpers (PASSED)');
 
+  await runWf04Tests();
   console.log('\nAll web-admin unit tests passed.');
 } catch (error) {
   console.error('\nWeb-admin unit test suite failed:', error);
   process.exit(1);
+}
+
+async function runWf04Tests() {
+  const fixtureKey = Symbol.for('wf04-admin-fixture');
+  const transport = { session: { sessionId: 'portal-a' }, calls: [], reply: () => ({ data: {} }) };
+  globalThis[fixtureKey] = transport;
+  try {
+    const mockJs = [
+      'const fixture = globalThis[Symbol.for("wf04-admin-fixture")];',
+      'export const getStoredPortalAuth = () => fixture.session;',
+      'export const apiRequest = async (path, options) => { fixture.calls.push({ path, options }); return fixture.reply(); };',
+      'export class ApiError extends Error { constructor(status, problem = {}) { super(problem.message); Object.assign(this, problem, { status }); } }',
+    ].join('\n');
+    const mockUrl = 'data:text/javascript;base64,' + Buffer.from(mockJs).toString('base64');
+    const { ApiError } = await import(mockUrl);
+    const wf04 = await importTsModule('src/entities/community-moderation/api/wf04.ts', { '@/shared/api/api-client': mockUrl });
+    const metrics = { userId: 'user-a', profileVersion: 11, accountStandingScore: 0, contributionAccuracyRate: null, reputationPoints: 0 };
+    transport.reply = () => ({ data: metrics });
+    assert.equal(await wf04.getAdminMetrics('user-a'), metrics);
+    assert.equal(transport.calls.at(-1).path, '/api/v1/admin/users/user-a');
+    assert.throws(() => wf04.validateAdminMetrics({ userId: 'user-a' }), (err) => err.status === 503);
+    const missingMetrics = new ApiError(503, { code: 'ACCOUNT_METRICS_UNAVAILABLE' });
+    transport.reply = () => { throw missingMetrics; };
+    await assert.rejects(wf04.getAdminMetrics('user-a'), (err) => err === missingMetrics);
+    assert.match(wf04.wf04Error(missingMetrics), /Chưa thể tải chỉ số/);
+    const adminPage = fs.readFileSync(path.join(webAdminRoot, 'app/(admin)/admin/nguoi-dung-uy-tin/page.tsx'), 'utf8');
+    assert.doesNotMatch(adminPage, /\/api\/v1\/leaderboard\?|legacyDelta|useLegacyMode/);
+
+    const target = { subjectUserId: 'user-a', commentId: 'comment-a', reportId: 'report-a' };
+    const reportTarget = { subjectUserId: 'user-a', reportId: 'report-a' };
+    const decision = { action: 'PenalizeStanding', reason: 'Căn cứ xử lý đầy đủ', hideComment: false, penalty: 30 };
+    assert.deepEqual(wf04.caseResolution(decision, target, 5, 11), {
+      action: 'PenalizeStanding', reason: decision.reason, standingPenalty: 30, evidenceRefs: [{ sourceType: 'CommunityComment', sourceId: 'comment-a' }],
+    });
+    assert.deepEqual(wf04.caseResolution(decision, reportTarget, undefined, 11).evidenceRefs, [{ sourceType: 'Report', sourceId: 'report-a' }]);
+    assert.throws(() => wf04.caseResolution({ ...decision, penalty: 31 }, target, 5, 11), /1 đến 30/);
+    assert.throws(() => wf04.caseResolution({ ...decision, hideComment: true }, target, undefined, 11), /phiên bản bình luận/);
+    const suspend = wf04.caseResolution({ ...decision, action: 'SuspendAccount', hideComment: true }, target, 5, 11);
+    assert.equal(suspend.expectedCommentVersion, 5);
+    assert.equal(suspend.expectedProfileVersion, 11);
+    assert.equal(suspend.standingPenalty, undefined);
+    assert.throws(() => wf04.caseResolution(decision, { subjectUserId: 'user-a' }, undefined, 11), /bằng chứng/);
+
+    const evidence = [{ voteId: 'own-vote', role: 'Attributed' }, { voteId: 'other-vote', role: 'Corroborating', disputeCaseId: 'dispute' }];
+    const pending = { caseId: 'case-a', subjectUserId: 'user-a', status: 'ActionTaken', evidenceVersion: 2, conductEventId: 'event-a', scoreStatus: 'Pending', evidence, relatedCases: [] };
+    transport.reply = () => ({ data: pending });
+    const open = { subjectUserId: 'user-a', reason: 'Bằng chứng đã được ghi nhận', evidence };
+    const created = await wf04.voteCaseApi.open(open, 'key-open');
+    assert.equal(created.data, pending);
+    assert.deepEqual(transport.calls.at(-1), { path: '/api/v1/admin/user-moderation/cases/vote-manipulation', options: { method: 'POST', body: open, idempotencyKey: 'key-open' } });
+    await wf04.voteCaseApi.attach(pending.caseId, { evidence }, 'key-attach');
+    assert.equal(transport.calls.at(-1).path, '/api/v1/admin/user-moderation/cases/case-a/vote-evidence');
+    const previous = { caseId: 'prior', subjectUserId: 'user-a', confirmed: true, overlappingEvidence: false };
+    const overlap = { caseId: 'overlap', subjectUserId: 'user-b', confirmed: true, overlappingEvidence: true };
+    const voteCase = { ...pending, status: 'Open', scoreStatus: null, relatedCases: [previous, overlap] };
+    assert.throws(() => wf04.confirmVoteCase(voteCase, decision.reason, 'Hành vi độc lập đã được xác minh', []), /vụ việc/);
+    const confirmation = wf04.confirmVoteCase(voteCase, decision.reason, 'Hành vi độc lập đã được xác minh', ['prior', 'overlap']);
+    assert.deepEqual(confirmation, { action: 'ConfirmVoteManipulation', reason: decision.reason, expectedEvidenceVersion: 2, reviewedPriorCaseIds: ['prior'], distinctActReason: 'Hành vi độc lập đã được xác minh' });
+    await wf04.voteCaseApi.confirm(voteCase.caseId, confirmation, 'key-confirm');
+    assert.equal(transport.calls.at(-1).path, '/api/v1/admin/user-moderation/cases/case-a/resolve');
+    for (const scoreStatus of ['Pending', 'Credited', 'Reversed']) {
+      transport.reply = () => ({ data: { ...pending, scoreStatus } });
+      assert.equal((await wf04.voteCaseApi.read('case-a')).scoreStatus, scoreStatus);
+    }
+    assert.match(wf04.wf04Error(new ApiError(409, { code: 'VOTE_CASE_EVIDENCE_CHANGED' })), /Bằng chứng đã thay đổi/);
+    assert.match(wf04.wf04Error(new ApiError(422, { code: 'INVALID_VOTE_CASE_EVIDENCE' })), /không hợp lệ/);
+    assert.match(wf04.wf04Error(new ApiError(409, { code: 'SOURCE_NOT_READY' })), /chưa sẵn sàng/);
+    const dialog = fs.readFileSync(path.join(webAdminRoot, 'app/(admin)/admin/bao-cao-nguoi-dung/vote-case-dialog.tsx'), 'utf8');
+    assert.match(dialog, /−6 điểm uy tín/);
+
+    const source = { eventId: 'event-a', subjectUserId: 'user-a', status: 'Credited', version: 9, evidenceRefs: [{ sourceType: 'UserScoreHistory', sourceId: 'history-a' }] };
+    for (const type of ['AccountViolationConfirmed', 'ModerationCaseStandingDeduction', 'NewLocationPublished', 'ExistingLocationEnriched']) {
+      const reverse = wf04.standingReversal({ ...source, type }, 'user-a', decision.reason);
+      assert.deepEqual(reverse, { userId: 'user-a', action: 'ReverseStandingEffect', scoreType: 'AccountStanding', sourceEventId: 'event-a', originalHistoryEntryId: 'history-a', expectedVersion: 9, reason: decision.reason });
+    }
+    assert.throws(() => wf04.standingReversal({ ...source, type: 'AccountViolationConfirmed' }, 'other-user', decision.reason), /chưa có hiệu lực/);
+    const held = { ...source, eventId: 'held-a', status: 'HeldForReview' };
+    assert.deepEqual(wf04.heldEventReview(held, 'Release', decision.reason), { decision: 'Release', expectedVersion: 9, reason: decision.reason, evidenceRefs: source.evidenceRefs });
+    assert.throws(() => wf04.heldEventReview({ ...held, evidenceRefs: [] }, 'Cancel', decision.reason), /bằng chứng/);
+    assert.deepEqual(wf04.appendHeldEvents([held], [held, { ...held, eventId: 'held-b' }]).map((event) => event.eventId), ['held-a', 'held-b']);
+
+    const retries = new wf04.MutationAttempt();
+    let originalKey;
+    let replayKey;
+    await assert.rejects(retries.run('confirm', confirmation, async (key) => { originalKey = key; throw new TypeError('connection lost'); }), TypeError);
+    assert.equal(await retries.run('confirm', confirmation, async (key) => { replayKey = key; return true; }), true);
+    assert.equal(replayKey, originalKey);
+    assert.match(originalKey, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
+    let newKey;
+    let release;
+    const unfinished = retries.run('confirm', { ...confirmation, reason: 'Changed logical decision' }, async (key) => {
+      newKey = key;
+      return new Promise((resolve) => { release = resolve; });
+    });
+    assert.equal(await retries.run('confirm', confirmation, () => assert.fail('duplicate send')), undefined);
+    release(true);
+    await unfinished;
+    assert.notEqual(newKey, originalKey);
+    console.log('  WF04 Admin metrics, moderation, reversal, review, and exact-retry fixtures passed.');
+  } finally {
+    delete globalThis[fixtureKey];
+  }
 }

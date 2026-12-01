@@ -4,6 +4,7 @@ import {
 import { runTestImageAdapterTests } from '../src/features/contribution/__tests__/testImageAdapter.test.ts';
 import { runTagReviewTests } from '../src/features/contribution/__tests__/tagReview.test.ts';
 import { runDiscoveryFilterTests } from '../src/features/discovery/__tests__/discoveryFilter.test.ts';
+import { runWf04Tests } from './wf04-unit-tests.mjs';
 
 console.log('====================================================');
 console.log('RUNNING CI-SAFE MOBILE UNIT TESTS');
@@ -17,6 +18,7 @@ try {
   runTagReviewTests();
   console.log('');
   runDiscoveryFilterTests();
+  await runWf04Tests();
   console.log('\nAll CI-safe mobile unit tests passed.');
 } catch (error) {
   console.error('\nUnit test suite failed:', error);

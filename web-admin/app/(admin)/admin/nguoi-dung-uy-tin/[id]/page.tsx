@@ -22,6 +22,7 @@ import {
   type AdminUserActivity360,
 } from "@/entities/community-moderation";
 import { apiRequest } from "@/shared/api/api-client";
+import { getAdminMetrics, wf04Error } from "@/entities/community-moderation/api/wf04";
 import { Badge } from "@/shared/ui/badge";
 import { Button } from "@/shared/ui/button";
 import { Card } from "@/shared/ui/card";
@@ -37,7 +38,7 @@ interface AdminUserDetailResponse {
   profileVersion: number;
   createdAt: string;
   accountStandingScore: number;
-  contributionAccuracyRate?: number | null;
+  contributionAccuracyRate: number | null;
   reputationPoints: number;
 }
 
@@ -46,7 +47,10 @@ type DetailTab = "submissions" | "comments" | "reports" | "scores";
 export default function UserProfileDetailPage() {
   const params = useParams<{ id: string }>();
   const userId = params?.id ?? "";
+  return <UserProfileDetail key={userId} userId={userId} />;
+}
 
+function UserProfileDetail({ userId }: { userId: string }) {
   const [profile, setProfile] = useState<AdminUserDetailResponse | null>(null);
   const [activity, setActivity] = useState<AdminUserActivity360 | null>(null);
   const [loading, setLoading] = useState(true);
@@ -62,20 +66,22 @@ export default function UserProfileDetailPage() {
     setError(null);
     try {
       const [userRes, actRes] = await Promise.all([
-        apiRequest<AdminUserDetailResponse>(`/api/v1/admin/users/${encodeURIComponent(userId)}`),
+        getAdminMetrics<AdminUserDetailResponse>(userId),
         communityModerationRepository.getUserActivity360(userId),
       ]);
-      setProfile(userRes.data);
+      setProfile(userRes);
       setActivity(actRes.data);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Không thể tải hồ sơ người dùng.");
+      setProfile(null);
+      setError(wf04Error(err));
     } finally {
       setLoading(false);
     }
   }, [userId]);
 
   useEffect(() => {
-    void loadAll();
+    const timer = window.setTimeout(() => void loadAll(), 0);
+    return () => window.clearTimeout(timer);
   }, [loadAll]);
 
   async function toggleStatus() {
@@ -205,7 +211,7 @@ export default function UserProfileDetailPage() {
                 <p className="text-xs font-semibold text-slate-500">Độ chính xác đóng góp</p>
                 <p className="mt-1 text-xl font-extrabold text-slate-950">
                   {typeof profile.contributionAccuracyRate === "number"
-                    ? `${Math.round(profile.contributionAccuracyRate * 100)}%`
+                    ? `${(profile.contributionAccuracyRate * 100).toFixed(1)}%`
                     : "Chưa có"}
                 </p>
               </div>

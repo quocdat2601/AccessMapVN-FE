@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import {
   Award,
   CheckCircle2,
@@ -16,7 +16,8 @@ import {
   UsersRound,
   Vote,
 } from "lucide-react";
-import { ApiError, apiRequest } from "@/shared/api/api-client";
+import { ApiError, apiRequest, getStoredPortalAuth } from "@/shared/api/api-client";
+import { appendHeldEvents, getAdminMetrics, getContributionEvent, heldEventReview, MutationAttempt, standingReversal, validateAdminMetrics, wf04Error, type ContributionEvent } from "@/entities/community-moderation/api/wf04";
 import { Badge } from "@/shared/ui/badge";
 import { Button } from "@/shared/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/shared/ui/card";
@@ -25,7 +26,7 @@ import { Skeleton } from "@/shared/ui/skeleton";
 
 type ActiveTab = "users" | "events" | "votes";
 
-interface ContractBUserItem {
+interface AdminUserItem {
   userId: string;
   name: string;
   email: string;
@@ -36,20 +37,8 @@ interface ContractBUserItem {
   profileVersion: number;
   createdAt: string;
   accountStandingScore: number;
-  contributionAccuracyRate?: number | null;
+  contributionAccuracyRate: number | null;
   reputationPoints: number;
-}
-
-interface LegacyUserItem {
-  id: string;
-  displayName: string;
-  role: string;
-  isActive: boolean;
-  reputationScore: number;
-  reputationTier: string;
-  expPoints: number;
-  contributionsCount: number;
-  reportsCount: number;
 }
 
 interface UnifiedAdminUser {
@@ -61,18 +50,14 @@ interface UnifiedAdminUser {
   accountStandingScore: number;
   contributionAccuracyRate: number | null;
   reputationPoints: number;
-  tierLabel: string;
-  isLegacy: boolean;
 }
 
 interface LeaderboardEntry {
   rank: number;
-  rankBadge?: string | null;
+  rankBadge: string;
   userId: string;
   displayName: string;
   reputationScore: number;
-  reputationTier: string;
-  expPoints: number;
   contributionsCount: number;
 }
 
@@ -129,21 +114,18 @@ interface HeldCommunityVotePage {
   hasMore: boolean;
 }
 
-function standingBandFromScore(score: number): string {
-  if (score >= 40) return "Bình thường";
-  if (score >= 20) return "Hạn chế";
-  return "Bị giới hạn";
-}
-
-function standingBadgeVariant(score: number): "amber" | "teal" | "blue" | "neutral" | "red" {
-  if (score >= 40) return "teal";
-  if (score >= 20) return "amber";
-  return "red";
+function toAdminUser(item: AdminUserItem): UnifiedAdminUser {
+  const current = validateAdminMetrics(item);
+  return {
+    id: current.userId, name: current.name, email: current.email, status: current.status,
+    profileVersion: current.profileVersion, accountStandingScore: current.accountStandingScore,
+    contributionAccuracyRate: current.contributionAccuracyRate, reputationPoints: current.reputationPoints,
+  };
 }
 
 function formatAccuracy(rate: number | null): string {
   if (rate === null || !Number.isFinite(rate)) return "Chưa đủ dữ liệu";
-  const pct = rate <= 1 ? rate * 100 : rate;
+  const pct = rate * 100;
   return `${pct.toFixed(1)}%`;
 }
 
@@ -158,6 +140,7 @@ export default function AdminUsersReputationPage() {
 
   const [users, setUsers] = useState<UnifiedAdminUser[]>([]);
   const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([]);
+  const [leaderboardError, setLeaderboardError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [reloadToken, setReloadToken] = useState(0);
@@ -167,7 +150,6 @@ export default function AdminUsersReputationPage() {
 
   const [selectedUser, setSelectedUser] = useState<UnifiedAdminUser | null>(null);
   const [adjustAction, setAdjustAction] = useState<"ConfirmViolation" | "ReverseStandingEffect" | "RevokeReward" | "RestoreReward">("ConfirmViolation");
-  const [scoreType, setScoreType] = useState<"AccountStanding" | "ReputationPoints">("AccountStanding");
   const [sourceEventId, setSourceEventId] = useState("");
   const [originalHistoryEntryId, setOriginalHistoryEntryId] = useState("");
   const [expectedVersion, setExpectedVersion] = useState("1");
@@ -175,15 +157,22 @@ export default function AdminUsersReputationPage() {
   const [violationCategory, setViolationCategory] = useState("AttributableFalseSubmission");
   const [evidenceSourceType, setEvidenceSourceType] = useState("Submission");
   const [evidenceSourceId, setEvidenceSourceId] = useState("");
-  const [legacyDelta, setLegacyDelta] = useState("5");
   const [reason, setReason] = useState("");
-  const [useLegacyMode, setUseLegacyMode] = useState(false);
 
   const [heldEvents, setHeldEvents] = useState<HeldContributionEventItem[]>([]);
   const [eventsNextCursor, setEventsNextCursor] = useState<string | null>(null);
+  const [loadingMoreEvents, setLoadingMoreEvents] = useState(false);
+  const [reversalSource, setReversalSource] = useState<ContributionEvent>();
+  const [adjustment, setAdjustment] = useState<{ eventId: string; status: string; subject: UnifiedAdminUser; action: typeof adjustAction }>();
+  const [adjustmentError, setAdjustmentError] = useState<string>();
+  const adjustmentAttempt = useRef(new MutationAttempt());
+  const reviewAttempt = useRef(new MutationAttempt());
+  const reviewLookup = useRef<AbortController | null>(null);
+  const pageRequest = useRef<AbortController | null>(null);
   const [selectedEvent, setSelectedEvent] = useState<HeldContributionEventItem | null>(null);
   const [eventDecision, setEventDecision] = useState<"Release" | "Cancel">("Release");
   const [eventReason, setEventReason] = useState("");
+  const [reviewEvidence, setReviewEvidence] = useState<EvidenceRefItem[]>([]);
 
   const [heldVotes, setHeldVotes] = useState<HeldCommunityVoteItem[]>([]);
   const [votePage, setVotePage] = useState(1);
@@ -197,12 +186,15 @@ export default function AdminUsersReputationPage() {
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const triggerReload = useCallback(() => {
+    pageRequest.current?.abort();
+    setLoadingMoreEvents(false);
     setIsLoading(true);
     setReloadToken((prev) => prev + 1);
   }, []);
 
   useEffect(() => {
-    let cancelled = false;
+    const controller = new AbortController();
+    const { signal } = controller;
 
     async function fetchTabData() {
       setIsLoading(true);
@@ -213,84 +205,53 @@ export default function AdminUsersReputationPage() {
           if (statusFilter !== "ALL") params.set("status", statusFilter);
           if (cursor) params.set("cursor", cursor);
 
-          const [usersRes, lbRes] = await Promise.all([
-            apiRequest<Record<string, unknown>>(`/api/v1/admin/users?${params.toString()}`),
-            apiRequest<LeaderboardResponse>("/api/v1/admin/users/leaderboard?limit=10")
-              .catch(() => apiRequest<LeaderboardResponse>("/api/v1/leaderboard?limit=10"))
-              .catch(() => ({ data: { items: [], totalContributors: 0 } })),
+          const [usersResult, boardResult] = await Promise.allSettled([
+            apiRequest<{ items: AdminUserItem[]; nextCursor: string | null }>("/api/v1/admin/users?" + params, { signal }),
+            apiRequest<LeaderboardResponse>("/api/v1/admin/users/leaderboard?limit=10", { signal }),
           ]);
-
-          if (cancelled) return;
-
-          const rawItems = Array.isArray(usersRes.data.items) ? usersRes.data.items : [];
-          const normalized: UnifiedAdminUser[] = rawItems.map((rawItem) => {
-            const item = rawItem as Record<string, unknown>;
-            if (typeof item.userId === "string") {
-              const b = item as unknown as ContractBUserItem;
-              const standing = b.accountStandingScore ?? 50;
-              return {
-                id: b.userId,
-                name: b.name,
-                email: b.email,
-                status: b.status,
-                profileVersion: b.profileVersion ?? 1,
-                accountStandingScore: standing,
-                contributionAccuracyRate: b.contributionAccuracyRate ?? null,
-                reputationPoints: b.reputationPoints ?? 0,
-                tierLabel: standingBandFromScore(standing),
-                isLegacy: false,
-              };
-            }
-            const l = item as unknown as LegacyUserItem;
-            return {
-              id: l.id,
-              name: l.displayName,
-              email: l.role,
-              status: l.isActive ? "Active" : "Disabled",
-              profileVersion: 1,
-              accountStandingScore: 50,
-              contributionAccuracyRate: null,
-              reputationPoints: l.reputationScore ?? 0,
-              tierLabel: standingBandFromScore(50),
-              isLegacy: true,
-            };
-          });
-
-          setUsers(normalized);
-          setNextCursor(typeof usersRes.data.nextCursor === "string" ? usersRes.data.nextCursor : null);
-          setLeaderboard(lbRes.data.items ?? []);
+          if (signal.aborted) return;
+          if (boardResult.status === "fulfilled") {
+            setLeaderboard(boardResult.value.data.items);
+            setLeaderboardError(null);
+          } else {
+            setLeaderboard([]);
+            setLeaderboardError(wf04Error(boardResult.reason));
+          }
+          if (usersResult.status === "rejected") throw usersResult.reason;
+          setUsers(usersResult.value.data.items.map(toAdminUser));
+          setNextCursor(usersResult.value.data.nextCursor);
           setError(null);
         } else if (activeTab === "events") {
           const params = new URLSearchParams({ status: "HeldForReview", limit: "20" });
-          const res = await apiRequest<HeldContributionEventPage>(`/api/v1/admin/contribution-events?${params.toString()}`);
-          if (!cancelled) {
-            setHeldEvents(res.data.items ?? []);
+          const res = await apiRequest<HeldContributionEventPage>(`/api/v1/admin/contribution-events?${params.toString()}`, { signal });
+          if (!signal.aborted) {
+            setHeldEvents(res.data.items);
             setEventsNextCursor(res.data.nextCursor ?? null);
             setError(null);
           }
         } else {
           const res = await apiRequest<HeldCommunityVotePage>(
-            `/api/v1/admin/community-votes?page=${votePage}&pageSize=20`,
+            `/api/v1/admin/community-votes?page=${votePage}&pageSize=20`, { signal },
           );
-          if (!cancelled) {
+          if (!signal.aborted) {
             setHeldVotes(res.data.items ?? []);
             setVoteHasMore(Boolean(res.data.hasMore));
             setError(null);
           }
         }
       } catch (cause) {
-        if (!cancelled) {
-          setError(cause instanceof Error ? cause.message : "Không thể tải dữ liệu quản trị uy tín.");
+        if (!signal.aborted) {
+          setError(wf04Error(cause));
+          if (activeTab === "users") { setUsers([]); setNextCursor(null); }
+          if (activeTab === "events") { setHeldEvents([]); setEventsNextCursor(null); }
         }
       } finally {
-        if (!cancelled) setIsLoading(false);
+        if (!signal.aborted) setIsLoading(false);
       }
     }
 
-    void fetchTabData();
-    return () => {
-      cancelled = true;
-    };
+    const timer = window.setTimeout(() => void fetchTabData(), 0);
+    return () => { window.clearTimeout(timer); controller.abort(); pageRequest.current?.abort(); reviewLookup.current?.abort(); };
   }, [activeTab, search, statusFilter, cursor, votePage, reloadToken]);
 
   async function handleStatusToggleSubmit(event: FormEvent) {
@@ -333,43 +294,19 @@ export default function AdminUsersReputationPage() {
 
   async function handleAdjustSubmit(event: FormEvent) {
     event.preventDefault();
-    if (!selectedUser) return;
+    if (!selectedUser || isSubmitting) return;
 
     setActionError(null);
     setActionSuccess(null);
 
-    if (useLegacyMode || selectedUser.isLegacy) {
-      const parsedDelta = Number(legacyDelta);
-      if (!Number.isFinite(parsedDelta) || parsedDelta === 0) {
-        setActionError("Vui lòng nhập mức điểm điều chỉnh khác 0 (trong khoảng ±100).");
-        return;
-      }
-      setIsSubmitting(true);
-      try {
-        await apiRequest(`/api/v1/admin/users/${selectedUser.id}/reputation-adjustments`, {
-          method: "POST",
-          body: { delta: parsedDelta, reason: reason.trim() },
-        });
-        setActionSuccess(`Đã điều chỉnh điểm uy tín cho ${selectedUser.name}.`);
-        setSelectedUser(null);
-        setReason("");
-        triggerReload();
-      } catch (cause) {
-        setActionError(cause instanceof Error ? cause.message : "Không thể điều chỉnh điểm.");
-      } finally {
-        setIsSubmitting(false);
-      }
+    if (reason.trim().length < 10 || reason.trim().length > 1500) {
+      setActionError("Lý do điều chỉnh phải có 10–1500 ký tự.");
       return;
     }
 
-    if (reason.trim().length < 10) {
-      setActionError("Lý do điều chỉnh phải có ít nhất 10 ký tự.");
-      return;
-    }
-
-    const bodyPayload: Record<string, unknown> = {
+    let bodyPayload: Record<string, unknown> = {
       userId: selectedUser.id,
-      scoreType: adjustAction === "ConfirmViolation" || adjustAction === "ReverseStandingEffect" ? "AccountStanding" : scoreType,
+      scoreType: adjustAction === "ConfirmViolation" || adjustAction === "ReverseStandingEffect" ? "AccountStanding" : "ReputationPoints",
       action: adjustAction,
       expectedVersion: Math.max(1, Number(expectedVersion) || 1),
       reason: reason.trim(),
@@ -388,10 +325,15 @@ export default function AdminUsersReputationPage() {
 
     setIsSubmitting(true);
     try {
-      const res = await apiRequest<{ eventId: string; status: string }>(
-        "/api/v1/admin/reputation-adjustments",
-        { method: "POST", body: bodyPayload },
-      );
+      if (adjustAction === "ReverseStandingEffect") {
+        if (!reversalSource || reversalSource.eventId !== sourceEventId.trim()) throw new Error("Hãy tải sự kiện nguồn hiện tại.");
+        bodyPayload = standingReversal(reversalSource, selectedUser.id, reason);
+      }
+      const res = await adjustmentAttempt.current.run("reputation-adjustment", bodyPayload, (idempotencyKey) =>
+        apiRequest<{ eventId: string; status: string }>("/api/v1/admin/reputation-adjustments", { method: "POST", body: bodyPayload, idempotencyKey }));
+      if (!res) return;
+      setAdjustment({ ...res.data, subject: selectedUser, action: adjustAction });
+      setAdjustmentError(undefined);
       setActionSuccess(`Đã tiếp nhận yêu cầu điều chỉnh (Mã ${res.data.eventId}, trạng thái ${res.data.status}).`);
       setSelectedUser(null);
       setReason("");
@@ -400,8 +342,9 @@ export default function AdminUsersReputationPage() {
       if (cause instanceof ApiError && cause.status === 403) {
         setActionError("Bị từ chối (403): Quản trị viên không được tự điều chỉnh hoặc có xung đột lợi ích với hồ sơ nguồn.");
       } else {
-        setActionError(cause instanceof Error ? cause.message : "Không thể gửi yêu cầu điều chỉnh.");
+        setActionError(wf04Error(cause));
       }
+      if (cause instanceof ApiError && cause.isConcurrencyConflict && adjustAction === "ReverseStandingEffect") setReversalSource(undefined);
     } finally {
       setIsSubmitting(false);
     }
@@ -409,44 +352,115 @@ export default function AdminUsersReputationPage() {
 
   async function handleReviewEventSubmit(event: FormEvent) {
     event.preventDefault();
-    if (!selectedEvent) return;
+    if (!selectedEvent || isSubmitting) return;
     setActionError(null);
     setActionSuccess(null);
 
-    if (eventReason.trim().length < 10) {
-      setActionError("Lý do duyệt sự kiện đóng góp phải dài tối thiểu 10 ký tự.");
-      return;
-    }
-
-    const refs =
-      selectedEvent.evidenceRefs.length > 0
-        ? selectedEvent.evidenceRefs
-        : [{ sourceType: "ContributionEvent", sourceId: selectedEvent.eventId }];
-
     setIsSubmitting(true);
     try {
-      const res = await apiRequest<{ eventId: string; status: string }>(
-        `/api/v1/admin/contribution-events/${encodeURIComponent(selectedEvent.eventId)}/review`,
-        {
-          method: "POST",
-          body: {
-            decision: eventDecision,
-            expectedVersion: selectedEvent.version,
-            reason: eventReason.trim(),
-            evidenceRefs: refs,
-          },
-        },
-      );
+      const body = heldEventReview({ ...selectedEvent, evidenceRefs: reviewEvidence }, eventDecision, eventReason);
+      const res = await reviewAttempt.current.run(selectedEvent.eventId, body, (idempotencyKey) =>
+        apiRequest<{ eventId: string; status: string }>("/api/v1/admin/contribution-events/" + encodeURIComponent(selectedEvent.eventId) + "/review",
+          { method: "POST", body, idempotencyKey }));
+      if (!res) return;
       setActionSuccess(`Đã xử lý sự kiện ${res.data.eventId} (${res.data.status}).`);
       setSelectedEvent(null);
       setEventReason("");
       triggerReload();
     } catch (cause) {
-      setActionError(cause instanceof Error ? cause.message : "Không thể duyệt sự kiện đóng góp.");
+      setActionError(wf04Error(cause));
+      if (cause instanceof ApiError && cause.isConcurrencyConflict) { setSelectedEvent(null); triggerReload(); }
     } finally {
       setIsSubmitting(false);
     }
   }
+
+  async function loadMoreEvents() {
+    if (!eventsNextCursor || pageRequest.current) return;
+    const controller = new AbortController();
+    pageRequest.current = controller;
+    setLoadingMoreEvents(true);
+    setActionError(null);
+    try {
+      const params = new URLSearchParams({ status: "HeldForReview", limit: "20", cursor: eventsNextCursor });
+      const { data } = await apiRequest<HeldContributionEventPage>("/api/v1/admin/contribution-events?" + params, { signal: controller.signal });
+      if (controller.signal.aborted) return;
+      setHeldEvents((previous) => appendHeldEvents(previous, data.items));
+      setEventsNextCursor(data.nextCursor === eventsNextCursor ? null : data.nextCursor ?? null);
+    } catch (cause) {
+      if (!controller.signal.aborted) setActionError(wf04Error(cause));
+    } finally {
+      if (pageRequest.current === controller) { pageRequest.current = null; setLoadingMoreEvents(false); }
+    }
+  }
+
+  async function openReview(id: string, decision: "Release" | "Cancel") {
+    reviewLookup.current?.abort();
+    const controller = new AbortController();
+    reviewLookup.current = controller;
+    setActionError(null);
+    setSelectedEvent(null);
+    try {
+      const { data } = await apiRequest<HeldContributionEventItem>("/api/v1/admin/contribution-events/" + encodeURIComponent(id), { signal: controller.signal });
+      if (controller.signal.aborted) return;
+      if (data.status !== "HeldForReview") throw new Error("Sự kiện không còn ở trạng thái tạm giữ.");
+      setEventDecision(decision);
+      setEventReason("");
+      setReviewEvidence(data.evidenceRefs.length <= 32 ? data.evidenceRefs : []);
+      setSelectedEvent(data);
+    } catch (cause) {
+      if (!controller.signal.aborted) setActionError(wf04Error(cause));
+    }
+  }
+
+  const loadReversalSource = useCallback(async (eventId: string, userId: string, signal?: AbortSignal) => {
+    try {
+      const event = await getContributionEvent(eventId, signal);
+      standingReversal(event, userId, "Xem xét hiệu lực uy tín.");
+      if (!signal?.aborted) { setReversalSource(event); setActionError(null); }
+    } catch (cause) {
+      if (!signal?.aborted) { setReversalSource(undefined); setActionError(wf04Error(cause)); }
+    }
+  }, []);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const eventId = params.get("reversalEvent");
+    const userId = params.get("userId");
+    if (!eventId || !userId) return;
+    const controller = new AbortController();
+    void getAdminMetrics<AdminUserItem>(userId, controller.signal).then(async (account) => {
+      if (controller.signal.aborted) return;
+      setSelectedUser(toAdminUser(account));
+      setAdjustAction("ReverseStandingEffect");
+      setSourceEventId(eventId);
+      await loadReversalSource(eventId, userId, controller.signal);
+    }).catch((cause) => { if (!controller.signal.aborted) setActionError(wf04Error(cause)); });
+    return () => controller.abort();
+  }, [loadReversalSource]);
+
+  const adjustmentId = adjustment?.eventId;
+  const adjustmentStatus = adjustment?.status;
+  useEffect(() => {
+    if (!adjustmentId || adjustmentStatus !== "Pending" || adjustmentError) return;
+    const controller = new AbortController();
+    const sessionId = getStoredPortalAuth()?.sessionId;
+    let timer: number;
+    const poll = async () => {
+      if (controller.signal.aborted || getStoredPortalAuth()?.sessionId !== sessionId) return;
+      try {
+        const event = await getContributionEvent(adjustmentId, controller.signal);
+        if (controller.signal.aborted || getStoredPortalAuth()?.sessionId !== sessionId) return;
+        if (event.status === "Pending") timer = window.setTimeout(poll, 5000);
+        else {
+          setAdjustment((previous) => previous?.eventId === adjustmentId ? { ...previous, status: event.status } : previous);
+          triggerReload();
+        }
+      } catch (cause) { if (!controller.signal.aborted) setAdjustmentError(wf04Error(cause)); }
+    };
+    timer = window.setTimeout(poll, 5000);
+    return () => { window.clearTimeout(timer); controller.abort(); };
+  }, [adjustmentError, adjustmentId, adjustmentStatus, triggerReload]);
 
   async function handleValidateVoteSubmit(event: FormEvent) {
     event.preventDefault();
@@ -633,7 +647,7 @@ export default function AdminUsersReputationPage() {
                           </td>
                           <td className="py-3 px-3 text-right whitespace-nowrap">
                             <div className="font-semibold text-slate-800">{u.accountStandingScore}/100</div>
-                            <Badge variant={standingBadgeVariant(u.accountStandingScore)}>{u.tierLabel}</Badge>
+
                           </td>
                           <td className="py-3 px-3 text-right whitespace-nowrap text-slate-700">
                             {formatAccuracy(u.contributionAccuracyRate)}
@@ -669,8 +683,8 @@ export default function AdminUsersReputationPage() {
                                 className="shrink-0 whitespace-nowrap"
                                 onClick={() => {
                                   setSelectedUser(u);
+                                  setReversalSource(undefined);
                                   setStatusTarget(null);
-                                  setUseLegacyMode(u.isLegacy);
                                   setActionError(null);
                                   setActionSuccess(null);
                                 }}
@@ -752,48 +766,12 @@ export default function AdminUsersReputationPage() {
                       Điều chỉnh uy tín: {selectedUser.name}
                     </h3>
                     <div className="flex items-center gap-2">
-                      {!selectedUser.isLegacy && (
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="outline"
-                          onClick={() => setUseLegacyMode((v) => !v)}
-                        >
-                          {useLegacyMode ? "Chuyển sang điều chỉnh chi tiết" : "Chế độ cộng/trừ điểm nhanh"}
-                        </Button>
-                      )}
                       <Button type="button" size="sm" variant="ghost" onClick={() => setSelectedUser(null)}>
                         Đóng
                       </Button>
                     </div>
                   </div>
 
-                  {useLegacyMode || selectedUser.isLegacy ? (
-                    <div className="grid gap-3 sm:grid-cols-[160px_1fr]">
-                      <div>
-                        <label className="mb-1 block text-xs font-semibold text-slate-600">Mức cộng/trừ (±100)</label>
-                        <input
-                          type="number"
-                          step="1"
-                          min="-100"
-                          max="100"
-                          value={legacyDelta}
-                          onChange={(e) => setLegacyDelta(e.target.value)}
-                          className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm"
-                        />
-                      </div>
-                      <div>
-                        <label className="mb-1 block text-xs font-semibold text-slate-600">Lý do bắt buộc</label>
-                        <input
-                          value={reason}
-                          onChange={(e) => setReason(e.target.value)}
-                          placeholder="VD: Thẩm định bổ sung ảnh chính xác..."
-                          required
-                          className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm"
-                        />
-                      </div>
-                    </div>
-                  ) : (
                     <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                       <div>
                         <label className="mb-1 block text-xs font-semibold text-slate-600">Loại điều chỉnh</label>
@@ -809,17 +787,12 @@ export default function AdminUsersReputationPage() {
                         </select>
                       </div>
                       <div>
-                        <label className="mb-1 block text-xs font-semibold text-slate-600">Loại chỉ số</label>
-                        <select
-                          value={scoreType}
-                          onChange={(e) => setScoreType(e.target.value as typeof scoreType)}
-                          className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm"
-                        >
-                          <option value="AccountStanding">AccountStanding (Uy tín 0–100)</option>
-                          <option value="ReputationPoints">ReputationPoints (Danh vọng xếp hạng)</option>
-                        </select>
+                        <p className="mb-1 text-xs font-semibold text-slate-600">Loại chỉ số</p>
+                        <p className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm">
+                          {adjustAction === "ConfirmViolation" || adjustAction === "ReverseStandingEffect" ? "Uy tín tài khoản" : "Điểm danh vọng"}
+                        </p>
                       </div>
-                      <div>
+                      {adjustAction !== "ReverseStandingEffect" && <div>
                         <label className="mb-1 block text-xs font-semibold text-slate-600">Phiên bản kỳ vọng (ExpectedVersion)</label>
                         <input
                           type="number"
@@ -829,16 +802,22 @@ export default function AdminUsersReputationPage() {
                           className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm"
                         />
                       </div>
+                      }
                       <div>
                         <label className="mb-1 block text-xs font-semibold text-slate-600">SourceEventId (UUID)</label>
                         <input
                           value={sourceEventId}
-                          onChange={(e) => setSourceEventId(e.target.value)}
-                          placeholder="UUID sự kiện gốc..."
+                          onChange={(e) => { setSourceEventId(e.target.value); setReversalSource(undefined); }}
+                          placeholder="Mã từ sự kiện nguồn hoặc vụ việc…"
                           className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm font-mono"
                         />
                       </div>
-                      <div>
+                      {adjustAction === "ReverseStandingEffect" && <div className="space-y-2">
+                        <Button type="button" variant="outline" size="sm" disabled={!sourceEventId.trim() || isSubmitting}
+                          onClick={() => void loadReversalSource(sourceEventId.trim(), selectedUser.id)}>Tải sự kiện nguồn</Button>
+                        {reversalSource && <p className="text-xs text-slate-600">Phiên bản v{reversalSource.version} · {reversalSource.type} · {reversalSource.evidenceRefs.filter((ref) => ref.sourceType === "UserScoreHistory").length} bản ghi điểm</p>}
+                      </div>}
+                      {adjustAction !== "ReverseStandingEffect" && <div>
                         <label className="mb-1 block text-xs font-semibold text-slate-600">OriginalHistoryEntryId (tùy chọn)</label>
                         <input
                           value={originalHistoryEntryId}
@@ -846,7 +825,7 @@ export default function AdminUsersReputationPage() {
                           placeholder="UUID bản ghi lịch sử..."
                           className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm font-mono"
                         />
-                      </div>
+                      </div>}
                       {adjustAction === "ConfirmViolation" ? (
                         <div>
                           <label className="mb-1 block text-xs font-semibold text-slate-600">Loại vi phạm</label>
@@ -909,7 +888,6 @@ export default function AdminUsersReputationPage() {
                         />
                       </div>
                     </div>
-                  )}
 
                   <div className="flex justify-end gap-2">
                     <Button type="button" variant="outline" onClick={() => setSelectedUser(null)}>
@@ -933,7 +911,12 @@ export default function AdminUsersReputationPage() {
               <CardDescription className="mt-0">Cập nhật từ điểm đóng góp đã công bố</CardDescription>
             </CardHeader>
             <CardContent className="space-y-2.5">
-              {leaderboard.length === 0 ? (
+              {leaderboardError ? (
+                <div className="space-y-2 text-sm text-red-700" role="alert">
+                  <p>{leaderboardError}</p>
+                  <Button variant="outline" size="sm" onClick={triggerReload}>Thử lại</Button>
+                </div>
+              ) : leaderboard.length === 0 ? (
                 <p className="text-sm text-slate-500">Chưa có thành viên đủ điều kiện xếp hạng.</p>
               ) : (
                 leaderboard.map((entry) => (
@@ -945,7 +928,7 @@ export default function AdminUsersReputationPage() {
                       <div className="min-w-0">
                         <p className="truncate text-sm font-semibold text-slate-900">{entry.displayName}</p>
                         <p className="text-[11px] text-slate-500">
-                          {entry.rankBadge || `Top${entry.rank}`}
+                          {entry.rankBadge}
                           {entry.contributionsCount > 0 ? ` · ${entry.contributionsCount} nhận định` : " · Điểm danh vọng"}
                         </p>
                       </div>
@@ -961,6 +944,20 @@ export default function AdminUsersReputationPage() {
           </Card>
         </div>
       )}
+
+      {adjustment && <Card className="space-y-2 p-4 text-sm">
+        <p role="status">Điều chỉnh {adjustment.eventId} · {adjustment.status === "Pending" ? "Đang chờ ghi điểm" : adjustment.status === "Credited" ? "Đã ghi nhận" : adjustment.status}</p>
+        {adjustment.status === "Credited" && adjustment.action === "ConfirmViolation" && (
+          <Button variant="outline" size="sm" onClick={() => {
+            setSelectedUser(adjustment.subject);
+            setAdjustAction("ReverseStandingEffect");
+            setSourceEventId(adjustment.eventId);
+            setReason("");
+            void loadReversalSource(adjustment.eventId, adjustment.subject.id);
+          }}>Xem xét hoàn uy tín</Button>
+        )}
+        {adjustmentError && <div className="text-red-700" role="alert">{adjustmentError} <Button size="sm" variant="outline" onClick={() => setAdjustmentError(undefined)}>Thử lại</Button></div>}
+      </Card>}
 
       {activeTab === "events" && (
         <Card>
@@ -1012,10 +1009,7 @@ export default function AdminUsersReputationPage() {
                             <Button
                               size="sm"
                               variant="outline"
-                              onClick={() => {
-                                setSelectedEvent(ev);
-                                setEventDecision("Release");
-                              }}
+                              onClick={() => void openReview(ev.eventId, "Release")}
                             >
                               <ShieldCheck className="size-3.5" />
                               Release
@@ -1023,10 +1017,7 @@ export default function AdminUsersReputationPage() {
                             <Button
                               size="sm"
                               variant="outline"
-                              onClick={() => {
-                                setSelectedEvent(ev);
-                                setEventDecision("Cancel");
-                              }}
+                              onClick={() => void openReview(ev.eventId, "Cancel")}
                             >
                               Cancel
                             </Button>
@@ -1040,7 +1031,7 @@ export default function AdminUsersReputationPage() {
             )}
 
             {eventsNextCursor && (
-              <p className="text-xs text-slate-400">Còn dữ liệu trang kế tiếp (`{eventsNextCursor.slice(0, 12)}...`).</p>
+              <Button variant="outline" size="sm" disabled={loadingMoreEvents} onClick={() => void loadMoreEvents()}>{loadingMoreEvents ? "Đang tải…" : "Tải thêm"}</Button>
             )}
 
             {selectedEvent && (
@@ -1054,8 +1045,21 @@ export default function AdminUsersReputationPage() {
                   </Button>
                 </div>
                 <div>
+                  <ul className="mb-2 text-xs text-slate-600">
+                    {selectedEvent.evidenceRefs.map((ref) => (
+                      <li key={ref.sourceType + ref.sourceId}>
+                        <label className="flex items-center gap-2">
+                          <input type="checkbox" checked={reviewEvidence.includes(ref)} onChange={(event) =>
+                            setReviewEvidence((current) => event.target.checked ? [...current, ref] : current.filter((item) => item !== ref))} />
+                          {ref.sourceType} · {ref.sourceId}
+                        </label>
+                      </li>
+                    ))}
+                  </ul>
                   <label className="mb-1 block text-xs font-semibold text-slate-600">Lý do kiểm duyệt (10–1500 ký tự)</label>
                   <input
+                    minLength={10}
+                    maxLength={1500}
                     value={eventReason}
                     onChange={(e) => setEventReason(e.target.value)}
                     placeholder="Ghi rõ lý do phê duyệt hoặc hủy bỏ sự kiện đóng góp..."

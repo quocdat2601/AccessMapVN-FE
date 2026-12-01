@@ -5,6 +5,7 @@ import type { CapturedContributionMedia, ContributionSubmissionRecord } from './
 const STORAGE_KEY_PREFIX = '@accessmap_pending_submissions_v2_';
 
 let activeUserId: string | null = null;
+let ownerRevision = 0;
 let pendingMedia: CapturedContributionMedia | null = null;
 let submissionHistory: ContributionSubmissionRecord[] = [];
 let hasLoadedFromStorage = false;
@@ -17,6 +18,7 @@ export function setContributionsUserId(userId: string | null): void {
   const next = userId?.trim() || null;
   if (activeUserId === next) return;
   activeUserId = next;
+  ownerRevision += 1;
   submissionHistory = [];
   hasLoadedFromStorage = false;
 }
@@ -33,7 +35,9 @@ export function clearPendingContributionMedia() {
   pendingMedia = null;
 }
 
-export async function loadContributionRecords(forceSync = false): Promise<ContributionSubmissionRecord[]> {
+export async function loadContributionRecords(forceSync = false, expectedOwnerId?: string): Promise<ContributionSubmissionRecord[]> {
+  if (expectedOwnerId !== undefined && expectedOwnerId !== activeUserId) return [];
+  const revision = ownerRevision;
   const storageKey = getStorageKey();
   if (!storageKey) {
     submissionHistory = [];
@@ -43,6 +47,7 @@ export async function loadContributionRecords(forceSync = false): Promise<Contri
   if (hasLoadedFromStorage && !forceSync) return [...submissionHistory];
   try {
     const raw = await AsyncStorage.getItem(storageKey);
+    if (revision !== ownerRevision) return [];
     if (raw) {
       const parsed: ContributionSubmissionRecord[] = JSON.parse(raw);
       // Prune records older than 24 hours to prevent stale local cache from haunting venues
@@ -59,6 +64,7 @@ export async function loadContributionRecords(forceSync = false): Promise<Contri
   } catch {
     // Fallback gracefully to in-memory store
   }
+  if (revision !== ownerRevision) return [];
   hasLoadedFromStorage = true;
   return [...submissionHistory];
 }
@@ -168,7 +174,9 @@ export function updateContributionRecordStatus(
 }
 
 export async function syncPendingSubmissionsWithBackend(): Promise<ContributionSubmissionRecord[]> {
+  const revision = ownerRevision;
   await loadContributionRecords();
+  if (revision !== ownerRevision) return [];
   const pending = submissionHistory.filter((r) => !isTerminalSubmissionStatus(r.status));
   if (pending.length === 0) return [...submissionHistory];
 
@@ -177,6 +185,7 @@ export async function syncPendingSubmissionsWithBackend(): Promise<ContributionS
 
   try {
     const resolved = await Promise.all(ids.map((id) => fetchSubmissionStatus(id)));
+    if (revision !== ownerRevision) return [];
     let changed = false;
     for (const item of resolved) {
       if (!item) continue;

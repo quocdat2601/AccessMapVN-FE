@@ -36,16 +36,6 @@ export interface UserProfile {
   profileVersion: number;
   avatarUrl: string | null;
   role: string;
-  expPoints: number;
-  reputationScore: number;
-  reputationTier: string;
-  contributionsCount: number;
-  reportsCount: number;
-  accountStandingScore: number;
-  contributionAccuracyRate: number | null;
-  correctClaimCount: number;
-  incorrectClaimCount: number;
-  participationStatus: string;
   isGuest: boolean;
 }
 
@@ -258,17 +248,6 @@ interface BackendUserIdentity {
   profileVersion: number;
 }
 
-interface BackendProfileResponse {
-  id: string;
-  displayName?: string;
-  role?: string;
-  expPoints: number;
-  reputationScore: number;
-  reputationTier: string;
-  contributionsCount: number;
-  reportsCount: number;
-}
-
 interface BackendLoginTokensResponse {
   accessToken?: string;
   refreshToken?: string;
@@ -411,25 +390,11 @@ export async function saveUserAccessibilityPreferences(filters: Record<string, u
   }
 }
 
-const DEFAULT_PROFILE_STATS = {
-  expPoints: 0,
-  reputationScore: 0,
-  reputationTier: 'Chưa xếp hạng',
-  contributionsCount: 0,
-  reportsCount: 0,
-  accountStandingScore: 50,
-  contributionAccuracyRate: null as number | null,
-  correctClaimCount: 0,
-  incorrectClaimCount: 0,
-  participationStatus: 'Normal',
-};
-
 export function AuthProvider({ children }: PropsWithChildren) {
   const [session, setSession] = useState<Session | null>(null);
   const [backendUser, setBackendUser] = useState<BackendUserIdentity | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [passwordRecoveryPending, setPasswordRecoveryPending] = useState(false);
-  const [profileStats, setProfileStats] = useState(DEFAULT_PROFILE_STATS);
 
   const applyBackendTokens = useCallback(
     async (tokens: BackendLoginTokensResponse, fallbackEmail = '') => {
@@ -470,7 +435,6 @@ export function AuthProvider({ children }: PropsWithChildren) {
     }
     const hasToken = Boolean(supabaseToken || backendToken);
     if (!hasToken) {
-      setProfileStats(DEFAULT_PROFILE_STATS);
       return;
     }
 
@@ -499,59 +463,22 @@ export function AuthProvider({ children }: PropsWithChildren) {
             profileVersion: typeof me.profileVersion === 'number' ? me.profileVersion : 1,
           });
         }
-        const rep = await apiClient
-          .get<any>('/api/v1/me/reputation', { auth: 'required' })
-          .catch(() => null);
-        if (rep && typeof rep.reputationPoints === 'number') {
-          setProfileStats({
-            expPoints: rep.reputationPoints ?? 0,
-            reputationScore: rep.reputationPoints ?? 0,
-            reputationTier: rep.rankLabel && rep.rankLabel !== 'Unranked' ? rep.rankLabel : 'Chưa xếp hạng',
-            contributionsCount: Number(rep.correctClaimCount ?? 0) + Number(rep.incorrectClaimCount ?? 0),
-            reportsCount: 0,
-            accountStandingScore: typeof rep.accountStandingScore === 'number' ? rep.accountStandingScore : 50,
-            contributionAccuracyRate: typeof rep.contributionAccuracyRate === 'number' ? rep.contributionAccuracyRate : null,
-            correctClaimCount: Number(rep.correctClaimCount ?? 0),
-            incorrectClaimCount: Number(rep.incorrectClaimCount ?? 0),
-            participationStatus: typeof rep.participationStatus === 'string' ? rep.participationStatus : 'Normal',
-          });
-        } else {
-          setProfileStats(DEFAULT_PROFILE_STATS);
-        }
         return;
       } catch (meError) {
         if (meError instanceof ApiError && meError.status === 401) {
           setBackendUser(null);
-          setProfileStats(DEFAULT_PROFILE_STATS);
           return;
         }
-        // Fallback to legacy monorepo backend profile endpoint on 404
       }
 
-      const data = await apiClient.get<BackendProfileResponse>('/api/v1/users/me/profile', {
-        auth: 'required',
-      });
-      setProfileStats({
-        expPoints: data.expPoints ?? 0,
-        reputationScore: data.reputationScore ?? 0,
-        reputationTier: data.reputationTier || 'Chưa xếp hạng',
-        contributionsCount: data.contributionsCount ?? 0,
-        reportsCount: data.reportsCount ?? 0,
-        accountStandingScore: 50,
-        contributionAccuracyRate: null,
-        correctClaimCount: data.contributionsCount ?? 0,
-        incorrectClaimCount: 0,
-        participationStatus: 'Normal',
-      });
     } catch {
-      setProfileStats(DEFAULT_PROFILE_STATS);
+      // Retain the existing identity when the profile read is unavailable.
     }
   }, [session?.access_token]);
 
   useEffect(() => {
     const unsubscribeCleared = subscribeBackendAuthCleared(() => {
       setBackendUser(null);
-      setProfileStats(DEFAULT_PROFILE_STATS);
     });
     return unsubscribeCleared;
   }, []);
@@ -1082,7 +1009,6 @@ export function AuthProvider({ children }: PropsWithChildren) {
       await setStoredBackendTokens(null);
     }
     setBackendUser(null);
-    setProfileStats(DEFAULT_PROFILE_STATS);
     setPasswordRecoveryPending(false);
     if (isSupabaseConfigured) {
       const { error } = await supabase.auth.signOut();
@@ -1127,16 +1053,6 @@ export function AuthProvider({ children }: PropsWithChildren) {
         profileVersion: 1,
         avatarUrl: null,
         role: 'Khách',
-        expPoints: 0,
-        reputationScore: 0,
-        reputationTier: 'Khách',
-        contributionsCount: 0,
-        reportsCount: 0,
-        accountStandingScore: 100,
-        contributionAccuracyRate: null,
-        correctClaimCount: 0,
-        incorrectClaimCount: 0,
-        participationStatus: 'Normal',
         isGuest: true,
       };
     }
@@ -1156,19 +1072,9 @@ export function AuthProvider({ children }: PropsWithChildren) {
       profileVersion: backendUser?.profileVersion ?? 1,
       avatarUrl: user?.user_metadata?.avatar_url || null,
       role: (user?.app_metadata?.role as string) || 'Người dùng đã xác thực',
-      expPoints: profileStats.expPoints,
-      reputationScore: profileStats.reputationScore,
-      reputationTier: profileStats.reputationTier,
-      contributionsCount: profileStats.contributionsCount,
-      reportsCount: profileStats.reportsCount,
-      accountStandingScore: profileStats.accountStandingScore,
-      contributionAccuracyRate: profileStats.contributionAccuracyRate,
-      correctClaimCount: profileStats.correctClaimCount,
-      incorrectClaimCount: profileStats.incorrectClaimCount,
-      participationStatus: profileStats.participationStatus,
       isGuest: false,
     };
-  }, [activeIdentity, backendUser, user, profileStats]);
+  }, [activeIdentity, backendUser, user]);
 
   const value = useMemo<AuthContextValue>(
     () => ({

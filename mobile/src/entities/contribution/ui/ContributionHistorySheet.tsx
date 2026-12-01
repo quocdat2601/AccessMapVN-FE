@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -12,13 +12,13 @@ import {
 import { Image } from 'expo-image';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { apiClient, createUuidV4 } from '@/shared/api/client';
-import { Colors } from '@/shared/theme';
+import { useAuth } from '@/features/auth';
+import { getOwnerReputation, reputationFeedback, withReputationOwner } from '@/features/auth/model/reputation';
+import { useReputationRead } from '@/features/auth/model/useReputationRead';
 import {
   fetchSubmissionStatus,
-  getContributionRecords,
   loadContributionRecords,
   normalizeBackendSubmissionStatus,
-  syncPendingSubmissionsWithBackend,
   updateContributionRecordStatus,
 } from '../model/store';
 import type { ContributionSubmissionRecord } from '../model/types';
@@ -59,41 +59,42 @@ function formatFeatureTag(tag: string): string {
   return FEATURE_LABEL_MAP[tag] ?? tag;
 }
 
-export function ContributionHistorySheet({ visible, onClose }: ContributionHistorySheetProps) {
+export function ContributionHistorySheet(props: ContributionHistorySheetProps) {
+  const { user } = useAuth();
+  return <ContributionHistory key={user?.id ?? 'guest'} {...props} />;
+}
+
+function ContributionHistory({ visible, onClose }: ContributionHistorySheetProps) {
+  const { state: reputation, reload: reloadReputation, userId } = useReputationRead(getOwnerReputation, visible);
+  const ownerRep = reputation.data;
   const [items, setItems] = useState<ContributionSubmissionRecord[]>([]);
-  const [ownerRep, setOwnerRep] = useState<{
-    reputationPoints: number;
-    accountStandingScore: number;
-    rankLabel: string;
-  } | null>(null);
   const [failedThumbs, setFailedThumbs] = useState<Record<string, boolean>>({});
   const [isLoading, setIsLoading] = useState(false);
   const [actionInProgressId, setActionInProgressId] = useState<string | null>(null);
 
-  const fetchRecords = async () => {
+  const [historyError, setHistoryError] = useState(false);
+  const request = useRef<AbortController | null>(null);
+  const fetchRecords = useCallback(async () => {
+    if (!visible || !userId) return;
+    request.current?.abort();
+    const controller = new AbortController();
+    request.current = controller;
+    const { signal } = controller;
     setIsLoading(true);
-    const local = await loadContributionRecords();
-    const localMap = new Map(local.map((r) => [r.id, r]));
+    setHistoryError(false);
+    setItems([]);
 
     try {
-      const [res, rep] = await Promise.all([
-        apiClient.get<any>('/api/v1/submissions/mine', { auth: 'required' }),
-        apiClient.get<any>('/api/v1/me/reputation', { auth: 'required' }).catch(() => null),
-      ]);
-      if (rep && typeof rep.reputationPoints === 'number') {
-        setOwnerRep({
-          reputationPoints: Number(rep.reputationPoints ?? 0),
-          accountStandingScore: Number(rep.accountStandingScore ?? 50),
-          rankLabel: typeof rep.rankLabel === 'string' ? rep.rankLabel : 'Unranked',
-        });
-      }
-
-      const rows: any[] = Array.isArray(res)
-        ? res
-        : Array.isArray(res?.items)
-          ? res.items
-          : [];
-      if (rows.length > 0) {
+      const { records, failed } = await withReputationOwner(userId, signal, async () => {
+        const local = await loadContributionRecords(false, userId);
+        const localMap = new Map(local.map((r) => [r.id, r]));
+        const res = await apiClient.get<any>('/api/v1/submissions/mine', { auth: 'required', signal }).catch(() => null);
+        if (res === null) return { records: local, failed: true };
+        const rows: any[] = Array.isArray(res)
+          ? res
+          : Array.isArray(res?.items)
+            ? res.items
+            : [];
         const mapped: ContributionSubmissionRecord[] = rows.map((r) => {
           const id = String(r.submissionId || r.id || r.submission_code || '');
           const localItem = localMap.get(id);
@@ -134,7 +135,7 @@ export function ContributionHistorySheet({ visible, onClose }: ContributionHisto
             textDescription: r.text_description || r.textDescription || localItem?.textDescription,
             status,
             confidenceScore: Number(r.confidence_score ?? r.confidenceScore ?? localItem?.confidenceScore ?? 0),
-            pointsAwarded: r.points_awarded ?? r.pointsAwarded ?? localItem?.pointsAwarded ?? 0,
+            pointsAwarded: 0,
             createdAt: r.createdAt
               ? new Date(r.createdAt).getTime()
               : r.created_at
@@ -146,7 +147,7 @@ export function ContributionHistorySheet({ visible, onClose }: ContributionHisto
           };
         });
 
-        const enriched = await Promise.all(
+        const records = await Promise.all(
           mapped.map(async (item) => {
             if (item.status === 'AwaitingMoreInfo' && !item.moderatorNote) {
               const detail = await fetchSubmissionStatus(item.id);
@@ -157,41 +158,33 @@ export function ContributionHistorySheet({ visible, onClose }: ContributionHisto
             return item;
           })
         );
-
-        for (const item of enriched) {
-          updateContributionRecordStatus(item.id, {
-            status: item.status,
-            submissionCode: item.submissionCode,
-            revision: item.revision,
-            resubmissionCount: item.resubmissionCount,
-            moderatorNote: item.moderatorNote,
-          });
-        }
-
-        setFailedThumbs({});
-        setItems(enriched);
-        return;
+        return { records: records.length ? records : local, failed: false };
+      });
+      if (signal.aborted) return;
+      for (const item of records) {
+        updateContributionRecordStatus(item.id, {
+          status: item.status,
+          submissionCode: item.submissionCode,
+          revision: item.revision,
+          resubmissionCount: item.resubmissionCount,
+          moderatorNote: item.moderatorNote,
+        });
       }
-    } catch {
-      // Fallback to local storage
-    } finally {
-      setIsLoading(false);
-    }
 
-    const finalItems = local.length > 0 ? local : getContributionRecords();
-    setFailedThumbs({});
-    setItems(finalItems);
-  };
+      setFailedThumbs({});
+      setItems(records);
+      setHistoryError(failed);
+    } catch {
+      if (!signal.aborted) setHistoryError(true);
+    } finally {
+      if (!signal.aborted) setIsLoading(false);
+    }
+  }, [userId, visible]);
 
   useEffect(() => {
-    if (visible) {
-      void syncPendingSubmissionsWithBackend()
-        .catch(() => undefined)
-        .finally(() => {
-          void fetchRecords();
-        });
-    }
-  }, [visible]);
+    const timer = setTimeout(() => void fetchRecords(), 0);
+    return () => { clearTimeout(timer); request.current?.abort(); };
+  }, [fetchRecords]);
 
   const handleCancelSubmission = (item: ContributionSubmissionRecord) => {
     Alert.alert(
@@ -379,13 +372,12 @@ export function ContributionHistorySheet({ visible, onClose }: ContributionHisto
     }
   };
 
-  const totalExp = items.reduce((sum, item) => sum + item.pointsAwarded, 0);
-  const displayPoints = ownerRep ? ownerRep.reputationPoints : totalExp;
+  const displayPoints = ownerRep?.reputationPoints ?? '—';
   const summaryTitle = ownerRep
     ? ownerRep.rankLabel && ownerRep.rankLabel !== 'Unranked'
       ? `Xếp hạng ${ownerRep.rankLabel} · Uy tín ${ownerRep.accountStandingScore}/100`
       : `Uy tín ${ownerRep.accountStandingScore}/100`
-    : 'Điểm danh vọng đóng góp';
+    : reputationFeedback[reputation.status];
 
   return (
     <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
@@ -404,7 +396,10 @@ export function ContributionHistorySheet({ visible, onClose }: ContributionHisto
             <View style={styles.headerActions}>
               <Pressable
                 style={({ pressed }) => [styles.closeBtn, pressed && styles.pressed]}
-                onPress={() => void fetchRecords()}
+                onPress={() => {
+                  void fetchRecords();
+                  void reloadReputation();
+                }}
                 disabled={isLoading}
                 accessibilityRole="button"
                 accessibilityLabel="Làm mới danh sách hồ sơ"
@@ -440,7 +435,7 @@ export function ContributionHistorySheet({ visible, onClose }: ContributionHisto
               </View>
             </View>
             <View style={styles.expBadge}>
-              <Text style={styles.expVal}>+{displayPoints}</Text>
+              <Text style={styles.expVal}>{displayPoints}</Text>
               <Text style={styles.expUnit}>ĐIỂM</Text>
             </View>
           </View>
@@ -451,6 +446,7 @@ export function ContributionHistorySheet({ visible, onClose }: ContributionHisto
             contentContainerStyle={styles.listContent}
             showsVerticalScrollIndicator={false}
           >
+            {historyError && <Text style={styles.summaryTier} accessibilityLiveRegion="polite">Không thể tải hồ sơ. Vui lòng thử lại.</Text>}
             {isLoading ? (
               <View style={styles.loadingBox}>
                 <ActivityIndicator size="small" color="#004F58" />
@@ -515,9 +511,6 @@ export function ContributionHistorySheet({ visible, onClose }: ContributionHisto
 
                         <View style={styles.statusRow}>
                           {renderStatusBadge(item.status)}
-                          {item.pointsAwarded > 0 && (
-                            <Text style={styles.itemExp}>+{item.pointsAwarded} điểm</Text>
-                          )}
                         </View>
                       </View>
                     </View>
