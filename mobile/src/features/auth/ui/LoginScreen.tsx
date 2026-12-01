@@ -393,26 +393,22 @@ export default function LoginScreen() {
     }
   };
 
-  const sendRegChallenge = async (targetChannel: OtpChannel) => {
+  const sendRegChallenge = async (_targetChannel: OtpChannel = 'Email') => {
+    const resolvedChannel: OtpChannel = 'Email';
     const nameErr = validateNameRule(fullName);
     const emailErr = validateEmailRule(email);
-    const normalizedPhone = normalizeVietnamPhone(phone);
-    const phoneErr = normalizedPhone
-      ? null
-      : 'Số điện thoại Việt Nam chưa hợp lệ (VD: 0912345678).';
     const pwErr = validatePasswordRule(password);
     const confirmErr = password !== confirmPassword ? 'Mật khẩu xác nhận không trùng khớp.' : null;
 
     setFieldErrors({
       fullName: nameErr,
       email: emailErr,
-      phone: phoneErr,
       password: pwErr,
       confirmPassword: confirmErr,
     });
 
-    if (nameErr || emailErr || phoneErr || pwErr || confirmErr || !normalizedPhone) {
-      setErrorMessage(nameErr || emailErr || phoneErr || pwErr || confirmErr);
+    if (nameErr || emailErr || pwErr || confirmErr) {
+      setErrorMessage(nameErr || emailErr || pwErr || confirmErr);
       return;
     }
 
@@ -425,21 +421,17 @@ export default function LoginScreen() {
       const created = await startRegistrationChallenge({
         name: cleanName,
         email: cleanEmail,
-        phone: normalizedPhone,
-        channel: targetChannel,
+        channel: resolvedChannel,
       });
-      setChannel(targetChannel);
+      setChannel(resolvedChannel);
       setChallenge(created);
-      setOtpDestination(targetChannel === 'Email' ? cleanEmail : normalizedPhone);
+      setOtpDestination(cleanEmail);
       setOtpCode('');
       setRegStep('otp');
       setNowMs(Date.now());
     } catch (error) {
       const msg = error instanceof Error ? error.message : 'Không thể gửi mã xác thực OTP.';
       setErrorMessage(msg);
-      if (targetChannel === 'Sms' && msg.includes('tạm thời không khả dụng')) {
-        setSuggestEmailFallback(true);
-      }
     } finally {
       setIsSubmitting(false);
     }
@@ -500,17 +492,8 @@ export default function LoginScreen() {
     setForgotOtpCode('');
     setForgotCooldownUntil(null);
     const trimmed = loginIdentifier.trim();
-    if (trimmed) {
-      setForgotIdentifier(trimmed);
-      if (!trimmed.includes('@') && normalizeVietnamPhone(trimmed)) {
-        setForgotChannel('Phone');
-      } else {
-        setForgotChannel('Email');
-      }
-    } else {
-      setForgotIdentifier('');
-      setForgotChannel('Email');
-    }
+    setForgotIdentifier(trimmed.includes('@') ? trimmed : '');
+    setForgotChannel('Email');
     setFieldErrors({});
     resetMessages();
     triggerHaptic(20);
@@ -1070,42 +1053,7 @@ export default function LoginScreen() {
                             </View>
                           </TouchableOpacity>
 
-                          <TouchableOpacity
-                            accessibilityRole="radio"
-                            accessibilityState={{ checked: forgotChannel === 'Phone' }}
-                            activeOpacity={0.85}
-                            onPress={() => {
-                              setForgotChannel('Phone');
-                              setFieldErrors({});
-                              resetMessages();
-                            }}
-                            style={[
-                              styles.channelCard,
-                              forgotChannel === 'Phone' && styles.channelCardActive,
-                            ]}
-                          >
-                            <View
-                              style={[
-                                styles.radioDot,
-                                forgotChannel === 'Phone' && styles.radioDotActive,
-                              ]}
-                            >
-                              {forgotChannel === 'Phone' ? (
-                                <View style={styles.radioDotInner} />
-                              ) : null}
-                            </View>
-                            <Ionicons
-                              name="call-outline"
-                              size={19}
-                              color={forgotChannel === 'Phone' ? '#004E58' : '#64748B'}
-                            />
-                            <View style={{ flex: 1 }}>
-                              <Text style={styles.channelTitle}>Số điện thoại</Text>
-                              <Text style={styles.channelDesc}>
-                                Khôi phục tài khoản đăng ký bằng SĐT
-                              </Text>
-                            </View>
-                          </TouchableOpacity>
+                          {/* Tạm ẩn khôi phục bằng SMS/SĐT để tránh phát sinh chi phí SMS OTP */}
                         </View>
                       </View>
 
@@ -1506,7 +1454,7 @@ export default function LoginScreen() {
                             setEmail(text);
                             setFieldError('email', null);
                           }}
-                          onSubmitEditing={() => phoneRef.current?.focus()}
+                          onSubmitEditing={() => regPasswordRef.current?.focus()}
                           placeholder="name@example.com"
                           placeholderTextColor="#8A9695"
                           returnKeyType="next"
@@ -1520,43 +1468,7 @@ export default function LoginScreen() {
                       ) : null}
                     </View>
 
-                    <View style={styles.fieldGroup}>
-                      <Text style={styles.label}>Số điện thoại Việt Nam *</Text>
-                      <View
-                        style={[styles.inputShell, fieldErrors.phone ? styles.inputShellError : null]}
-                      >
-                        <View style={styles.phonePrefixBadge}>
-                          <Text style={styles.phonePrefixText}>+84</Text>
-                        </View>
-                        <TextInput
-                          ref={phoneRef}
-                          accessibilityLabel="Số điện thoại Việt Nam"
-                          autoComplete="tel"
-                          keyboardType="phone-pad"
-                          onBlur={() => {
-                            const normalized = normalizeVietnamPhone(phone);
-                            setFieldError(
-                              'phone',
-                              normalized ? null : 'Số điện thoại Việt Nam chưa hợp lệ.'
-                            );
-                          }}
-                          onChangeText={(text) => {
-                            setPhone(text);
-                            setFieldError('phone', null);
-                          }}
-                          onSubmitEditing={() => regPasswordRef.current?.focus()}
-                          placeholder="0912 345 678"
-                          placeholderTextColor="#8A9695"
-                          returnKeyType="next"
-                          selectionColor={branding.colors.primary}
-                          style={styles.input}
-                          value={phone}
-                        />
-                      </View>
-                      {fieldErrors.phone ? (
-                        <Text style={styles.inlineError}>{fieldErrors.phone}</Text>
-                      ) : null}
-                    </View>
+                    {/* Tạm bỏ trường nhập SĐT khi đăng ký để đồng bộ tắt SMS OTP */}
 
                     <View style={styles.fieldGroup}>
                       <Text style={styles.label}>Mật khẩu *</Text>
@@ -1661,67 +1573,12 @@ export default function LoginScreen() {
                       ) : null}
                     </View>
 
-                    <View style={styles.fieldGroup}>
-                      <Text style={styles.label}>Chọn kênh nhận mã xác thực OTP</Text>
-                      <TouchableOpacity
-                        accessibilityRole="radio"
-                        accessibilityState={{ checked: channel === 'Email' }}
-                        activeOpacity={0.85}
-                        onPress={() => {
-                          setChannel('Email');
-                          setSuggestEmailFallback(false);
-                        }}
-                        style={[styles.channelCard, channel === 'Email' && styles.channelCardActive]}
-                      >
-                        <View style={[styles.radioDot, channel === 'Email' && styles.radioDotActive]}>
-                          {channel === 'Email' ? <View style={styles.radioDotInner} /> : null}
-                        </View>
-                        <Ionicons
-                          name="mail-unread-outline"
-                          size={19}
-                          color={channel === 'Email' ? '#004E58' : '#64748B'}
-                        />
-                        <View style={{ flex: 1 }}>
-                          <View style={styles.channelTitleRow}>
-                            <Text style={styles.channelTitle}>Qua địa chỉ Email</Text>
-                            <View style={styles.recommendedPill}>
-                              <Text style={styles.recommendedPillText}>Khuyên dùng</Text>
-                            </View>
-                          </View>
-                          <Text style={styles.channelDesc}>Gửi mã xác thực tới hòm thư cá nhân</Text>
-                        </View>
-                      </TouchableOpacity>
-
-                      <TouchableOpacity
-                        accessibilityRole="radio"
-                        accessibilityState={{ checked: channel === 'Sms' }}
-                        activeOpacity={0.85}
-                        onPress={() => {
-                          setChannel('Sms');
-                          setSuggestEmailFallback(false);
-                        }}
-                        style={[styles.channelCard, channel === 'Sms' && styles.channelCardActive]}
-                      >
-                        <View style={[styles.radioDot, channel === 'Sms' && styles.radioDotActive]}>
-                          {channel === 'Sms' ? <View style={styles.radioDotInner} /> : null}
-                        </View>
-                        <Ionicons
-                          name="chatbox-ellipses-outline"
-                          size={19}
-                          color={channel === 'Sms' ? '#004E58' : '#64748B'}
-                        />
-                        <View style={{ flex: 1 }}>
-                          <Text style={styles.channelTitle}>Qua tin nhắn SMS</Text>
-                          <Text style={styles.channelDesc}>Nhận tức thì qua số điện thoại di động</Text>
-                        </View>
-                      </TouchableOpacity>
-                    </View>
-
+                    {/* Tạm bỏ chọn kênh SMS; mặc định gửi mã xác thực OTP qua Email */}
                     <TouchableOpacity
                       accessibilityRole="button"
                       activeOpacity={0.85}
                       disabled={isSubmitting || !isConfigured}
-                      onPress={() => void sendRegChallenge(channel)}
+                      onPress={() => void sendRegChallenge('Email')}
                       style={[
                         styles.primaryButton,
                         (isSubmitting || !isConfigured) && styles.disabledButton,
@@ -1848,19 +1705,19 @@ export default function LoginScreen() {
                       </TouchableOpacity>
                     </View>
 
-                    <TouchableOpacity
-                      accessibilityRole="button"
-                      disabled={isSubmitting}
-                      onPress={() => void sendRegChallenge(channel === 'Sms' ? 'Email' : 'Sms')}
-                      style={styles.switchChannelBtn}
-                    >
-                      <Ionicons name="swap-horizontal" size={16} color="#006874" />
-                      <Text style={styles.switchChannelText}>
-                        {channel === 'Sms'
-                          ? 'Đổi phương thức nhận qua Email'
-                          : 'Đổi phương thức nhận qua SMS'}
-                      </Text>
-                    </TouchableOpacity>
+                    {channel === 'Sms' ? (
+                      <TouchableOpacity
+                        accessibilityRole="button"
+                        disabled={isSubmitting}
+                        onPress={() => void sendRegChallenge('Email')}
+                        style={styles.switchChannelBtn}
+                      >
+                        <Ionicons name="swap-horizontal" size={16} color="#006874" />
+                        <Text style={styles.switchChannelText}>
+                          Đổi phương thức nhận qua Email
+                        </Text>
+                      </TouchableOpacity>
+                    ) : null}
 
                     <TouchableOpacity
                       accessibilityRole="button"
@@ -2020,66 +1877,67 @@ export default function LoginScreen() {
                 </View>
               </View>
 
-              <View style={styles.fieldGroup}>
-                <Text style={styles.label}>
-                  Số điện thoại nhận mã OTP{' '}
-                  {googleProfile?.requiredFields.includes('phone') ? '*' : '(không bắt buộc)'}
-                </Text>
-                <View style={styles.phoneSendRow}>
-                  <View style={[styles.inputShell, { flex: 1 }]}>
-                    <View style={styles.phonePrefixBadge}>
-                      <Text style={styles.phonePrefixText}>+84</Text>
+              {googleProfile?.requiredFields.includes('phone') ? (
+                <>
+                  <View style={styles.fieldGroup}>
+                    <Text style={styles.label}>Số điện thoại nhận mã OTP *</Text>
+                    <View style={styles.phoneSendRow}>
+                      <View style={[styles.inputShell, { flex: 1 }]}>
+                        <View style={styles.phonePrefixBadge}>
+                          <Text style={styles.phonePrefixText}>+84</Text>
+                        </View>
+                        <TextInput
+                          accessibilityLabel="Số điện thoại nhận mã OTP"
+                          keyboardType="phone-pad"
+                          onChangeText={setGooglePhone}
+                          placeholder="0988 123 456"
+                          placeholderTextColor="#8A9695"
+                          style={styles.input}
+                          value={googlePhone}
+                        />
+                      </View>
+                      <TouchableOpacity
+                        accessibilityRole="button"
+                        disabled={googleSendingOtp || googleOtpResendSec > 0}
+                        onPress={() => void handleSendGooglePhoneOtp()}
+                        style={[
+                          styles.sendOtpMiniBtn,
+                          (googleSendingOtp || googleOtpResendSec > 0) && styles.disabledButton,
+                        ]}
+                      >
+                        {googleSendingOtp ? (
+                          <ActivityIndicator color="#004E58" size="small" />
+                        ) : (
+                          <Text style={styles.sendOtpMiniText}>
+                            {googleOtpResendSec > 0
+                              ? `${googleOtpResendSec}s`
+                              : googlePhoneChallenge
+                                ? 'Gửi lại'
+                                : 'Gửi mã'}
+                          </Text>
+                        )}
+                      </TouchableOpacity>
                     </View>
-                    <TextInput
-                      accessibilityLabel="Số điện thoại nhận mã OTP"
-                      keyboardType="phone-pad"
-                      onChangeText={setGooglePhone}
-                      placeholder="0988 123 456"
-                      placeholderTextColor="#8A9695"
-                      style={styles.input}
-                      value={googlePhone}
-                    />
                   </View>
-                  <TouchableOpacity
-                    accessibilityRole="button"
-                    disabled={googleSendingOtp || googleOtpResendSec > 0}
-                    onPress={() => void handleSendGooglePhoneOtp()}
-                    style={[
-                      styles.sendOtpMiniBtn,
-                      (googleSendingOtp || googleOtpResendSec > 0) && styles.disabledButton,
-                    ]}
-                  >
-                    {googleSendingOtp ? (
-                      <ActivityIndicator color="#004E58" size="small" />
-                    ) : (
-                      <Text style={styles.sendOtpMiniText}>
-                        {googleOtpResendSec > 0
-                          ? `${googleOtpResendSec}s`
-                          : googlePhoneChallenge
-                            ? 'Gửi lại'
-                            : 'Gửi mã'}
-                      </Text>
-                    )}
-                  </TouchableOpacity>
-                </View>
-              </View>
 
-              {googlePhoneChallenge ? (
-                <View style={styles.fieldGroup}>
-                  <View style={styles.googleOtpMetaRow}>
-                    <Text style={styles.label}>Mã OTP 6 chữ số *</Text>
-                    <Text style={styles.countdownText}>
-                      {googleOtpExpiresSec > 0
-                        ? `Hiệu lực ${formatMmSs(googleOtpExpiresSec)}`
-                        : 'Hết hạn'}
-                    </Text>
-                  </View>
-                  <OtpCodeBoxes
-                    label="Mã OTP xác thực số điện thoại Google"
-                    onChangeText={setGooglePhoneOtp}
-                    value={googlePhoneOtp}
-                  />
-                </View>
+                  {googlePhoneChallenge ? (
+                    <View style={styles.fieldGroup}>
+                      <View style={styles.googleOtpMetaRow}>
+                        <Text style={styles.label}>Mã OTP 6 chữ số *</Text>
+                        <Text style={styles.countdownText}>
+                          {googleOtpExpiresSec > 0
+                            ? `Hiệu lực ${formatMmSs(googleOtpExpiresSec)}`
+                            : 'Hết hạn'}
+                        </Text>
+                      </View>
+                      <OtpCodeBoxes
+                        label="Mã OTP xác thực số điện thoại Google"
+                        onChangeText={setGooglePhoneOtp}
+                        value={googlePhoneOtp}
+                      />
+                    </View>
+                  ) : null}
+                </>
               ) : null}
 
               {googleError ? (

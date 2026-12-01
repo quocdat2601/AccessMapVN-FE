@@ -81,8 +81,8 @@ export interface AuthContextValue {
   startRegistrationChallenge(input: {
     name: string;
     email: string;
-    phone: string;
-    channel: 'Email' | 'Sms';
+    phone?: string;
+    channel?: 'Email' | 'Sms';
   }): Promise<RegistrationChallengeResponse>;
   completeRegistration(input: {
     challengeId: string;
@@ -708,18 +708,19 @@ export function AuthProvider({ children }: PropsWithChildren) {
     async (input: {
       name: string;
       email: string;
-      phone: string;
-      channel: 'Email' | 'Sms';
+      phone?: string;
+      channel?: 'Email' | 'Sms';
     }): Promise<RegistrationChallengeResponse> => {
       requireConfiguration();
+      const trimmedPhone = input.phone?.trim();
       try {
         return await apiClient.post<RegistrationChallengeResponse>(
           '/api/v1/auth/registration/challenges',
           {
             name: input.name,
             email: input.email,
-            phone: input.phone,
-            channel: input.channel,
+            ...(trimmedPhone ? { phone: trimmedPhone } : {}),
+            channel: input.channel ?? 'Email',
           },
           { auth: 'none', idempotencyKey: createUuidV4() }
         );
