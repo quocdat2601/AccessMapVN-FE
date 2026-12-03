@@ -10,11 +10,10 @@ import {
   ScrollView,
   StatusBar,
   StyleSheet,
-  Text,
-  TextInput,
   TouchableOpacity,
   View,
 } from 'react-native';
+import { Text, TextInput } from '@/shared/ui/AppText';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
@@ -616,9 +615,9 @@ export default function ProfileScreen({
                 </View>
               </View>
 
-              {/* Sub-box 3: 3 chỉ số độc lập WF-04 */}
+              {/* Sub-box 3: Reputation & Contribution metrics */}
               <View style={[styles.rewardInnerBox, { gap: 8 }]}>
-                <Text style={styles.rewardBoxLabelGray}>3 chỉ số WF-04 độc lập</Text>
+                <Text style={styles.rewardBoxLabelGray}>Chỉ số uy tín &amp; đóng góp</Text>
                 <View style={{ flexDirection: 'row', gap: 8 }}>
                   <View style={{ flex: 1, backgroundColor: '#F8FAFC', borderRadius: 10, padding: 8 }}>
                     <Text style={{ fontSize: 10.5, color: '#64748B', fontWeight: '600' }}>Uy tín tài khoản</Text>
@@ -682,7 +681,9 @@ export default function ProfileScreen({
               <View style={styles.menuIconCircle}>
                 <MaterialCommunityIcons name="account-cog-outline" size={19} color="#334155" />
               </View>
-              <Text style={styles.menuRowLabel}>Cài đặt tài khoản</Text>
+              <Text style={styles.menuRowLabel} numberOfLines={2}>
+                Cài đặt tài khoản
+              </Text>
               <Ionicons name="chevron-forward" size={17} color="#64748B" />
             </TouchableOpacity>
           )}
@@ -700,7 +701,9 @@ export default function ProfileScreen({
             <View style={styles.menuIconCircle}>
               <MaterialCommunityIcons name="shield-check-outline" size={19} color="#334155" />
             </View>
-            <Text style={styles.menuRowLabel}>Quyền riêng tư & Dữ liệu vị trí</Text>
+            <Text style={styles.menuRowLabel} numberOfLines={2}>
+              Quyền riêng tư &amp; Dữ liệu vị trí
+            </Text>
             <Ionicons name="chevron-forward" size={17} color="#64748B" />
           </TouchableOpacity>
 
@@ -717,7 +720,9 @@ export default function ProfileScreen({
             <View style={styles.menuIconCircle}>
               <Ionicons name="document-text-outline" size={18} color="#334155" />
             </View>
-            <Text style={styles.menuRowLabel}>Điều khoản & Tiêu chuẩn tiếp cận</Text>
+            <Text style={styles.menuRowLabel} numberOfLines={2}>
+              Điều khoản &amp; Tiêu chuẩn tiếp cận
+            </Text>
             <Ionicons name="chevron-forward" size={17} color="#64748B" />
           </TouchableOpacity>
 
@@ -973,9 +978,9 @@ export default function ProfileScreen({
 
       <AccessibilityFilterModal
         visible={showProfileFilterModal}
+        mode="profile"
         currentFilters={savedFilters}
         onApply={(next) => void handleSaveAccessibilityProfile(next)}
-        onSaveDefault={(next) => void handleSaveAccessibilityProfile(next)}
         isSavingDefault={isSavingPrefs}
         onClose={() => setShowProfileFilterModal(false)}
       />
@@ -1403,6 +1408,8 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   menuRowLabel: {
+    flex: 1,
+    flexShrink: 1,
     fontSize: 14,
     fontWeight: '600',
     color: '#1E293B',
@@ -1435,6 +1442,7 @@ const styles = StyleSheet.create({
   },
   menuRowLabelRed: {
     flex: 1,
+    flexShrink: 1,
     fontSize: 14,
     fontWeight: '800',
     color: '#B91C1C',

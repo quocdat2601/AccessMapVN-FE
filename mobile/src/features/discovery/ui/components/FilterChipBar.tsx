@@ -2,10 +2,10 @@ import React from 'react';
 import {
   ScrollView,
   StyleSheet,
-  Text,
   TouchableOpacity,
   View,
 } from 'react-native';
+import { Text } from '@/shared/ui/AppText';
 import { Ionicons } from '@expo/vector-icons';
 import { Colors } from '@/shared/theme';
 
@@ -86,6 +86,7 @@ export function FilterChipBar({
             name="accessibility"
             size={16}
             color={isAccessibilityActive ? '#FFFFFF' : Colors.primary}
+            style={styles.chipIcon}
           />
           <Text
             style={[
@@ -190,16 +191,21 @@ const styles = StyleSheet.create({
   badge: {
     marginLeft: 6,
     backgroundColor: '#FFFFFF',
-    width: 18,
-    height: 18,
-    borderRadius: 9,
+    minWidth: 20,
+    height: 20,
+    borderRadius: 10,
+    paddingHorizontal: 5,
     alignItems: 'center',
     justifyContent: 'center',
   },
   badgeText: {
     fontSize: 11,
+    lineHeight: 13,
     fontWeight: '700',
     color: Colors.primary,
+    includeFontPadding: false,
+    textAlign: 'center',
+    textAlignVertical: 'center',
   },
   divider: {
     width: 1,
