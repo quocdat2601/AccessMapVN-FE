@@ -35,6 +35,7 @@ interface TestGalleryPickerButtonProps {
  * Allows picking existing photos/videos from the mobile device to test AI Pre-scan and Verification.
  * Wrapped in __DEV__ guard so it is completely tree-shaken in production.
  */
+// ponytail: kept enabled in Release builds for capstone demo; restore __DEV__ or feature-flag gate before public store release
 export function TestGalleryPickerButton({
   locationId,
   locationName,
@@ -46,11 +47,6 @@ export function TestGalleryPickerButton({
   onMultipleMediaPicked,
 }: TestGalleryPickerButtonProps) {
   const [picking, setPicking] = useState(false);
-
-  // Production safeguard: do not render anything in release builds
-  if (!__DEV__) {
-    return null;
-  }
 
   const handlePickImage = async () => {
     if (picking || disabled) return;
@@ -163,7 +159,7 @@ export function TestGalleryPickerButton({
       onPress={handlePickImage}
       disabled={isButtonDisabled}
       accessibilityRole="button"
-      accessibilityLabel="Chọn ảnh từ thư viện (Test)"
+      accessibilityLabel="Chọn ảnh hoặc video từ thư viện"
       hitSlop={12}
     >
       {picking ? (
@@ -171,9 +167,11 @@ export function TestGalleryPickerButton({
       ) : (
         <MaterialCommunityIcons name="image-multiple-outline" size={22} color="#ffffff" />
       )}
-      <View style={styles.testBadge} pointerEvents="none">
-        <Text style={styles.testBadgeText} allowFontScaling={false} numberOfLines={1}>TEST</Text>
-      </View>
+      {__DEV__ ? (
+        <View style={styles.testBadge} pointerEvents="none">
+          <Text style={styles.testBadgeText} allowFontScaling={false} numberOfLines={1}>TEST</Text>
+        </View>
+      ) : null}
     </Pressable>
   );
 }

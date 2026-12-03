@@ -987,34 +987,32 @@ function ActiveCameraContributionScreen() {
             });
           }}
           leftAction={
-            __DEV__ ? (
-              <TestGalleryPickerButton
-                locationId={targetLocationId}
-                locationName={targetLocationName}
-                targetCoordinates={targetCoords ?? targetPoiCoords}
-                mode={mode}
-                maxSelection={
-                  flow === 'report'
-                    ? 1
-                    : Math.max(1, MAX_SUBMISSION_MEDIA - capturedMediaList.length)
-                }
-                disabled={
-                  isRecording ||
-                  isCapturing ||
-                  (flow !== 'report' && capturedMediaList.length >= MAX_SUBMISSION_MEDIA)
-                }
-                onMediaPicked={(media) => {
-                  startPreScanForMedia(media);
-                }}
-                onMultipleMediaPicked={
-                  flow === 'report'
-                    ? undefined
-                    : (mediaItems) => {
-                        addMediaItems(mediaItems);
-                      }
-                }
-              />
-            ) : null
+            <TestGalleryPickerButton
+              locationId={targetLocationId}
+              locationName={targetLocationName}
+              targetCoordinates={targetCoords ?? targetPoiCoords}
+              mode={mode}
+              maxSelection={
+                flow === 'report'
+                  ? 1
+                  : Math.max(1, MAX_SUBMISSION_MEDIA - capturedMediaList.length)
+              }
+              disabled={
+                isRecording ||
+                isCapturing ||
+                (flow !== 'report' && capturedMediaList.length >= MAX_SUBMISSION_MEDIA)
+              }
+              onMediaPicked={(media) => {
+                startPreScanForMedia(media);
+              }}
+              onMultipleMediaPicked={
+                flow === 'report'
+                  ? undefined
+                  : (mediaItems) => {
+                      addMediaItems(mediaItems);
+                    }
+              }
+            />
           }
         />
 
