@@ -1,4 +1,4 @@
-import * as Notifications from 'expo-notifications';
+import type * as Notifications from 'expo-notifications';
 import { useRouter } from 'expo-router';
 import { useEffect, useRef } from 'react';
 
@@ -8,6 +8,7 @@ import { isWf04Notification, mapBackendNotification } from '../model/notificatio
 import {
   configureForegroundNotificationHandler,
   extractNotificationDataPayload,
+  getNotificationsModule,
   handleForegroundNotification,
   markNotificationRead,
   loadNotificationInbox,
@@ -27,9 +28,11 @@ export function NotificationBootstrap() {
 
   useEffect(() => {
     if (isGuest || !user?.id) return;
+    const NotificationsMod = getNotificationsModule();
+    if (!NotificationsMod) return;
     void registerPushEndpointForCurrentUser(user.id);
 
-    const tokenSub = Notifications.addPushTokenListener((pushToken) => {
+    const tokenSub = NotificationsMod.addPushTokenListener((pushToken) => {
       const nextToken = typeof pushToken?.data === 'string' ? pushToken.data.trim() : '';
       if (nextToken && user?.id) {
         void registerPushEndpointForCurrentUser(user.id, nextToken);
@@ -54,6 +57,9 @@ export function NotificationBootstrap() {
   }, [userId]);
 
   useEffect(() => {
+    const NotificationsMod = getNotificationsModule();
+    if (!NotificationsMod) return;
+
     const controller = new AbortController();
     const navigateFromResponse = async (response: Notifications.NotificationResponse | null) => {
       if (!response) return;
@@ -74,15 +80,15 @@ export function NotificationBootstrap() {
       router.push(mapped.targetRoute as never);
     };
 
-    const receivedSub = Notifications.addNotificationReceivedListener((notification) => {
+    const receivedSub = NotificationsMod.addNotificationReceivedListener((notification) => {
       void handleForegroundNotification(notification);
     });
 
-    const responseSub = Notifications.addNotificationResponseReceivedListener((response) => {
+    const responseSub = NotificationsMod.addNotificationResponseReceivedListener((response) => {
       void navigateFromResponse(response);
     });
 
-    void Notifications.getLastNotificationResponseAsync()
+    void NotificationsMod.getLastNotificationResponseAsync()
       .then((lastResponse) => {
         void navigateFromResponse(lastResponse);
       })

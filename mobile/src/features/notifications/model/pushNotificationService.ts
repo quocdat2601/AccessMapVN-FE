@@ -1,8 +1,35 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import Constants from 'expo-constants';
 import * as Device from 'expo-device';
-import * as Notifications from 'expo-notifications';
+import { requireOptionalNativeModule } from 'expo-modules-core';
+import type * as Notifications from 'expo-notifications';
 import * as TaskManager from 'expo-task-manager';
 import { Platform } from 'react-native';
+
+const isExpoGo =
+  Constants.appOwnership === 'expo' ||
+  (Constants.executionEnvironment as string) === 'storeClient';
+
+type NotificationsModule = typeof import('expo-notifications');
+
+function hasPushTokenNativeModule(): boolean {
+  if (isExpoGo || Platform.OS === 'web') return false;
+  try {
+    return requireOptionalNativeModule('ExpoPushTokenManager') != null;
+  } catch {
+    return false;
+  }
+}
+
+export function getNotificationsModule(): NotificationsModule | null {
+  if (!hasPushTokenNativeModule()) return null;
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    return require('expo-notifications') as NotificationsModule;
+  } catch {
+    return null;
+  }
+}
 
 import { ApiError, apiClient, createUuidV4 } from '@/shared/api/client';
 import { getOwnerReputation, refreshReputationAfterOutcome } from '@/features/auth/model/reputation';
@@ -75,8 +102,10 @@ let registerInFlight: Promise<void> | null = null;
 
 export function configureForegroundNotificationHandler() {
   if (handlerConfigured) return;
+  const NotificationsMod = getNotificationsModule();
+  if (!NotificationsMod) return;
   handlerConfigured = true;
-  Notifications.setNotificationHandler({
+  NotificationsMod.setNotificationHandler({
     handleNotification: async (notification) => {
       const rawData = (notification.request.content.data ?? {}) as Record<string, unknown>;
       const isLocalBanner = rawData._local === '1' || rawData._local === true;
@@ -208,10 +237,12 @@ export async function markAllNotificationsRead() {
 
 export async function ensureAndroidNotificationChannel() {
   if (Platform.OS !== 'android') return;
-  await Notifications.setNotificationChannelAsync(ANDROID_CHANNEL_ID, {
+  const NotificationsMod = getNotificationsModule();
+  if (!NotificationsMod) return;
+  await NotificationsMod.setNotificationChannelAsync(ANDROID_CHANNEL_ID, {
     name: 'Cập nhật báo cáo & đóng góp',
     description: 'Thông báo kết quả kiểm duyệt hồ sơ đóng góp, báo cáo sai lệch và tranh chấp.',
-    importance: Notifications.AndroidImportance.HIGH,
+    importance: NotificationsMod.AndroidImportance.HIGH,
     vibrationPattern: [0, 220, 120, 220],
     lightColor: '#006874',
   }).catch(() => {});
@@ -268,7 +299,9 @@ async function presentMappedNotification(rawData: Record<string, unknown>) {
   if (!inserted || (owner && wf04InboxOwner !== owner)) return;
 
   await ensureAndroidNotificationChannel();
-  await Notifications.scheduleNotificationAsync({
+  const NotificationsMod = getNotificationsModule();
+  if (!NotificationsMod) return;
+  await NotificationsMod.scheduleNotificationAsync({
     content: {
       title: mapped.title,
       body: mapped.body,
@@ -284,7 +317,7 @@ async function presentMappedNotification(rawData: Record<string, unknown>) {
   }).catch(() => {});
 }
 
-if (!TaskManager.isTaskDefined(BACKGROUND_NOTIFICATION_TASK)) {
+if (hasPushTokenNativeModule() && !TaskManager.isTaskDefined(BACKGROUND_NOTIFICATION_TASK)) {
   TaskManager.defineTask(BACKGROUND_NOTIFICATION_TASK, async ({ data, error }) => {
     if (error) return;
     const extracted = extractNotificationDataPayload(data);
@@ -370,22 +403,24 @@ export async function registerPushEndpointForCurrentUser(
 
   registerInFlight = (async () => {
     try {
+      const NotificationsMod = getNotificationsModule();
+      if (!NotificationsMod) return;
       configureForegroundNotificationHandler();
       await ensureAndroidNotificationChannel();
 
-      const currentPerm = await Notifications.getPermissionsAsync();
+      const currentPerm = await NotificationsMod.getPermissionsAsync();
       let finalStatus = currentPerm.status;
       if (finalStatus !== 'granted') {
-        const requested = await Notifications.requestPermissionsAsync();
+        const requested = await NotificationsMod.requestPermissionsAsync();
         finalStatus = requested.status;
       }
       if (finalStatus !== 'granted') return;
 
-      await Notifications.registerTaskAsync(BACKGROUND_NOTIFICATION_TASK).catch(() => {});
+      await NotificationsMod.registerTaskAsync(BACKGROUND_NOTIFICATION_TASK).catch(() => {});
 
       let token = explicitToken?.trim();
       if (!token) {
-        const pushToken = await Notifications.getDevicePushTokenAsync();
+        const pushToken = await NotificationsMod.getDevicePushTokenAsync();
         token = typeof pushToken?.data === 'string' ? pushToken.data.trim() : '';
       }
       if (!token) return;
