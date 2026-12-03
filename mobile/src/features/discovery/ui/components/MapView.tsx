@@ -1,3 +1,4 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import Constants from 'expo-constants';
 import {
   forwardRef,
@@ -51,6 +52,58 @@ if (!isExpoGo && !isWeb) {
 const DEFAULT_STYLE_URL =
   process.env.EXPO_PUBLIC_MAP_STYLE_URL ||
   'https://tiles.openfreemap.org/styles/liberty';
+
+// ponytail: static AsyncStorage cache snapshot of stripped OpenFreeMap style; bump key if upstream schema changes
+const CLEAN_STYLE_CACHE_KEY = '@accessmap_clean_map_style_v1';
+let cachedCleanStyle: string | Record<string, unknown> | null = null;
+let cleanStyleInFlight: Promise<string | Record<string, unknown>> | null = null;
+
+async function loadCleanLibertyStyle(): Promise<string | Record<string, unknown>> {
+  if (cachedCleanStyle) return cachedCleanStyle;
+  if (cleanStyleInFlight) return cleanStyleInFlight;
+
+  cleanStyleInFlight = (async () => {
+    try {
+      const stored = await AsyncStorage.getItem(CLEAN_STYLE_CACHE_KEY);
+      if (stored) {
+        const parsed = JSON.parse(stored) as Record<string, unknown>;
+        if (Array.isArray(parsed?.layers)) {
+          cachedCleanStyle = parsed;
+          return parsed;
+        }
+      }
+    } catch {
+      // Fall through to remote fetch
+    }
+
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 2500);
+    try {
+      const res = await fetch(DEFAULT_STYLE_URL, { signal: controller.signal });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const styleJson = (await res.json()) as { layers?: Record<string, unknown>[] };
+      if (!Array.isArray(styleJson?.layers)) {
+        throw new Error('INVALID_STYLE');
+      }
+      const cleanedStyle: Record<string, unknown> = {
+        ...styleJson,
+        layers: styleJson.layers.filter((layer) => layer?.['source-layer'] !== 'poi'),
+      };
+      cachedCleanStyle = cleanedStyle;
+      void AsyncStorage.setItem(CLEAN_STYLE_CACHE_KEY, JSON.stringify(cleanedStyle)).catch(() => {});
+      return cleanedStyle;
+    } catch {
+      cachedCleanStyle = DEFAULT_STYLE_URL;
+      return DEFAULT_STYLE_URL;
+    } finally {
+      clearTimeout(timeout);
+    }
+  })().finally(() => {
+    cleanStyleInFlight = null;
+  });
+
+  return cleanStyleInFlight;
+}
 
 interface MapViewProps {
   places: PlaceDto[];
@@ -153,6 +206,20 @@ export const MapView = memo(forwardRef<MapViewHandle, MapViewProps>(function Map
   const cameraRef = useRef<any>(null);
   const mapRef = useRef<any>(null);
   const [activeTapPoint, setActiveTapPoint] = useState<{ lng: number; lat: number; name?: string } | null>(null);
+  const [resolvedMapStyle, setResolvedMapStyle] = useState<string | Record<string, unknown> | null>(
+    () => cachedCleanStyle
+  );
+
+  useEffect(() => {
+    if (resolvedMapStyle || !MapLibreGL) return;
+    let active = true;
+    void loadCleanLibertyStyle().then((style) => {
+      if (active) setResolvedMapStyle(style);
+    });
+    return () => {
+      active = false;
+    };
+  }, [resolvedMapStyle]);
   const [initialViewState] = useState(() => ({
     center: [initialRegion.longitude, initialRegion.latitude] as [number, number],
     zoom: initialRegion.zoom,
@@ -785,12 +852,17 @@ export const MapView = memo(forwardRef<MapViewHandle, MapViewProps>(function Map
     else selectedAccentColor = '#ef4444';
   }
 
+  if (!resolvedMapStyle) {
+    return <View style={styles.container} />;
+  }
+
   return (
     <View style={styles.container}>
       <MapLibreGL.Map
         ref={mapRef}
         style={styles.map}
-        mapStyle={DEFAULT_STYLE_URL}
+        mapStyle={resolvedMapStyle as any}
+        androidView="texture"
         logo={false}
         attribution={false}
         compass={false}

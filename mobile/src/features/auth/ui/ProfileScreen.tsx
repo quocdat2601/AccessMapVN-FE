@@ -38,6 +38,7 @@ import {
   loadSavedFavorites,
   setSessionAccessibilityFilters,
   subscribeFavorites,
+  subscribeSessionAccessibilityFilters,
   type SavedFavoritePlace,
 } from '../model/favoritesStorage';
 import { FavoritesModal } from './FavoritesModal';
@@ -153,6 +154,20 @@ export default function ProfileScreen({
       setFavoritesCount(items.length);
     });
   }, []);
+
+  useEffect(() => {
+    const activeUserId = user?.id;
+    if (!activeUserId) return;
+    return subscribeSessionAccessibilityFilters((changedUserId, nextFilters) => {
+      if (changedUserId !== activeUserId) return;
+      const normalized = normalizeAccessibilityFilters(
+        nextFilters as Partial<AccessibilityFilterState>
+      );
+      setSavedFilters((prev) =>
+        JSON.stringify(prev) === JSON.stringify(normalized) ? prev : normalized
+      );
+    });
+  }, [user?.id]);
 
   const handleSaveAccessibilityProfile = useCallback(
     async (filters: AccessibilityFilterState) => {

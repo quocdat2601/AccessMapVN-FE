@@ -195,7 +195,7 @@ async function tryUploadViaBackendIntent(
         },
         ...(hasScopeUuid
           ? { scopeId: captureContext!.scopeId }
-          : { proposedScope: captureContext?.proposedScope ?? { kind: 'BuildingGeneral', label: 'Whole place' } }),
+          : { proposedScope: captureContext?.proposedScope ?? { kind: 'BuildingGeneral', label: 'Toàn địa điểm' } }),
       },
       { auth: 'required' }
     );
@@ -583,7 +583,7 @@ export async function submitContributionToBackend(
           }),
       ...(hasUuidScope
         ? { scopeId: options.scopeId }
-        : { proposedScope: options.proposedScope ?? { kind: 'BuildingGeneral', label: 'Whole place' } }),
+        : { proposedScope: options.proposedScope ?? { kind: 'BuildingGeneral', label: 'Toàn địa điểm' } }),
       textDescription: cleanTextDescription,
       ...(resolvedCorrelationId
         ? { suggestionCorrelationId: resolvedCorrelationId }

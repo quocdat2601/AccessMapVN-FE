@@ -36,6 +36,11 @@ export function useNearbyPlaces(
   const lastCriteriaKeyRef = useRef<string>(criteriaKey);
   const criteriaRef = useRef<DiscoveryCriteriaPayload | undefined>(discoveryCriteria);
   const fetchSeqRef = useRef<number>(0);
+  const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const retryCountRef = useRef<number>(0);
+  const fetchPlacesRef = useRef<
+    ((box: BoundingBox, criteria: DiscoveryCriteriaPayload | undefined, key: string, clearBeforeMerge: boolean) => Promise<void>) | null
+  >(null);
 
   const ensureCache = useCallback((key: string): Map<string, PlaceDto> => {
     if (!cacheRef.current) {
@@ -99,6 +104,11 @@ export function useNearbyPlaces(
               west: box.west - lngSpan * 0.25,
             };
 
+      if (retryTimerRef.current) {
+        clearTimeout(retryTimerRef.current);
+        retryTimerRef.current = null;
+      }
+
       const seq = ++fetchSeqRef.current;
       let clearedForCriteria = !clearBeforeMerge;
       const cache = ensureCache(key);
@@ -144,11 +154,21 @@ export function useNearbyPlaces(
 
         const nextPlaces = Array.from(cache.values());
         warmPlacesByCriteria.set(key, nextPlaces);
+        retryCountRef.current = 0;
         setPlaces(nextPlaces);
       } catch {
         if (seq === fetchSeqRef.current) {
           // Keep existing cached places and retry on next region change
           setError('Không thể tải địa điểm gần đây');
+          // ponytail: fixed 2-retry backoff for cold-start 503 when cache is empty; upgrade to exponential jitter if needed
+          if (cache.size === 0 && retryCountRef.current < 2) {
+            const delayMs = retryCountRef.current === 0 ? 2000 : 4000;
+            retryCountRef.current += 1;
+            retryTimerRef.current = setTimeout(() => {
+              retryTimerRef.current = null;
+              void fetchPlacesRef.current?.(box, criteria, key, clearBeforeMerge);
+            }, delayMs);
+          }
         }
       } finally {
         if (seq === fetchSeqRef.current) {
@@ -158,6 +178,8 @@ export function useNearbyPlaces(
     },
     [ensureCache]
   );
+
+  fetchPlacesRef.current = fetchPlaces;
 
   useEffect(() => {
     criteriaRef.current = discoveryCriteria;
@@ -183,6 +205,13 @@ export function useNearbyPlaces(
       lastFetchedBox.current = null;
       lastFetchCappedRef.current = false;
     }
+
+    return () => {
+      if (retryTimerRef.current) {
+        clearTimeout(retryTimerRef.current);
+        retryTimerRef.current = null;
+      }
+    };
   }, [bbox, criteriaKey, discoveryCriteria, ensureCache, fetchPlaces]);
 
   const refresh = useCallback(() => {
@@ -205,6 +234,8 @@ export function useNearbyPlaces(
     },
     [ensureCache]
   );
+
+  fetchPlacesRef.current = fetchPlaces;
 
   return {
     places,

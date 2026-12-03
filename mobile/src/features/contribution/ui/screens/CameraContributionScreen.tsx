@@ -161,7 +161,7 @@ function ActiveCameraContributionScreen() {
   const [userMeasurements, setUserMeasurements] = useState<UserMeasurementsInput | null>(null);
   const [proposedScope, setProposedScope] = useState<ProposedUploadScope>({
     kind: 'BuildingGeneral',
-    label: 'Whole place',
+    label: 'Toàn địa điểm',
   });
   const [matrixResult, setMatrixResult] = useState<VerificationMatrixResult | null>(null);
 
@@ -675,7 +675,7 @@ function ActiveCameraContributionScreen() {
     setWorkflowStep('camera');
     setMatrixResult(null);
     setUserObservations({});
-    setProposedScope({ kind: 'BuildingGeneral', label: 'Whole place' });
+    setProposedScope({ kind: 'BuildingGeneral', label: 'Toàn địa điểm' });
     setVideoPreviewUri(null);
   }, []);
 

@@ -201,11 +201,13 @@ export function TagReviewScreen({
   const [floorNumberStr, setFloorNumberStr] = useState(
     initialScope?.floorNumber != null ? String(initialScope.floorNumber) : '1'
   );
-  const [scopeLabelStr, setScopeLabelStr] = useState(initialScope?.label ?? '');
+  const [scopeLabelStr, setScopeLabelStr] = useState(
+    initialScope?.label === 'Whole place' ? 'Toàn địa điểm' : (initialScope?.label ?? '')
+  );
 
   const resolvedScope = React.useMemo<ProposedUploadScope>(() => {
     if (scopeKind === 'BuildingGeneral') {
-      return { kind: 'BuildingGeneral', label: scopeLabelStr.trim() || 'Whole place' };
+      return { kind: 'BuildingGeneral', label: scopeLabelStr.trim() || 'Toàn địa điểm' };
     }
     if (scopeKind === 'Entrance') {
       return { kind: 'Entrance', label: scopeLabelStr.trim() || 'Lối vào chính' };

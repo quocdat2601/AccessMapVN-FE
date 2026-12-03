@@ -305,6 +305,8 @@ export function subscribeFavoriteMapFocus(listener: MapFocusListener): () => voi
 }
 
 const sessionFiltersByUser = new Map<string, unknown>();
+type SessionFilterListener = (userId: string, filters: unknown) => void;
+const sessionFilterListeners = new Set<SessionFilterListener>();
 
 export function getSessionAccessibilityFilters<T>(userId: string | null | undefined): T | undefined {
   if (!userId) return undefined;
@@ -314,6 +316,20 @@ export function getSessionAccessibilityFilters<T>(userId: string | null | undefi
 export function setSessionAccessibilityFilters<T>(userId: string | null | undefined, filters: T): void {
   if (!userId) return;
   sessionFiltersByUser.set(userId, filters);
+  sessionFilterListeners.forEach((listener) => {
+    try {
+      listener(userId, filters);
+    } catch {
+      // Ignore individual listener errors
+    }
+  });
+}
+
+export function subscribeSessionAccessibilityFilters(listener: SessionFilterListener): () => void {
+  sessionFilterListeners.add(listener);
+  return () => {
+    sessionFilterListeners.delete(listener);
+  };
 }
 
 export function clearSessionAccessibilityFilters(userId?: string | null): void {

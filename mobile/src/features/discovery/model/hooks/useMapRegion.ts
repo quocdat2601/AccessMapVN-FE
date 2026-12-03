@@ -68,13 +68,13 @@ export function useMapRegion(initialCoords?: { latitude: number; longitude: numb
     if (lat != null && lng != null) {
       const currentZoom = zoom ?? zoomRef.current;
       zoomRef.current = currentZoom;
-      const nextZoomedOut = currentZoom < 13;
+      const nextZoomedOut = currentZoom < 12;
       setIsZoomedOut((prev) => (prev === nextZoomedOut ? prev : nextZoomedOut));
 
       if (north != null && south != null && east != null && west != null) {
         if (timerRef.current) clearTimeout(timerRef.current);
         timerRef.current = setTimeout(() => {
-          if (currentZoom >= 13) {
+          if (currentZoom >= 10) {
             setBbox({ north, east, south, west });
           } else {
             setBbox(null);
@@ -90,9 +90,9 @@ export function useMapRegion(initialCoords?: { latitude: number; longitude: numb
       timerRef.current = null;
     }
     zoomRef.current = zoom;
-    const nextZoomedOut = zoom < 13;
+    const nextZoomedOut = zoom < 12;
     setIsZoomedOut((prev) => (prev === nextZoomedOut ? prev : nextZoomedOut));
-    setBbox(nextZoomedOut ? null : getBoundingBoxFromRegion({ latitude, longitude, zoom }));
+    setBbox(zoom < 10 ? null : getBoundingBoxFromRegion({ latitude, longitude, zoom }));
   }, []);
 
   return { bbox, isZoomedOut, onRegionDidChange, initialRegion, focusCoords };

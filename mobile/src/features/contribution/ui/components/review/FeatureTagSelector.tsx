@@ -437,23 +437,28 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    gap: 8,
     marginBottom: 10,
   },
   titleWrap: {
     flexDirection: 'row',
     alignItems: 'center',
+    flex: 1,
+    minWidth: 0,
     gap: 6,
   },
   title: {
     fontSize: 14,
     fontWeight: '700',
     color: '#0f172a',
+    flexShrink: 1,
   },
   countPill: {
     backgroundColor: '#f1f5f9',
     paddingHorizontal: 8,
     paddingVertical: 3,
     borderRadius: 12,
+    flexShrink: 0,
   },
   countPillText: {
     fontSize: 11,
@@ -471,11 +476,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     paddingVertical: 7,
-    paddingHorizontal: 6,
+    paddingHorizontal: 5,
     borderRadius: 18,
     borderWidth: 1,
     overflow: 'hidden',
-    gap: 4,
+    gap: 3,
   },
   tabPillActive: {
     backgroundColor: '#004e58',
@@ -489,9 +494,10 @@ const styles = StyleSheet.create({
     opacity: 0.8,
   },
   tabPillLabel: {
-    fontSize: 11.5,
+    fontSize: 11,
     fontWeight: '500',
     color: '#475569',
+    flexShrink: 1,
   },
   tabPillLabelActive: {
     color: '#ffffff',
@@ -536,12 +542,11 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
   },
   groupHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
+    flexDirection: 'column',
+    alignItems: 'stretch',
     backgroundColor: '#f8fafc',
     paddingHorizontal: 12,
-    paddingVertical: 8,
+    paddingVertical: 10,
     borderBottomWidth: 1,
     borderBottomColor: '#f1f5f9',
     gap: 8,
@@ -551,11 +556,8 @@ const styles = StyleSheet.create({
   },
   groupHeaderLeft: {
     flexDirection: 'row',
-    alignItems: 'center',
-    flex: 1,
-    minWidth: 0,
+    alignItems: 'flex-start',
     gap: 8,
-    marginRight: 4,
   },
   titleWithBadgeRow: {
     flexDirection: 'row',
@@ -618,6 +620,7 @@ const styles = StyleSheet.create({
   },
   itemInfo: {
     flex: 1,
+    minWidth: 0,
   },
   itemTitleRow: {
     flexDirection: 'row',
@@ -681,6 +684,9 @@ const styles = StyleSheet.create({
     gap: 3,
     borderWidth: 1,
     borderColor: '#e2e8f0',
+    marginLeft: 'auto',
+    alignSelf: 'flex-end',
+    flexShrink: 0,
   },
   triStateBtn: {
     minHeight: 36,

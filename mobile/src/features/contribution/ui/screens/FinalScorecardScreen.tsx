@@ -1480,10 +1480,12 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    gap: 10,
   },
   detailLabel: {
     fontSize: 12,
     color: '#64748b',
+    flexShrink: 0,
   },
   detailValue: {
     fontSize: 12,
@@ -1496,14 +1498,17 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     backgroundColor: '#fef3c7',
     paddingHorizontal: 8,
-    paddingVertical: 2,
+    paddingVertical: 4,
     borderRadius: 10,
     gap: 4,
+    flexShrink: 1,
   },
   expPillText: {
     fontSize: 11,
     fontWeight: '800',
     color: '#b45309',
+    flexShrink: 1,
+    lineHeight: 15,
   },
   bottomBar: {
     position: 'absolute',

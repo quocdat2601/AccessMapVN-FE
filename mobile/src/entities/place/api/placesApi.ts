@@ -256,7 +256,7 @@ async function collectBBoxItems(
     return hasValidArray ? collected : null;
   }
 
-  const radiusMeters = Math.min(5000, Math.max(500, Math.round((latSpan * 111320) / 2)));
+  const radiusMeters = Math.min(15000, Math.max(500, Math.round((latSpan * 111320) / 2)));
   const collected: any[] = [];
   let hasValidPage = false;
   let cursor: string | undefined;
@@ -295,7 +295,7 @@ export async function fetchPlacesInBBox(
   onBatch?: (places: PlaceDto[]) => void
 ): Promise<PlaceDto[]> {
   const DISCOVERY_PAGE_LIMIT = 50;
-  const SEARCH_PAGE_LIMIT = 20;
+  const SEARCH_PAGE_LIMIT = 50;
   const includeUnratedSearch = !(
     discoveryCriteria?.requiredFeatures && discoveryCriteria.requiredFeatures.length > 0
   );
@@ -328,7 +328,7 @@ export async function fetchPlacesInBBox(
       ),
     ];
     if (includeUnratedSearch) {
-      requests.push(collectBBoxItems(bbox, SEARCH_PAGE_LIMIT, fetchSearchPage, 2, emitPageBatch));
+      requests.push(collectBBoxItems(bbox, SEARCH_PAGE_LIMIT, fetchSearchPage, 3, emitPageBatch));
     }
 
     const settled = await Promise.allSettled(requests);

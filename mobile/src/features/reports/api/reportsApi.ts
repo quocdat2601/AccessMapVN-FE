@@ -279,7 +279,7 @@ export async function uploadReportMedia(
         position: { latitude: 10.7736, longitude: 106.7011, accuracyMeters: 5, fixRecordedAt: nowIso },
         locationId,
       },
-      proposedScope: { kind: 'BuildingGeneral', label: 'Whole place' },
+      proposedScope: { kind: 'BuildingGeneral', label: 'Toàn địa điểm' },
     },
     { auth: 'required' }
   );

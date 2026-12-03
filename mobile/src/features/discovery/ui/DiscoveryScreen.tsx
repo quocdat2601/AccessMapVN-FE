@@ -15,6 +15,7 @@ import {
   setSessionAccessibilityFilters,
   subscribeFavoriteMapFocus,
   subscribeFavorites,
+  subscribeSessionAccessibilityFilters,
   toggleSavedFavorite,
   type SavedFavoritePlace,
 } from '@/features/auth/model/favoritesStorage';
@@ -112,12 +113,19 @@ export function DiscoveryScreen({
   const [showLoginModal, setShowLoginModal] = useState(false);
   const [recentPlaces, setRecentPlaces] = useState<RecentPlaceItem[]>([]);
   const { user } = useAuth();
+  const userId = user?.id ?? null;
   const { location } = useUserLocation();
   const { bbox, isZoomedOut, onRegionDidChange, initialRegion, focusCoords } = useMapRegion(location);
 
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [accessibilityFilters, setAccessibilityFilters] =
-    useState<AccessibilityFilterState>(DEFAULT_ACCESSIBILITY_FILTERS);
+    useState<AccessibilityFilterState>(() => {
+      const cached = getSessionAccessibilityFilters<AccessibilityFilterState>(userId);
+      return cached ?? DEFAULT_ACCESSIBILITY_FILTERS;
+    });
+  const [isPrefsHydrated, setIsPrefsHydrated] = useState<boolean>(
+    () => !userId || Boolean(getSessionAccessibilityFilters(userId))
+  );
   const discoveryCriteria = useMemo(
     () => toBackendDiscoveryCriteria(accessibilityFilters),
     [accessibilityFilters]
@@ -130,7 +138,7 @@ export function DiscoveryScreen({
     selectPlace,
     refresh,
     upsertPlace,
-  } = useNearbyPlaces(bbox, discoveryCriteria);
+  } = useNearbyPlaces(isPrefsHydrated ? bbox : null, discoveryCriteria);
 
   const handlePlaceRefreshed = useCallback(
     (fresh: PlaceDto) => {
@@ -173,7 +181,6 @@ export function DiscoveryScreen({
   const [isSavingPrefs, setIsSavingPrefs] = useState<boolean>(false);
   const [favoriteIds, setFavoriteIds] = useState<string[]>([]);
 
-  const userId = user?.id ?? null;
   const { settings: a11ySettings, mobilityRevision } = useAccessibility();
   const lastAppliedMobilityRevRef = useRef(mobilityRevision);
 
@@ -221,6 +228,7 @@ export function DiscoveryScreen({
         if (active) {
           setAccessibilityFilters(DEFAULT_ACCESSIBILITY_FILTERS);
           setFavoriteIds([]);
+          setIsPrefsHydrated(true);
         }
         return;
       }
@@ -237,8 +245,13 @@ export function DiscoveryScreen({
       if (sessionCached) {
         if (active) {
           setAccessibilityFilters(sessionCached);
+          setIsPrefsHydrated(true);
         }
         return;
+      }
+
+      if (active) {
+        setIsPrefsHydrated(false);
       }
 
       const setFiltersIfChanged = (next: AccessibilityFilterState) => {
@@ -261,6 +274,10 @@ export function DiscoveryScreen({
       } catch {
         if (active) {
           setFiltersIfChanged(DEFAULT_ACCESSIBILITY_FILTERS);
+        }
+      } finally {
+        if (active) {
+          setIsPrefsHydrated(true);
         }
       }
 
@@ -289,6 +306,19 @@ export function DiscoveryScreen({
       setFavoriteIds(items.map((item) => item.id));
     });
   }, []);
+
+  useEffect(() => {
+    if (!userId) return;
+    return subscribeSessionAccessibilityFilters((changedUserId, nextFilters) => {
+      if (changedUserId !== userId) return;
+      const normalized = normalizeAccessibilityFilters(
+        nextFilters as Partial<AccessibilityFilterState>
+      );
+      setAccessibilityFilters((prev) =>
+        JSON.stringify(prev) === JSON.stringify(normalized) ? prev : normalized
+      );
+    });
+  }, [userId]);
 
   const handleToggleFavorite = useCallback(
     async (place: PlaceDto) => {
@@ -560,10 +590,14 @@ export function DiscoveryScreen({
   useEffect(() => {
     if (location && !hasCenteredUser.current) {
       hasCenteredUser.current = true;
+      const alreadyNearInitial =
+        Math.abs(location.latitude - initialRegion.latitude) < 0.0015 &&
+        Math.abs(location.longitude - initialRegion.longitude) < 0.0015;
+      if (alreadyNearInitial) return;
       focusCoords(location.latitude, location.longitude, 16);
       mapViewRef.current?.flyTo(location.longitude, location.latitude, 16);
     }
-  }, [focusCoords, location]);
+  }, [focusCoords, initialRegion.latitude, initialRegion.longitude, location]);
 
   useEffect(() => {
     const q = searchQuery.trim();
