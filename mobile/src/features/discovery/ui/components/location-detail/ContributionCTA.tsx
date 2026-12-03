@@ -91,7 +91,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 14,
+    paddingHorizontal: 16,
+    gap: 8,
   },
   buttonFull: {
     flex: 1,
@@ -110,22 +111,22 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 10,
+    gap: 6,
   },
-  buttonIcon: {
-    marginRight: 6,
-  },
+  buttonIcon: {},
   buttonText: {
     color: '#FFFFFF',
-    fontSize: 14,
+    fontSize: 13.5,
     fontWeight: '700',
     letterSpacing: -0.2,
+    flexShrink: 1,
   },
   expBadge: {
     backgroundColor: 'rgba(255, 255, 255, 0.18)',
     paddingHorizontal: 8,
     paddingVertical: 2,
     borderRadius: 8,
-    marginLeft: 8,
+    flexShrink: 0,
   },
   expBadgeText: {
     color: '#E0F2FE',

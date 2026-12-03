@@ -84,6 +84,7 @@ export interface RequestOptions extends RequestInit {
 
 export interface ApiErrorBody {
   code?: string;
+  title?: string;
   message?: string;
   correlationId?: string;
   details?: unknown;
@@ -175,7 +176,11 @@ export function resolveServiceUrl(port: number, envOverride?: string): string {
 }
 
 function responseMessage(status: number, data: ApiErrorBody | string): string {
-  if (typeof data === 'object' && data.message) return data.message;
+  if (typeof data === 'object' && data) {
+    if (data.message) return data.message;
+    if (typeof data.code === 'string' && data.code.trim()) return `${data.code} (${status})`;
+    if (typeof data.title === 'string' && data.title.trim()) return `${data.title} (${status})`;
+  }
   if (typeof data === 'string' && data.trim()) return data;
   return `Request failed with status ${status}`;
 }

@@ -1219,15 +1219,18 @@ const styles = StyleSheet.create({
   },
   expInfoRow: {
     flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
+    alignItems: 'flex-start',
+    paddingHorizontal: 6,
     gap: 6,
     marginTop: 2,
   },
   expInfoText: {
+    flex: 1,
+    flexShrink: 1,
     fontSize: 11.5,
     color: '#d97706',
     fontWeight: '600',
+    lineHeight: 17,
   },
   bottomBar: {
     position: 'absolute',

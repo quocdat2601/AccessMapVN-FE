@@ -1464,7 +1464,7 @@ export default function LoginScreen() {
                       ) : (
                         <>
                           <Ionicons name="logo-google" size={18} color="#DB4437" />
-                          <Text style={styles.googleButtonText}>Đăng nhập với tài khoản Google</Text>
+                          <Text style={styles.googleButtonText}>Đăng nhập với Google</Text>
                         </>
                       )}
                     </TouchableOpacity>
@@ -1707,7 +1707,7 @@ export default function LoginScreen() {
                       ) : (
                         <>
                           <Ionicons name="logo-google" size={18} color="#DB4437" />
-                          <Text style={styles.googleButtonText}>Đăng ký với tài khoản Google</Text>
+                          <Text style={styles.googleButtonText}>Đăng ký với Google</Text>
                         </>
                       )}
                     </TouchableOpacity>
@@ -2490,11 +2490,13 @@ const styles = StyleSheet.create({
     borderColor: '#CBD5E1',
     backgroundColor: '#FFFFFF',
     paddingHorizontal: 16,
+    paddingVertical: 12,
   },
   googleButtonText: {
     fontSize: 14,
     fontWeight: '700',
     color: '#0F172A',
+    flexShrink: 1,
   },
   otpHeader: {
     alignItems: 'center',

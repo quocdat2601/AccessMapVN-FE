@@ -107,9 +107,9 @@ export function CommunityReviewsSection({
       <View style={styles.headerRow}>
         <View style={styles.headerLeft}>
           <MaterialCommunityIcons name="comment-text-outline" size={17} color="#006874" />
-          <Text style={styles.title}>Nhận xét cộng đồng</Text>
+          <Text style={styles.title} numberOfLines={1}>Nhận xét cộng đồng</Text>
           {!isLoading || hasReviews ? (
-            <Text style={styles.countText}>({displayReviews.length})</Text>
+            <Text style={styles.countText}>{displayReviews.length}</Text>
           ) : null}
         </View>
         <TouchableOpacity
@@ -204,27 +204,37 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    gap: 8,
     marginBottom: 10,
   },
   headerLeft: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
+    flex: 1,
+    minWidth: 0,
   },
   title: {
     fontSize: 14,
     fontWeight: '800',
     color: '#0F172A',
+    flexShrink: 1,
   },
   countText: {
-    fontSize: 12,
-    color: '#64748B',
-    fontWeight: '600',
+    fontSize: 10.5,
+    color: '#006874',
+    backgroundColor: '#E8FAF6',
+    paddingHorizontal: 6,
+    paddingVertical: 1.5,
+    borderRadius: 6,
+    fontWeight: '700',
+    overflow: 'hidden',
   },
   viewAllBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 1,
+    flexShrink: 0,
   },
   viewAllText: {
     fontSize: 12,
