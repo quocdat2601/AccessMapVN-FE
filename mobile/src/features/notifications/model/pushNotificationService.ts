@@ -57,6 +57,17 @@ interface NotificationEndpointResponse {
   updatedAt: string;
 }
 
+interface BackendNotificationInboxItem {
+  id: string;
+  eventType: string;
+  submissionId?: string | null;
+  relatedCaseId?: string | null;
+  payload?: Record<string, unknown> | null;
+  createdAt: string;
+}
+
+const SKIPPED_SUBMISSION_STATUSES = new Set(['Submitted', 'AIProcessing', 'Cancelled']);
+
 type InboxListener = (items: MappedNotification[]) => void;
 const inboxListeners = new Set<InboxListener>();
 export type LiveSyncScope = 'location' | 'report' | 'map' | 'all';
@@ -99,6 +110,7 @@ export function setWf04NotificationOwner(userId: string | null) {
   });
 }
 let registerInFlight: Promise<void> | null = null;
+let inboxSyncInFlight: Promise<void> | null = null;
 
 export function configureForegroundNotificationHandler() {
   if (handlerConfigured) return;
@@ -248,55 +260,84 @@ export async function ensureAndroidNotificationChannel() {
   }).catch(() => {});
 }
 
-async function presentMappedNotification(rawData: Record<string, unknown>) {
+async function presentMappedNotification(
+  rawData: Record<string, unknown>,
+  options?: { verifiedAuthenticatedOwner?: string; suppressBanner?: boolean }
+) {
   if (rawData._local === '1' || rawData._local === true) return;
   const mapped = mapBackendNotification(rawData);
   if (!mapped) return;
 
-  if (mapped.category === 'report') {
-    emitLiveSync({
-      scope: 'report',
-      sourceId: mapped.sourceId || undefined,
-      eventType: mapped.eventType,
-    });
-  } else if (mapped.category === 'dispute' || mapped.category === 'submission') {
-    emitLiveSync({
-      scope: 'location',
-      sourceId: mapped.sourceId || undefined,
-      eventType: mapped.eventType,
-    });
-    emitLiveSync({
-      scope: 'map',
-      sourceId: mapped.sourceId || undefined,
-      eventType: mapped.eventType,
-    });
+  const isFromAuthenticatedInbox = Boolean(options?.verifiedAuthenticatedOwner);
+  const suppressBanner = Boolean(options?.suppressBanner);
+
+  const triggerLiveSync = () => {
+    if (mapped.category === 'report') {
+      emitLiveSync({
+        scope: 'report',
+        sourceId: mapped.sourceId || undefined,
+        eventType: mapped.eventType,
+      });
+    } else if (
+      mapped.category === 'dispute' ||
+      mapped.category === 'submission' ||
+      mapped.category === 'comment'
+    ) {
+      emitLiveSync({
+        scope: 'location',
+        sourceId: mapped.sourceId || undefined,
+        eventType: mapped.eventType,
+      });
+      emitLiveSync({
+        scope: 'map',
+        sourceId: mapped.sourceId || undefined,
+        eventType: mapped.eventType,
+      });
+    }
+  };
+
+  if (!isFromAuthenticatedInbox) {
+    triggerLiveSync();
   }
 
   let owner: string | undefined;
   if (isWf04Notification(mapped)) {
-    const revision = inboxRevision;
-    owner = wf04InboxOwner ?? (await readEndpointState())?.userId;
-    if (!owner) return;
-    // The push contract carries a source ID but no recipient ID.
-    // A matching current owner ledger entry is required before storing or displaying a private push.
-    if (mapped.sourceType !== 'UserScoreHistory' && mapped.sourceType !== 'ContributionEvent') {
-      if (wf04InboxOwner === owner && mapped.eventType === 'ClaimAssessmentRevised') refreshReputationAfterOutcome();
-      return;
-    }
-    try {
-      const reputation = await getOwnerReputation(owner, new AbortController().signal);
-      if (revision !== inboxRevision) return;
-      if (wf04InboxOwner === owner) refreshReputationAfterOutcome();
-      const belongsToOwner = reputation.history.some((entry) => mapped.sourceType === 'UserScoreHistory'
-        ? entry.id === mapped.sourceId : entry.eventId === mapped.sourceId);
-      if (!belongsToOwner) return;
-    } catch {
-      return;
+    if (options?.verifiedAuthenticatedOwner) {
+      owner = options.verifiedAuthenticatedOwner;
+      if (!suppressBanner && wf04InboxOwner === owner) {
+        refreshReputationAfterOutcome();
+      }
+    } else {
+      const revision = inboxRevision;
+      owner = wf04InboxOwner ?? (await readEndpointState())?.userId;
+      if (!owner) return;
+      // The push contract carries a source ID but no recipient ID.
+      // A matching current owner ledger entry is required before storing or displaying a private push.
+      if (mapped.sourceType !== 'UserScoreHistory' && mapped.sourceType !== 'ContributionEvent') {
+        if (wf04InboxOwner === owner && mapped.eventType === 'ClaimAssessmentRevised') refreshReputationAfterOutcome();
+        return;
+      }
+      try {
+        const reputation = await getOwnerReputation(owner, new AbortController().signal);
+        if (revision !== inboxRevision) return;
+        if (wf04InboxOwner === owner) refreshReputationAfterOutcome();
+        const belongsToOwner = reputation.history.some((entry) => mapped.sourceType === 'UserScoreHistory'
+          ? entry.id === mapped.sourceId : entry.eventId === mapped.sourceId);
+        if (!belongsToOwner) return;
+      } catch {
+        return;
+      }
     }
   }
 
   const inserted = await appendNotificationToInbox(mapped, owner);
   if (!inserted || (owner && wf04InboxOwner !== owner)) return;
+
+  if (isFromAuthenticatedInbox && !suppressBanner) {
+    triggerLiveSync();
+  }
+
+  if (suppressBanner) return;
 
   await ensureAndroidNotificationChannel();
   const NotificationsMod = getNotificationsModule();
@@ -315,6 +356,64 @@ async function presentMappedNotification(rawData: Record<string, unknown>) {
     },
     trigger: null,
   }).catch(() => {});
+}
+
+export async function syncNotificationsFromBackend(
+  userId: string,
+  options?: { announceNew?: boolean }
+): Promise<void> {
+  if (!userId) return;
+  if (inboxSyncInFlight) return inboxSyncInFlight;
+
+  const announceNew = options?.announceNew ?? false;
+
+  inboxSyncInFlight = (async () => {
+    try {
+      const response = await apiClient.get<{ items?: BackendNotificationInboxItem[] }>(
+        '/api/v1/notifications?limit=30',
+        { auth: 'required' }
+      );
+      const rawItems = Array.isArray(response?.items) ? response.items : [];
+      if (rawItems.length === 0) return;
+
+      const filtered = rawItems.filter((item) => {
+        if (item.eventType === 'SubmissionStatusChanged') {
+          const status = typeof item.payload?.status === 'string' ? item.payload.status.trim() : '';
+          if (SKIPPED_SUBMISSION_STATUSES.has(status)) return false;
+        }
+        return true;
+      });
+
+      // Process oldest-to-newest so newest entries sit at the top of the inbox.
+      const chronological = [...filtered].reverse();
+      // When announcing newly arrived notifications, only pop OS banners for at most the 3 newest items
+      // so returning from background does not flood the device with notifications.
+      const bannerThresholdIndex = Math.max(0, chronological.length - 3);
+
+      for (let i = 0; i < chronological.length; i += 1) {
+        const item = chronological[i];
+        const payloadObj =
+          item.payload && typeof item.payload === 'object' ? item.payload : {};
+        const rawData: Record<string, unknown> = {
+          ...payloadObj,
+          outboxId: item.id,
+          eventType: item.eventType,
+          createdAt: item.createdAt,
+        };
+        const shouldSuppressBanner = !announceNew || i < bannerThresholdIndex;
+        await presentMappedNotification(rawData, {
+          verifiedAuthenticatedOwner: userId,
+          suppressBanner: shouldSuppressBanner,
+        });
+      }
+    } catch {
+      // Silent best-effort sync; network hiccups will retry on next interval / foreground resume.
+    } finally {
+      inboxSyncInFlight = null;
+    }
+  })();
+
+  return inboxSyncInFlight;
 }
 
 if (hasPushTokenNativeModule() && !TaskManager.isTaskDefined(BACKGROUND_NOTIFICATION_TASK)) {

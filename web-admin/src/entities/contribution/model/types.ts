@@ -129,6 +129,15 @@ export interface ContributionEvidence {
   description: string;
   aiFindings: EvidenceAiFinding[];
   visualSuggestions?: VisualSuggestion[];
+  revision?: number;
+}
+
+export interface ContributionRevisionSummary {
+  revision: number;
+  createdAt: string;
+  contributorNote?: string | null;
+  mediaIds: string[];
+  featureTypes: string[];
 }
 
 export interface AiClaimAssessment {
@@ -241,6 +250,8 @@ export interface ContributionDetail extends ContributionRecord {
   technicalNotes: string[];
   applicableStandards: string[];
   userClaims?: UserClaim[];
+  revisions?: ContributionRevisionSummary[];
+  approvedMediaIds?: string[];
 }
 
 export interface RequestMoreInfoInput {
@@ -251,6 +262,7 @@ export interface RequestMoreInfoInput {
 
 export interface ApproveContributionInput {
   claimIds: string[];
+  mediaIds?: string[];
   note: string;
 }
 

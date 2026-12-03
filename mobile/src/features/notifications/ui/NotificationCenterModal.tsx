@@ -11,12 +11,14 @@ import {
 } from 'react-native';
 import { Text } from '@/shared/ui/AppText';
 
+import { useAuth } from '@/features/auth';
 import { Colors } from '@/shared/theme';
 import type { MappedNotification, NotificationCategory } from '../model/notificationMapper';
 import {
   markAllNotificationsRead,
   markNotificationRead,
   subscribeNotificationInbox,
+  syncNotificationsFromBackend,
 } from '../model/pushNotificationService';
 
 interface NotificationCenterModalProps {
@@ -32,6 +34,7 @@ const CATEGORY_ICON: Record<
   submission: { name: 'clipboard-check-outline', color: '#006874', bg: '#CCFBF1' },
   reward: { name: 'star-circle-outline', color: '#047857', bg: '#D1FAE5' },
   dispute: { name: 'scale-balance', color: '#BE123C', bg: '#FFE4E6' },
+  comment: { name: 'comment-text-outline', color: '#1D4ED8', bg: '#DBEAFE' },
   system: { name: 'bell-outline', color: '#334155', bg: '#E2E8F0' },
 };
 
@@ -42,11 +45,17 @@ function formatTime(iso: string): string {
 
 export function NotificationCenterModal({ visible, onClose }: NotificationCenterModalProps) {
   const router = useRouter();
+  const { user, isGuest } = useAuth();
   const [items, setItems] = useState<MappedNotification[]>([]);
 
   useEffect(() => {
     return subscribeNotificationInbox(setItems);
   }, []);
+
+  useEffect(() => {
+    if (!visible || isGuest || !user?.id) return;
+    void syncNotificationsFromBackend(user.id, { announceNew: false });
+  }, [visible, isGuest, user?.id]);
 
   const unreadCount = items.filter((item) => !item.read).length;
 

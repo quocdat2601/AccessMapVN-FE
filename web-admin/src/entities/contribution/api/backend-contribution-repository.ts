@@ -250,6 +250,10 @@ async function normalizeSubmissionReviewDetail(raw: Record<string, unknown>): Pr
         description: orig ? `${qualityDesc} · An toàn: ${String(orig.safetyAssessment ?? "NotAssessed")}` : "",
         aiFindings,
         visualSuggestions,
+        revision:
+          typeof orig?.submissionRevision === "number"
+            ? orig.submissionRevision
+            : Number(raw.revision ?? 1),
       };
     }),
   );
@@ -414,6 +418,18 @@ async function normalizeSubmissionReviewDetail(raw: Record<string, unknown>): Pr
     },
     technicalNotes: Array.isArray(raw.warnings) ? raw.warnings.map(String) : [],
     applicableStandards: applicableStandards.length ? applicableStandards : ["QCVN 10:2024/BXD"],
+    revisions: Array.isArray(raw.revisions)
+      ? (raw.revisions as Array<Record<string, unknown>>).map((r) => ({
+          revision: Number(r.revision ?? 1),
+          createdAt: String(r.createdAt ?? createdAtIso),
+          contributorNote: typeof r.contributorNote === "string" ? r.contributorNote : null,
+          mediaIds: Array.isArray(r.mediaIds) ? r.mediaIds.map(String) : [],
+          featureTypes: Array.isArray(r.featureTypes) ? r.featureTypes.map(String) : [],
+        }))
+      : undefined,
+    approvedMediaIds: Array.isArray(raw.approvedMediaIds)
+      ? (raw.approvedMediaIds as unknown[]).map(String)
+      : undefined,
   };
 }
 
@@ -685,6 +701,7 @@ class BackendContributionRepository implements ContributionRepository {
         body: {
           approvedClaimIds: input.claimIds,
           reason: input.note.trim(),
+          ...(input.mediaIds && input.mediaIds.length > 0 ? { approvedMediaIds: input.mediaIds } : {}),
         },
         etag: etagBySubmissionId.get(id),
         idempotencyKey: crypto.randomUUID(),

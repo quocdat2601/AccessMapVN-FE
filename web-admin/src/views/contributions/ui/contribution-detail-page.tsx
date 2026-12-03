@@ -25,7 +25,18 @@ export function ContributionDetailPage({ id }: { id: string }) {
 
 function DetailContent({ detail, moderation }: { detail: ContributionDetail; moderation: ReturnType<typeof useContributionDetail> }) {
   const [selectedClaimIds, setSelectedClaimIds] = useState(() => detail.claims.filter((claim) => claim.eligibleForApproval).map((claim) => claim.id));
+  const [selectedMediaIds, setSelectedMediaIds] = useState<string[]>(() => {
+    const latestRev = detail.submissionSequence ?? 1;
+    const latestMedia = detail.evidence.filter((e) => (e.revision ?? latestRev) === latestRev);
+    return (latestMedia.length > 0 ? latestMedia : detail.evidence).map((e) => e.id);
+  });
   const [copiedCode, setCopiedCode] = useState(false);
+
+  const toggleMediaSelection = (mediaId: string) => {
+    setSelectedMediaIds((prev) =>
+      prev.includes(mediaId) ? prev.filter((item) => item !== mediaId) : [...prev, mediaId],
+    );
+  };
   const status = contributionStatusMeta[detail.status];
   const integrity = detail.locationIntegrity;
   const fullCode = detail.code ?? detail.id;
@@ -95,15 +106,48 @@ function DetailContent({ detail, moderation }: { detail: ContributionDetail; mod
         <span aria-hidden="true" className="text-slate-300">•</span>
         <span>Gửi lúc: <strong className="font-medium text-slate-700">{formatDateTime(detail.submittedAt)}</strong></span>
         <span aria-hidden="true" className="text-slate-300">•</span>
-        <span>{detail.attemptLabel}</span>
+        {(detail.submissionSequence ?? 1) > 1 ? (
+          <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-800">
+            Nộp bổ sung · {detail.attemptLabel}
+          </span>
+        ) : (
+          <span>{detail.attemptLabel}</span>
+        )}
       </div>
     </Card>
 
     {moderation.error && <div role="alert" className="flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700"><AlertCircle className="size-4" />{moderation.error}</div>}
 
     <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_340px]">
-      <main className="min-w-0 space-y-4"><EvidenceViewer evidence={detail.evidence} userClaims={detail.userClaims} locationWarning={integrity.warning} /><ClaimsTable claims={detail.claims} status={detail.status} selectedIds={selectedClaimIds} onSelectionChange={setSelectedClaimIds} /><SecondaryDetails detail={detail} /></main>
-      <aside className="space-y-4 xl:sticky xl:top-[89px]"><ModerationPanel detail={detail} selectedClaimIds={selectedClaimIds} isMutating={moderation.isMutating} onApprove={moderation.approve} onRequestMoreInfo={moderation.requestMoreInfo} onReject={moderation.reject} onSendReminder={moderation.sendReminder} /><ContributorCard detail={detail} /><TimelineCard events={detail.timeline} /></aside>
+      <main className="min-w-0 space-y-4">
+        <EvidenceViewer
+          evidence={detail.evidence}
+          userClaims={detail.userClaims}
+          locationWarning={integrity.warning}
+          revisions={detail.revisions}
+          currentRevision={detail.submissionSequence ?? 1}
+          selectable={detail.status === "pending"}
+          selectedMediaIds={selectedMediaIds}
+          onToggleMedia={toggleMediaSelection}
+          approvedMediaIds={detail.approvedMediaIds}
+        />
+        <ClaimsTable claims={detail.claims} status={detail.status} selectedIds={selectedClaimIds} onSelectionChange={setSelectedClaimIds} />
+        <SecondaryDetails detail={detail} />
+      </main>
+      <aside className="space-y-4 xl:sticky xl:top-[89px]">
+        <ModerationPanel
+          detail={detail}
+          selectedClaimIds={selectedClaimIds}
+          selectedMediaIds={selectedMediaIds}
+          isMutating={moderation.isMutating}
+          onApprove={moderation.approve}
+          onRequestMoreInfo={moderation.requestMoreInfo}
+          onReject={moderation.reject}
+          onSendReminder={moderation.sendReminder}
+        />
+        <ContributorCard detail={detail} />
+        <TimelineCard events={detail.timeline} />
+      </aside>
     </div>
   </div>;
 }

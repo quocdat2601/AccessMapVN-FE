@@ -16,6 +16,7 @@ import {
 import { QCVN_FEATURE_TAGS } from '../../model/tagReviewModel';
 import { ApiError, apiClient } from '@/shared/api/client';
 import {
+  resubmitContributionToBackend,
   submitContributionToBackend,
   uploadMediaBatchToBackend,
   uploadMediaToBackend,
@@ -55,6 +56,9 @@ interface FinalScorecardScreenProps {
   flow?: string;
   locationName?: string;
   locationAddress?: string | null;
+  resubmitSubmissionId?: string;
+  expectedRevision?: number;
+  moderatorNote?: string;
   onChangeLocation?: () => void;
   onRetakeOrReset: () => void;
   onEditTags: () => void;
@@ -88,6 +92,9 @@ export function FinalScorecardScreen({
   flow,
   locationName,
   locationAddress,
+  resubmitSubmissionId,
+  expectedRevision,
+  moderatorNote,
   onChangeLocation,
   onRetakeOrReset,
   onEditTags,
@@ -411,6 +418,34 @@ export function FinalScorecardScreen({
         text_description: notes || '',
         confidence_score: overallScore / 100,
       };
+
+      if (resubmitSubmissionId) {
+        const resubmitRes = await resubmitContributionToBackend(resubmitSubmissionId, payload, {
+          uploadedUrls,
+          mediaIds: uploadedMediaIds.length > 0 ? uploadedMediaIds : undefined,
+          expectedRevision,
+          contributorNote: notes || 'Đã bổ sung minh chứng mới theo yêu cầu kiểm duyệt viên.',
+          userMeasurements,
+        });
+
+        updateContributionRecordStatus(resubmitSubmissionId, {
+          status: 'Submitted',
+          submissionCode: resubmitRes.submission_code,
+          revision: resubmitRes.revision,
+          resubmissionCount: resubmitRes.resubmission_count,
+          moderatorNote: undefined,
+        });
+
+        setLiveStatus(null);
+        setSubmittedResult({
+          submissionId: resubmitRes.submission_id,
+          message:
+            resubmitRes.message ||
+            `Hồ sơ (Lần gửi ${resubmitRes.revision}) đã được nộp lại và đang chờ AI thẩm định!`,
+          pointsAwarded: 0,
+        });
+        return;
+      }
 
       const res = await submitContributionToBackend(payload, {
         uploadedUrl: uploadedUrls[0],
@@ -1188,7 +1223,11 @@ export function FinalScorecardScreen({
                 ) : (
                   <>
                     <MaterialCommunityIcons name="send" size={16} color="#ffffff" />
-                    <Text style={styles.primaryBtnText}>Gửi đóng góp</Text>
+                    <Text style={styles.primaryBtnText}>
+                      {resubmitSubmissionId
+                        ? `Gửi bổ sung (Lần ${(expectedRevision ?? 1) + 1})`
+                        : 'Gửi đóng góp'}
+                    </Text>
                   </>
                 )}
               </Pressable>

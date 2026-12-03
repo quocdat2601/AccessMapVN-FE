@@ -10,6 +10,7 @@ import {
 } from 'react-native';
 import { Text } from '@/shared/ui/AppText';
 import { Image } from 'expo-image';
+import { useRouter } from 'expo-router';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { apiClient, createUuidV4 } from '@/shared/api/client';
 import { useAuth } from '@/features/auth';
@@ -65,6 +66,7 @@ export function ContributionHistorySheet(props: ContributionHistorySheetProps) {
 }
 
 function ContributionHistory({ visible, onClose }: ContributionHistorySheetProps) {
+  const router = useRouter();
   const { state: reputation, reload: reloadReputation, userId } = useReputationRead(getOwnerReputation, visible);
   const ownerRep = reputation.data;
   const [items, setItems] = useState<ContributionSubmissionRecord[]>([]);
@@ -225,82 +227,23 @@ function ContributionHistory({ visible, onClose }: ContributionHistorySheetProps
   };
 
   const handleResubmit = (item: ContributionSubmissionRecord) => {
-    Alert.prompt
-      ? Alert.prompt(
-          'Nộp lại minh chứng bổ sung',
-          `Hồ sơ: ${item.locationName}\nNhập ghi chú bổ sung minh chứng (tối đa 3 lần nộp lại, hiện tại: ${item.resubmissionCount || 0}/3):`,
-          async (text) => {
-            if (!text) return;
-            await submitResubmission(item, text);
-          },
-          'plain-text',
-          'Đã chụp lại góc chính diện lối vào theo yêu cầu.'
-        )
-      : Alert.alert(
-          'Nộp lại minh chứng',
-          `Hồ sơ "${item.locationName}" sẽ được gửi lại kiểm duyệt kèm minh chứng bổ sung (lần ${(item.resubmissionCount || 0) + 1}/3).`,
-          [
-            { text: 'Hủy', style: 'cancel' },
-            {
-              text: 'Gửi lại ngay',
-              onPress: async () => {
-                await submitResubmission(item, 'Đã cập nhật minh chứng bổ sung.');
-              },
-            },
-          ]
-        );
-  };
-
-  const submitResubmission = async (item: ContributionSubmissionRecord, note: string) => {
-    setActionInProgressId(item.id);
-    try {
-      const opKey = createUuidV4();
-      const statusDetail = await apiClient
-        .get<{ submission?: { version?: number; revision?: number } }>(
-          `/api/v1/submissions/${encodeURIComponent(item.id)}/status`,
-          { auth: 'required' }
-        )
-        .catch(() => null);
-      const expectedVersion = statusDetail?.submission?.version;
-      await apiClient.post(
-        `/api/v1/submissions/${encodeURIComponent(item.id)}/resubmit`,
-        {
-          expectedRevision: statusDetail?.submission?.revision ?? item.revision ?? 1,
-          mediaIds: [],
-          accessibilityClaims: [
-            { featureType: 'Ramp', claimedStatus: 'Unknown', description: note },
-          ],
-          textDescription: `${item.textDescription || ''} [Bổ sung]: ${note}`,
-          contributorNote: note,
-        },
-        {
-          auth: 'required',
-          idempotencyKey: opKey,
-          ...(expectedVersion ? { headers: { 'If-Match': `"${expectedVersion}"` } } : {}),
-        }
-      );
-      setItems((prev) =>
-        prev.map((sub) =>
-          sub.id === item.id
-            ? {
-                ...sub,
-                status: 'Submitted' as const,
-                revision: (sub.revision || 1) + 1,
-                resubmissionCount: (sub.resubmissionCount || 0) + 1,
-                moderatorNote: undefined,
-              }
-            : sub
-        )
-      );
-      Alert.alert('Thành công', 'Hồ sơ đã được gửi lại và đang chờ duyệt!');
-    } catch (err) {
-      Alert.alert(
-        'Không thể nộp lại hồ sơ',
-        err instanceof Error ? err.message : 'Vui lòng kiểm tra kết nối và thử lại.'
-      );
-    } finally {
-      setActionInProgressId(null);
-    }
+    onClose();
+    router.push({
+      pathname: '/contribute/camera',
+      params: {
+        locationId: item.locationId,
+        locationName: item.locationName,
+        ...(item.gps
+          ? {
+              latitude: String(item.gps.latitude),
+              longitude: String(item.gps.longitude),
+            }
+          : {}),
+        resubmitSubmissionId: item.id,
+        expectedRevision: String(item.revision ?? 1),
+        moderatorNote: item.moderatorNote ?? '',
+      },
+    });
   };
 
   const renderStatusBadge = (status: string) => {

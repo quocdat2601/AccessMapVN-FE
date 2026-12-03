@@ -1,6 +1,6 @@
 import { Platform } from 'react-native';
 import { supabase, isSupabaseConfigured } from '@/shared/lib/supabase';
-import { ApiError, apiClient } from '@/shared/api/client';
+import { ApiError, apiClient, createUuidV4 } from '@/shared/api/client';
 
 export interface MediaUploadResponse {
   url: string;
@@ -626,4 +626,188 @@ export async function submitContributionToBackend(
       ? `Không thể tải ảnh minh chứng lên máy chủ (${lastUploadIntentError}).`
       : 'Không thể tải ảnh minh chứng lên máy chủ lưu trữ. Vui lòng thử lại.'
   );
+}
+
+/**
+ * Resubmit an existing submission in AwaitingMoreInfo status with 1-3 fresh media files
+ * and updated QCVN accessibility claims via POST /api/v1/submissions/{id}/resubmit.
+ */
+export async function resubmitContributionToBackend(
+  submissionId: string,
+  legacyPayload: {
+    feature_tags: string[];
+    text_description: string;
+  },
+  options: {
+    uploadedUrls?: string[];
+    mediaIds?: string[];
+    expectedRevision?: number;
+    contributorNote?: string;
+    claimedStatus?: 'Available' | 'Limited' | 'NotAvailable' | 'Unknown';
+    userMeasurements?: {
+      doorClearWidthCm?: number;
+      rampHeightCm?: number;
+      rampLengthCm?: number;
+    } | null;
+  } = {}
+): Promise<{
+  submission_id: string;
+  submission_code?: string;
+  status: string;
+  revision: number;
+  resubmission_count: number;
+  message?: string;
+}> {
+  const candidateUrls =
+    options.uploadedUrls && options.uploadedUrls.length > 0 ? options.uploadedUrls : [];
+  const resolvedMediaIds: string[] = [];
+  if (options.mediaIds && options.mediaIds.length > 0) {
+    for (const id of options.mediaIds) {
+      if (id && !resolvedMediaIds.includes(id)) resolvedMediaIds.push(id);
+    }
+  } else {
+    for (const url of candidateUrls) {
+      const m = uploadedMediaMetadataByUrl.get(url);
+      if (m?.mediaId && !resolvedMediaIds.includes(m.mediaId)) {
+        resolvedMediaIds.push(m.mediaId);
+      }
+    }
+  }
+
+  const boundedMediaIds = resolvedMediaIds.slice(0, 3);
+  if (boundedMediaIds.length === 0) {
+    throw new Error(
+      lastUploadIntentError
+        ? `Không thể nộp lại hồ sơ vì tải minh chứng thất bại (${lastUploadIntentError}).`
+        : 'Cần ít nhất 1 ảnh hoặc video minh chứng hợp lệ để nộp lại hồ sơ.'
+    );
+  }
+
+  const statusDetail = await apiClient.get<{
+    submission?: {
+      version?: number;
+      revision?: number;
+      resubmissionCount?: number;
+    };
+  }>(`/api/v1/submissions/${encodeURIComponent(submissionId)}/status`, {
+    auth: 'required',
+  });
+
+  const expectedVersion = statusDetail?.submission?.version;
+  const expectedRevision =
+    statusDetail?.submission?.revision ?? options.expectedRevision ?? 1;
+
+  if (!expectedVersion || expectedVersion <= 0) {
+    throw new Error('Không lấy được phiên bản hiện tại của hồ sơ để nộp lại. Vui lòng thử lại.');
+  }
+
+  type CriterionObsPayload = {
+    criterionCode: string;
+    values: Record<string, number>;
+    measurementMethod: string;
+    evidenceRefs: Array<{ mediaId: string }>;
+  };
+  const allEvidenceRefs = boundedMediaIds.map((mediaId) => ({ mediaId }));
+  const cleanTextDescription = sanitizeControlText(legacyPayload.text_description);
+  const cleanContributorNote =
+    sanitizeControlText(options.contributorNote) ??
+    cleanTextDescription ??
+    'Đã bổ sung minh chứng mới theo yêu cầu kiểm duyệt viên.';
+
+  const claims: Array<{
+    featureType: string;
+    claimedStatus: string;
+    description?: string;
+    criterionObservations?: CriterionObsPayload[];
+  }> = [];
+  const seenTypes = new Set<string>();
+  const measurements = options.userMeasurements;
+
+  for (const tag of legacyPayload.feature_tags || []) {
+    const mapped = FEATURE_TAG_TO_BACKEND_TYPE[tag];
+    if (!mapped || seenTypes.has(mapped)) continue;
+    seenTypes.add(mapped);
+
+    const criterionObservations: CriterionObsPayload[] = [];
+    if (
+      mapped === 'Ramp' &&
+      measurements?.rampHeightCm != null &&
+      measurements.rampHeightCm >= 0 &&
+      measurements?.rampLengthCm != null &&
+      measurements.rampLengthCm > 0
+    ) {
+      criterionObservations.push({
+        criterionCode: 'RAMP_SLOPE',
+        values: {
+          riseMm: Math.round(measurements.rampHeightCm * 10),
+          runMm: Math.round(measurements.rampLengthCm * 10),
+        },
+        measurementMethod: 'DirectMeasurement',
+        evidenceRefs: allEvidenceRefs,
+      });
+    } else if (
+      mapped === 'EntranceDoor' &&
+      measurements?.doorClearWidthCm != null &&
+      measurements.doorClearWidthCm >= 0
+    ) {
+      criterionObservations.push({
+        criterionCode: 'ENTRANCE_CLEAR_WIDTH',
+        values: {
+          clearWidthMm: Math.round(measurements.doorClearWidthCm * 10),
+        },
+        measurementMethod: 'DirectMeasurement',
+        evidenceRefs: allEvidenceRefs,
+      });
+    }
+
+    claims.push({
+      featureType: mapped,
+      claimedStatus: options.claimedStatus ?? 'Available',
+      description: cleanTextDescription,
+      ...(criterionObservations.length > 0 ? { criterionObservations } : {}),
+    });
+  }
+
+  if (claims.length === 0) {
+    claims.push({
+      featureType: 'Ramp',
+      claimedStatus: 'Unknown',
+      description: cleanTextDescription,
+    });
+  }
+
+  const operationId = createUuidV4();
+  const res = await apiClient.post<{
+    submissionId?: string;
+    submissionCode?: string;
+    status?: string;
+    revision?: number;
+    resubmissionCount?: number;
+  }>(
+    `/api/v1/submissions/${encodeURIComponent(submissionId)}/resubmit`,
+    {
+      expectedRevision,
+      mediaIds: boundedMediaIds,
+      accessibilityClaims: claims,
+      textDescription: cleanTextDescription ?? null,
+      contributorNote: cleanContributorNote,
+    },
+    {
+      auth: 'required',
+      idempotencyKey: operationId,
+      headers: {
+        'If-Match': `"${expectedVersion}"`,
+      },
+    }
+  );
+
+  return {
+    submission_id: res?.submissionId ?? submissionId,
+    submission_code: res?.submissionCode,
+    status: res?.status ?? 'Submitted',
+    revision: res?.revision ?? expectedRevision + 1,
+    resubmission_count:
+      res?.resubmissionCount ?? (statusDetail?.submission?.resubmissionCount ?? 0) + 1,
+    message: `Hồ sơ (Lần gửi ${res?.revision ?? expectedRevision + 1}) đã được nộp lại và đang chờ AI thẩm định!`,
+  };
 }

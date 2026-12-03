@@ -10,6 +10,7 @@ export {
   registerPushEndpointForCurrentUser,
   subscribeLiveSync,
   subscribeNotificationInbox,
+  syncNotificationsFromBackend,
   unregisterPushEndpointOnSignOut,
   type LiveSyncEvent,
   type LiveSyncScope,

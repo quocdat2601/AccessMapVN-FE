@@ -2,8 +2,8 @@
 
 import Image from "next/image";
 import { useCallback, useEffect, useState } from "react";
-import { AlertTriangle, Bot, Camera, CheckCircle2, ChevronLeft, ChevronRight, Expand, MapPinCheck, Play, ScanSearch, ShieldCheck, ZoomIn, ZoomOut } from "lucide-react";
-import type { ContributionEvidence, UserClaim, VisualSuggestion } from "@/entities/contribution";
+import { AlertTriangle, Bot, Camera, CheckCircle2, ChevronLeft, ChevronRight, Expand, Layers, MapPinCheck, Play, ScanSearch, ShieldCheck, ZoomIn, ZoomOut } from "lucide-react";
+import type { ContributionEvidence, ContributionRevisionSummary, UserClaim, VisualSuggestion } from "@/entities/contribution";
 import { getApiBaseUrl } from "@/shared/config/runtime";
 import { Badge } from "@/shared/ui/badge";
 import { Button } from "@/shared/ui/button";
@@ -257,11 +257,24 @@ export function EvidenceViewer({
   evidence,
   userClaims,
   locationWarning,
+  revisions,
+  currentRevision,
+  selectable,
+  selectedMediaIds,
+  onToggleMedia,
+  approvedMediaIds,
 }: {
   evidence: ContributionEvidence[];
   userClaims?: UserClaim[];
   locationWarning?: string | null;
+  revisions?: ContributionRevisionSummary[];
+  currentRevision?: number;
+  selectable?: boolean;
+  selectedMediaIds?: string[];
+  onToggleMedia?: (mediaId: string) => void;
+  approvedMediaIds?: string[];
 }) {
+  const [revisionFilter, setRevisionFilter] = useState<number | "all">("all");
   const [activeId, setActiveId] = useState(evidence[0]?.id);
   const [zoomed, setZoomed] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
@@ -270,25 +283,41 @@ export function EvidenceViewer({
   const [failedPosters, setFailedPosters] = useState<Record<string, boolean>>({});
   const [imgDims, setImgDims] = useState<Record<string, { w: number; h: number }>>({});
 
-  const activeIndex = Math.max(0, evidence.findIndex((item) => item.id === activeId));
-  const active = evidence[activeIndex] ?? evidence[0];
+  const revisionNumbers = Array.from(
+    new Set(
+      [
+        ...(revisions?.map((r) => r.revision) ?? []),
+        ...evidence.map((e) => e.revision ?? currentRevision ?? 1),
+      ].filter((n) => Number.isFinite(n) && n > 0),
+    ),
+  ).sort((a, b) => b - a);
+  const hasMultipleRevisions = revisionNumbers.length > 1;
+
+  const filteredEvidence =
+    revisionFilter === "all"
+      ? evidence
+      : evidence.filter((item) => (item.revision ?? currentRevision ?? 1) === revisionFilter);
+  const displayEvidence = filteredEvidence.length > 0 ? filteredEvidence : evidence;
+
+  const activeIndex = Math.max(0, displayEvidence.findIndex((item) => item.id === activeId));
+  const active = displayEvidence[activeIndex] ?? displayEvidence[0];
 
   const goPrev = useCallback(() => {
-    if (evidence.length <= 1) return;
-    const prevIdx = (activeIndex - 1 + evidence.length) % evidence.length;
-    setActiveId(evidence[prevIdx].id);
+    if (displayEvidence.length <= 1) return;
+    const prevIdx = (activeIndex - 1 + displayEvidence.length) % displayEvidence.length;
+    setActiveId(displayEvidence[prevIdx].id);
     setZoomed(false);
-  }, [activeIndex, evidence]);
+  }, [activeIndex, displayEvidence]);
 
   const goNext = useCallback(() => {
-    if (evidence.length <= 1) return;
-    const nextIdx = (activeIndex + 1) % evidence.length;
-    setActiveId(evidence[nextIdx].id);
+    if (displayEvidence.length <= 1) return;
+    const nextIdx = (activeIndex + 1) % displayEvidence.length;
+    setActiveId(displayEvidence[nextIdx].id);
     setZoomed(false);
-  }, [activeIndex, evidence]);
+  }, [activeIndex, displayEvidence]);
 
   useEffect(() => {
-    if (evidence.length <= 1) return;
+    if (displayEvidence.length <= 1) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       if (
@@ -310,12 +339,16 @@ export function EvidenceViewer({
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [evidence.length, goPrev, goNext]);
+  }, [displayEvidence.length, goPrev, goNext]);
 
   if (!active) return null;
 
-  const photoCount = evidence.filter((e) => e.type !== "video").length;
-  const videoCount = evidence.filter((e) => e.type === "video").length;
+  const isActiveSelected = selectedMediaIds?.includes(active.id) ?? false;
+  const activeRevisionSummary = revisions?.find(
+    (r) => r.revision === (revisionFilter === "all" ? (active.revision ?? currentRevision ?? 1) : revisionFilter),
+  );
+  const photoCount = displayEvidence.filter((e) => e.type !== "video").length;
+  const videoCount = displayEvidence.filter((e) => e.type === "video").length;
   const breakdownParts: string[] = [];
   if (photoCount > 0) breakdownParts.push(`${photoCount} ảnh`);
   if (videoCount > 0) breakdownParts.push(`${videoCount} video`);
@@ -345,7 +378,10 @@ export function EvidenceViewer({
             Thẩm định bằng chứng thực địa
           </h2>
           <p className="mt-0.5 text-xs text-slate-500">
-            {evidence.length} tệp đính kèm{mediaBreakdownText} · Phân biệt bằng chứng gốc và phân tích AI hỗ trợ
+            {displayEvidence.length} tệp đính kèm{mediaBreakdownText}
+            {selectable && selectedMediaIds
+              ? ` · Đã chọn ${selectedMediaIds.length}/${evidence.length} tệp để công bố`
+              : " · Phân biệt bằng chứng gốc và phân tích AI hỗ trợ"}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -387,6 +423,61 @@ export function EvidenceViewer({
         </div>
       </div>
 
+      {hasMultipleRevisions && (
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 bg-slate-50/80 px-4 py-2">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="mr-1 inline-flex items-center gap-1 text-[11px] font-semibold text-slate-600">
+              <Layers className="size-3.5 text-teal-700" />
+              Phiên bản gửi:
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                setRevisionFilter("all");
+                setZoomed(false);
+              }}
+              className={cn(
+                "rounded-full px-2.5 py-1 text-[11px] font-semibold transition",
+                revisionFilter === "all"
+                  ? "bg-teal-700 text-white shadow-sm"
+                  : "bg-white text-slate-700 ring-1 ring-slate-200 hover:bg-slate-100",
+              )}
+            >
+              Tất cả ({evidence.length})
+            </button>
+            {revisionNumbers.map((rev) => {
+              const revCount = evidence.filter((e) => (e.revision ?? currentRevision ?? 1) === rev).length;
+              const isLatest = rev === Math.max(...revisionNumbers);
+              return (
+                <button
+                  key={rev}
+                  type="button"
+                  onClick={() => {
+                    setRevisionFilter(rev);
+                    const firstInRev = evidence.find((e) => (e.revision ?? currentRevision ?? 1) === rev);
+                    if (firstInRev) setActiveId(firstInRev.id);
+                    setZoomed(false);
+                  }}
+                  className={cn(
+                    "rounded-full px-2.5 py-1 text-[11px] font-semibold transition",
+                    revisionFilter === rev
+                      ? "bg-teal-700 text-white shadow-sm"
+                      : "bg-white text-slate-700 ring-1 ring-slate-200 hover:bg-slate-100",
+                  )}
+                >
+                  Lần gửi {rev}{isLatest ? " (Mới nhất)" : ""} ({revCount})
+                </button>
+              );
+            })}
+          </div>
+          {activeRevisionSummary?.contributorNote && (
+            <span className="truncate text-[11px] text-slate-500" title={activeRevisionSummary.contributorNote}>
+              Ghi chú lần {activeRevisionSummary.revision}: “{activeRevisionSummary.contributorNote}”
+            </span>
+          )}
+        </div>
+      )}
+
       {locationWarning && (
         <div className="flex items-center gap-2 border-b border-amber-200/80 bg-amber-50/90 px-3 py-1.5 text-xs text-amber-900">
           <AlertTriangle className="size-3.5 shrink-0 text-amber-600" />
@@ -400,10 +491,10 @@ export function EvidenceViewer({
         {/* Main media stage with exact natural-aspect wrapper */}
         <div className="overflow-hidden rounded-xl bg-slate-950">
           <div className="relative flex min-h-[320px] max-h-[460px] xl:max-h-[500px] w-full items-center justify-center overflow-hidden">
-            {evidence.length > 1 && (
+            {displayEvidence.length > 1 && (
               <>
                 <span className="pointer-events-none absolute left-3 top-3 z-20 rounded-full bg-slate-950/75 px-2.5 py-1 text-[11px] font-semibold text-white backdrop-blur-sm">
-                  {activeIndex + 1} / {evidence.length}
+                  {activeIndex + 1} / {displayEvidence.length}
                 </span>
                 <button
                   type="button"
@@ -443,6 +534,11 @@ export function EvidenceViewer({
           <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-900 px-3.5 py-2 text-xs text-slate-200">
             <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
               <strong className="text-white">{active.title}</strong>
+              {hasMultipleRevisions && (
+                <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-bold text-amber-200 ring-1 ring-amber-400/30">
+                  Lần gửi {active.revision ?? currentRevision ?? 1}
+                </span>
+              )}
               <span className="text-[11px] text-slate-400">
                 {active.device}
                 {displayResolution ? ` · ${displayResolution}` : ""}
@@ -453,20 +549,38 @@ export function EvidenceViewer({
                 </span>
               )}
             </div>
-            <div className="flex shrink-0 items-center gap-1.5 rounded-md bg-teal-900/70 px-2 py-1 text-[11px] font-medium text-teal-100">
-              <Bot className="size-3.5 text-teal-300" />
-              <span>
-                {activeBBoxes.length > 0
-                  ? `AI nhận diện ${activeBBoxes.length} vùng đối tượng`
-                  : "0 vùng đối tượng · AI tham khảo"}
-              </span>
+            <div className="flex flex-wrap items-center gap-2">
+              {selectable && onToggleMedia && (
+                <label className="flex cursor-pointer items-center gap-1.5 rounded-md bg-slate-800 px-2.5 py-1 text-[11px] font-semibold text-white ring-1 ring-white/15 hover:bg-slate-700">
+                  <input
+                    type="checkbox"
+                    checked={isActiveSelected}
+                    onChange={() => onToggleMedia(active.id)}
+                    className="size-3.5 rounded accent-emerald-500"
+                  />
+                  <span>{isActiveSelected ? "Sẽ công bố tệp này" : "Không công bố tệp này"}</span>
+                </label>
+              )}
+              {!selectable && approvedMediaIds && approvedMediaIds.includes(active.id) && (
+                <span className="inline-flex items-center gap-1 rounded-md bg-emerald-600/90 px-2 py-1 text-[11px] font-semibold text-white">
+                  <CheckCircle2 className="size-3" /> Đã công bố
+                </span>
+              )}
+              <div className="flex shrink-0 items-center gap-1.5 rounded-md bg-teal-900/70 px-2 py-1 text-[11px] font-medium text-teal-100">
+                <Bot className="size-3.5 text-teal-300" />
+                <span>
+                  {activeBBoxes.length > 0
+                    ? `AI nhận diện ${activeBBoxes.length} vùng đối tượng`
+                    : "0 vùng đối tượng · AI tham khảo"}
+                </span>
+              </div>
             </div>
           </div>
         </div>
 
         {/* Thumbnail gallery */}
         <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-3">
-          {evidence.map((item, idx) => {
+          {displayEvidence.map((item, idx) => {
             const thumbPosterUrl = item.type === "video" ? getVideoPosterUrl(item.url) : "";
             const itemSub = [item.fileSize, item.type === "video" ? "Video" : "Ảnh gốc"].filter(Boolean).join(" · ");
             const itemBBoxCount = (item.visualSuggestions ?? []).filter(
@@ -474,19 +588,41 @@ export function EvidenceViewer({
             ).length;
             const hasCriticalWarning = item.aiFindings.some((f) => f.tone === "critical");
             const hasExifWarning = item.exifStatus !== "valid";
+            const isItemSelected = selectedMediaIds?.includes(item.id) ?? false;
+            const isItemApproved = approvedMediaIds?.includes(item.id) ?? false;
 
             return (
-              <button
+              <div
                 key={item.id}
                 onClick={() => {
                   setActiveId(item.id);
                   setZoomed(false);
                 }}
+                role="button"
+                tabIndex={0}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    setActiveId(item.id);
+                    setZoomed(false);
+                  }
+                }}
                 className={cn(
-                  "flex items-center gap-2 rounded-lg border p-2 text-left transition",
+                  "flex cursor-pointer items-center gap-2 rounded-lg border p-2 text-left transition",
                   item.id === active.id ? "border-teal-500 bg-teal-50 ring-1 ring-teal-500" : "border-slate-200 hover:border-slate-300",
                 )}
               >
+                {selectable && onToggleMedia && (
+                  <input
+                    type="checkbox"
+                    checked={isItemSelected}
+                    onClick={(e) => e.stopPropagation()}
+                    onChange={() => onToggleMedia(item.id)}
+                    aria-label={`Chọn công bố ${item.title}`}
+                    title={isItemSelected ? "Bỏ chọn công bố tệp này" : "Chọn công bố tệp này"}
+                    className="size-4 shrink-0 cursor-pointer rounded accent-emerald-600"
+                  />
+                )}
                 <div className="relative h-12 w-20 shrink-0 overflow-hidden rounded-md bg-slate-900">
                   {item.type === "video" ? (
                     thumbPosterUrl && !failedPosters[item.id] ? (
@@ -534,15 +670,27 @@ export function EvidenceViewer({
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center justify-between gap-1">
                     <p className="truncate text-[11px] font-semibold text-slate-800">{item.title}</p>
-                    {itemBBoxCount > 0 && (
-                      <span className="shrink-0 rounded bg-teal-100 px-1.5 py-0.5 text-[9px] font-bold text-teal-800">
-                        {itemBBoxCount} AI
-                      </span>
-                    )}
+                    <div className="flex shrink-0 items-center gap-1">
+                      {hasMultipleRevisions && (
+                        <span className="rounded bg-amber-100 px-1 py-0.5 text-[9px] font-bold text-amber-800">
+                          L{item.revision ?? currentRevision ?? 1}
+                        </span>
+                      )}
+                      {itemBBoxCount > 0 && (
+                        <span className="rounded bg-teal-100 px-1.5 py-0.5 text-[9px] font-bold text-teal-800">
+                          {itemBBoxCount} AI
+                        </span>
+                      )}
+                      {!selectable && isItemApproved && (
+                        <span className="rounded bg-emerald-100 px-1 py-0.5 text-[9px] font-bold text-emerald-800">
+                          Đã duyệt
+                        </span>
+                      )}
+                    </div>
                   </div>
                   <p className="mt-1 text-[10px] text-slate-400">{itemSub}</p>
                 </div>
-              </button>
+              </div>
             );
           })}
         </div>
@@ -639,10 +787,10 @@ export function EvidenceViewer({
             Bằng chứng gốc · {active.device} {displayResolution && `· ${displayResolution}`} {activeBBoxes.length > 0 && `· ${activeBBoxes.length} khung nhận diện`}
           </DialogDescription>
           <div className="relative mt-4 flex h-[72vh] w-full items-center justify-center overflow-hidden rounded-xl bg-slate-950">
-            {evidence.length > 1 && (
+            {displayEvidence.length > 1 && (
               <>
                 <span className="pointer-events-none absolute left-3 top-3 z-20 rounded-full bg-slate-900/80 px-2.5 py-1 text-xs font-semibold text-white">
-                  {activeIndex + 1} / {evidence.length}
+                  {activeIndex + 1} / {displayEvidence.length}
                 </span>
                 <button
                   type="button"

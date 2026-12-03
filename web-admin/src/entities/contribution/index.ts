@@ -17,6 +17,7 @@ export type {
   ContributionQueueView,
   ContributionReason,
   ContributionRecord,
+  ContributionRevisionSummary,
   ContributionSort,
   ContributionStatus,
   ContributionTimelineEvent,

@@ -76,10 +76,17 @@ function ActiveCameraContributionScreen() {
     longitude?: string | string[];
     flow?: string | string[];
     mode?: string | string[];
+    resubmitSubmissionId?: string | string[];
+    expectedRevision?: string | string[];
+    moderatorNote?: string | string[];
   }>();
   const locationId = firstParam(params.locationId, 'saigon-centre');
   const locationName = firstParam(params.locationName, 'Địa điểm mới gần bạn');
   const flow = firstParam(params.flow, 'contribute');
+  const resubmitSubmissionId = firstParam(params.resubmitSubmissionId, '') || undefined;
+  const expectedRevisionNum = parseInt(firstParam(params.expectedRevision, '1'), 10);
+  const expectedRevision = Number.isFinite(expectedRevisionNum) ? expectedRevisionNum : 1;
+  const moderatorNote = firstParam(params.moderatorNote, '') || undefined;
   const initialMode: CaptureMode = firstParam(params.mode, 'photo') === 'video' ? 'video' : 'photo';
   const paramLat = parseFloat(firstParam(params.latitude, ''));
   const paramLng = parseFloat(firstParam(params.longitude, ''));
@@ -754,6 +761,9 @@ function ActiveCameraContributionScreen() {
           qualityWarning={preScanQualityWarning}
           locationName={targetLocationName}
           locationAddress={targetAddress}
+          resubmitSubmissionId={resubmitSubmissionId}
+          expectedRevision={expectedRevision}
+          moderatorNote={moderatorNote}
           onChangeLocation={() => setShowLocationModal(true)}
           onRetakeOrReset={handleRetake}
           onEditTags={() => setWorkflowStep('tag_review')}
@@ -877,6 +887,15 @@ function ActiveCameraContributionScreen() {
           currentAddress={currentAddress}
           gps={gps}
         />
+        {resubmitSubmissionId ? (
+          <View style={trayStyles.resubmitBanner}>
+            <MaterialCommunityIcons name="comment-alert-outline" size={16} color="#fde68a" />
+            <Text style={trayStyles.resubmitBannerText}>
+              Bổ sung minh chứng (Lần gửi {expectedRevision + 1}):{' '}
+              {moderatorNote || 'Chụp/chọn 1–3 ảnh hoặc video mới rõ nét hơn.'}
+            </Text>
+          </View>
+        ) : null}
         <View style={styles.flexSpace} />
         {message ? (
           <Pressable
@@ -1167,6 +1186,26 @@ const trayStyles = StyleSheet.create({
     color: '#06282e',
     fontSize: 13,
     fontWeight: '700',
+  },
+  resubmitBanner: {
+    marginHorizontal: 16,
+    marginTop: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 12,
+    backgroundColor: 'rgba(146, 64, 14, 0.88)',
+    borderWidth: 1,
+    borderColor: 'rgba(253, 230, 138, 0.4)',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  resubmitBannerText: {
+    flex: 1,
+    color: '#fef3c7',
+    fontSize: 12,
+    lineHeight: 16,
+    fontWeight: '600',
   },
 });
 

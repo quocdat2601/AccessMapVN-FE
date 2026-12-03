@@ -1,4 +1,4 @@
-export type NotificationCategory = 'report' | 'submission' | 'reward' | 'dispute' | 'system';
+export type NotificationCategory = 'report' | 'submission' | 'reward' | 'dispute' | 'comment' | 'system';
 
 export interface MappedNotification {
   id: string;
@@ -34,7 +34,7 @@ export function mapBackendNotification(rawData: Record<string, unknown>): Mapped
   const sourceType = asString(rawData.sourceType);
   const sourceId = asString(rawData.sourceId);
   const sourceEventId = asString(rawData.sourceEventId);
-  const receivedAt = new Date().toISOString();
+  const receivedAt = asString(rawData.createdAt) || new Date().toISOString();
 
   const base = {
     id: outboxId,
@@ -108,6 +108,43 @@ export function mapBackendNotification(rawData: Record<string, unknown>): Mapped
         category: 'submission',
         title: 'Nhận định đóng góp đã được điều chỉnh',
         body: 'Quản trị viên đã rà soát lại nhận định tiếp cận trong hồ sơ đóng góp của bạn.',
+        targetRoute: '/profile',
+      };
+    }
+    const status = asString(rawData.status);
+    if (status === 'AwaitingMoreInfo') {
+      return {
+        ...base,
+        category: 'submission',
+        title: 'Hồ sơ cần bổ sung minh chứng',
+        body: 'Kiểm duyệt viên đã yêu cầu bổ sung ảnh/video cho hồ sơ của bạn. Mở Hồ sơ → Lịch sử đóng góp để nộp lại.',
+        targetRoute: '/profile',
+      };
+    }
+    if (status === 'Published') {
+      return {
+        ...base,
+        category: 'submission',
+        title: 'Hồ sơ đóng góp đã được duyệt!',
+        body: 'Dữ liệu tiếp cận bạn đóng góp đã được công bố lên bản đồ AccessMapVN.',
+        targetRoute: '/profile',
+      };
+    }
+    if (status === 'Rejected') {
+      return {
+        ...base,
+        category: 'submission',
+        title: 'Hồ sơ đóng góp không được duyệt',
+        body: 'Kiểm duyệt viên đã từ chối hồ sơ của bạn. Chạm để xem chi tiết trong Lịch sử đóng góp.',
+        targetRoute: '/profile',
+      };
+    }
+    if (status === 'PendingModeration') {
+      return {
+        ...base,
+        category: 'submission',
+        title: 'AI đã thẩm định xong hồ sơ',
+        body: 'Hồ sơ của bạn đã chuyển vào hàng đợi kiểm duyệt viên xét duyệt.',
         targetRoute: '/profile',
       };
     }
@@ -231,6 +268,22 @@ export function mapBackendNotification(rawData: Record<string, unknown>): Mapped
           targetRoute: '/map',
         };
     }
+  }
+
+  if (sourceType === 'Comment' || eventType === 'CommentReplied') {
+    const replierName = asString(rawData.replierName);
+    const snippet = asString(rawData.snippet);
+    return {
+      ...base,
+      category: 'comment',
+      title: replierName
+        ? `${replierName} đã phản hồi bình luận của bạn`
+        : 'Có phản hồi mới cho bình luận của bạn',
+      body: snippet
+        ? `"${snippet}"`
+        : 'Có người dùng vừa phản hồi bình luận của bạn tại một địa điểm trên bản đồ.',
+      targetRoute: '/map',
+    };
   }
 
   return {

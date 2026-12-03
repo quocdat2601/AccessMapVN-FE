@@ -1,6 +1,7 @@
 import type * as Notifications from 'expo-notifications';
 import { useRouter } from 'expo-router';
 import { useEffect, useRef } from 'react';
+import { AppState } from 'react-native';
 
 import { useAuth } from '@/features/auth';
 import { withReputationOwner } from '@/features/auth/model/reputation';
@@ -14,7 +15,10 @@ import {
   loadNotificationInbox,
   setWf04NotificationOwner,
   registerPushEndpointForCurrentUser,
+  syncNotificationsFromBackend,
 } from '../model/pushNotificationService';
+
+const INBOX_POLL_INTERVAL_MS = 10_000;
 
 export function NotificationBootstrap() {
   const { user, isGuest } = useAuth();
@@ -48,9 +52,31 @@ export function NotificationBootstrap() {
     if (!userId) return;
     const controller = new AbortController();
     void withReputationOwner(userId, controller.signal, () => Promise.resolve()).then(() => {
-      if (!controller.signal.aborted) setWf04NotificationOwner(userId);
-    }).catch(() => {});
+      if (!controller.signal.aborted) {
+        setWf04NotificationOwner(userId);
+        void syncNotificationsFromBackend(userId, { announceNew: false });
+      }
+    }).catch(() => {
+      if (!controller.signal.aborted) {
+        void syncNotificationsFromBackend(userId, { announceNew: false });
+      }
+    });
+
+    const intervalId = setInterval(() => {
+      if (AppState.currentState === 'active') {
+        void syncNotificationsFromBackend(userId, { announceNew: true });
+      }
+    }, INBOX_POLL_INTERVAL_MS);
+
+    const appStateSub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active') {
+        void syncNotificationsFromBackend(userId, { announceNew: true });
+      }
+    });
+
     return () => {
+      clearInterval(intervalId);
+      appStateSub.remove();
       controller.abort();
       setWf04NotificationOwner(null);
     };
