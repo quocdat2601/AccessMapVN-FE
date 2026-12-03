@@ -42,6 +42,7 @@ import {
 } from '../model/favoritesStorage';
 import { FavoritesModal } from './FavoritesModal';
 import { LeaderboardModal } from './LeaderboardModal';
+import { PasswordStrengthBox } from './LoginScreen';
 import { formatAccuracy, getOwnerReputation, reputationFeedback } from '../model/reputation';
 import { useReputationRead } from '../model/useReputationRead';
 import { useAccessibility } from '@/features/accessibility';
@@ -235,7 +236,6 @@ export default function ProfileScreen({
             await signOut();
             triggerHaptic(25);
             showToast({ message: 'Đã đăng xuất khỏi tài khoản.', variant: 'info' });
-            router.replace('/map' as any);
           } catch (error) {
             Alert.alert('Lỗi', error instanceof Error ? error.message : 'Không thể đăng xuất.');
           } finally {
@@ -840,11 +840,13 @@ export default function ProfileScreen({
             <TextInput
               accessibilityLabel="Họ và tên"
               autoCapitalize="words"
+              multiline={false}
+              numberOfLines={1}
               onChangeText={(text) => {
                 setEditName(text);
                 if (editProfileError) setEditProfileError(null);
               }}
-              placeholder="Nhập họ và tên (2–100 ký tự)"
+              placeholder="Nhập họ và tên"
               placeholderTextColor="#94A3B8"
               style={styles.editNameInput}
               value={editName}
@@ -905,21 +907,26 @@ export default function ProfileScreen({
             <TextInput
               accessibilityLabel="Mật khẩu mới"
               autoCapitalize="none"
+              multiline={false}
+              numberOfLines={1}
               onChangeText={(text) => {
                 setNewPasswordInput(text);
                 if (changePasswordError) setChangePasswordError(null);
               }}
-              placeholder="Ít nhất 8 ký tự (gồm chữ và số)"
+              placeholder="Nhập mật khẩu mới"
               placeholderTextColor="#94A3B8"
               secureTextEntry
               style={styles.editNameInput}
               value={newPasswordInput}
             />
+            <PasswordStrengthBox password={newPasswordInput} />
 
             <Text style={[styles.editFieldLabel, { marginTop: 12 }]}>Xác nhận mật khẩu mới *</Text>
             <TextInput
               accessibilityLabel="Xác nhận mật khẩu mới"
               autoCapitalize="none"
+              multiline={false}
+              numberOfLines={1}
               onChangeText={(text) => {
                 setConfirmPasswordInput(text);
                 if (changePasswordError) setChangePasswordError(null);

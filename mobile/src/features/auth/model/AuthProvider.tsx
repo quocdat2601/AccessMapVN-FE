@@ -162,6 +162,85 @@ export function validatePasswordRule(raw: string): string | null {
   return null;
 }
 
+export interface PasswordStrengthEvaluation {
+  score: 0 | 1 | 2 | 3 | 4;
+  label: '' | 'Yếu' | 'Trung bình' | 'Khá' | 'Mạnh';
+  color: string;
+  isValid: boolean;
+  hasValidLength: boolean;
+  hasUppercase: boolean;
+  hasLowercase: boolean;
+  hasNumber: boolean;
+  hasBonus: boolean;
+}
+
+export function evaluatePasswordStrength(raw: string): PasswordStrengthEvaluation {
+  if (!raw) {
+    return {
+      score: 0,
+      label: '',
+      color: '#CBD5E1',
+      isValid: false,
+      hasValidLength: false,
+      hasUppercase: false,
+      hasLowercase: false,
+      hasNumber: false,
+      hasBonus: false,
+    };
+  }
+
+  const hasValidLength =
+    raw.length >= 8 && raw.length <= 128 && !/[\u0000-\u001F\u007F]/.test(raw);
+  const hasUppercase = /\p{Lu}/u.test(raw);
+  const hasLowercase = /\p{Ll}/u.test(raw);
+  const hasNumber = /\d/.test(raw);
+  const hasSpecial = /[^\p{L}\p{N}\s]/u.test(raw);
+  const hasBonus = raw.length >= 12 || (raw.length >= 10 && hasSpecial);
+
+  const requiredCount = [hasValidLength, hasUppercase, hasLowercase, hasNumber].filter(Boolean).length;
+  const isValid = requiredCount === 4;
+
+  if (isValid) {
+    return {
+      score: hasBonus ? 4 : 3,
+      label: hasBonus ? 'Mạnh' : 'Khá',
+      color: hasBonus ? '#059669' : '#0D9488',
+      isValid: true,
+      hasValidLength,
+      hasUppercase,
+      hasLowercase,
+      hasNumber,
+      hasBonus,
+    };
+  }
+
+  if (!hasValidLength || requiredCount <= 2) {
+    return {
+      score: 1,
+      label: 'Yếu',
+      color: '#DC2626',
+      isValid: false,
+      hasValidLength,
+      hasUppercase,
+      hasLowercase,
+      hasNumber,
+      hasBonus,
+    };
+  }
+
+  return {
+    score: 2,
+    label: 'Trung bình',
+    color: '#D97706',
+    isValid: false,
+    hasValidLength,
+    hasUppercase,
+    hasLowercase,
+    hasNumber,
+    hasBonus,
+  };
+}
+
 export function mapAuthErrorMessage(
   error: unknown,
   fallback = 'Không thể xác thực tài khoản.'

@@ -26,6 +26,7 @@ import { useAccessibility } from '@/features/accessibility';
 import { branding } from '@/shared/config/branding';
 import { useToast } from '@/shared/ui/ToastProvider';
 import {
+  evaluatePasswordStrength,
   type GoogleProfileRequired,
   normalizeVietnamPhone,
   type RegistrationChallengeResponse,
@@ -34,6 +35,63 @@ import {
   validateNameRule,
   validatePasswordRule,
 } from '../model/AuthProvider';
+
+export function PasswordStrengthBox({ password }: { password: string }) {
+  const result = evaluatePasswordStrength(password);
+  const rules = [
+    { key: 'len', label: '8–128 ký tự', met: result.hasValidLength },
+    { key: 'upper', label: 'Chữ in hoa (A–Z)', met: result.hasUppercase },
+    { key: 'lower', label: 'Chữ in thường (a–z)', met: result.hasLowercase },
+    { key: 'num', label: 'Chữ số (0–9)', met: result.hasNumber },
+  ];
+
+  return (
+    <View style={strengthStyles.box}>
+      <View style={strengthStyles.headerRow}>
+        <Text style={strengthStyles.headerLabel}>Độ mạnh mật khẩu</Text>
+        <Text
+          accessibilityLiveRegion="polite"
+          style={[strengthStyles.statusLabel, { color: result.score === 0 ? '#64748B' : result.color }]}
+        >
+          {result.label || 'Chưa nhập'}
+        </Text>
+      </View>
+
+      <View style={strengthStyles.barTrack}>
+        {[1, 2, 3, 4].map((step) => (
+          <View
+            key={step}
+            style={[
+              strengthStyles.barSegment,
+              step <= result.score && { backgroundColor: result.color },
+            ]}
+          />
+        ))}
+      </View>
+
+      <View style={strengthStyles.rulesGrid}>
+        {rules.map((rule) => (
+          <View key={rule.key} style={strengthStyles.ruleItem}>
+            <Ionicons
+              name={rule.met ? 'checkmark-circle' : 'ellipse-outline'}
+              size={14}
+              color={rule.met ? '#059669' : '#94A3B8'}
+            />
+            <Text style={[strengthStyles.ruleText, rule.met && strengthStyles.ruleTextMet]}>
+              {rule.label}
+            </Text>
+          </View>
+        ))}
+      </View>
+
+      {result.score === 3 ? (
+        <Text style={strengthStyles.tipText}>
+          Gợi ý: dài ≥ 12 ký tự (hoặc ≥ 10 ký tự kèm ký tự đặc biệt) để đạt mức Mạnh.
+        </Text>
+      ) : null}
+    </View>
+  );
+}
 
 type AuthMode = 'signIn' | 'signUp' | 'forgotPassword';
 type SignUpStep = 'form' | 'otp';
@@ -222,6 +280,7 @@ export default function LoginScreen() {
   const authRedirectHandledRef = useRef(false);
   const successTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isFirstStepRenderRef = useRef(true);
+  const lastBackPressAtRef = useRef(0);
 
   const cardOpacity = useSharedValue(1);
   const cardTranslateY = useSharedValue(0);
@@ -803,9 +862,16 @@ export default function LoginScreen() {
       resetMessages();
       return;
     }
-    if (router.canGoBack()) {
-      router.back();
-    } else {
+    const now = Date.now();
+    if (now - lastBackPressAtRef.current < 400) return;
+    lastBackPressAtRef.current = now;
+    try {
+      if (router.canGoBack()) {
+        router.back();
+      } else {
+        router.replace('/map');
+      }
+    } catch {
       router.replace('/map');
     }
   };
@@ -864,8 +930,10 @@ export default function LoginScreen() {
                     <TextInput
                       accessibilityLabel="Mật khẩu mới"
                       autoCapitalize="none"
+                      multiline={false}
+                      numberOfLines={1}
                       onChangeText={setRecoveryPassword}
-                      placeholder="Nhập mật khẩu mới (≥ 8 ký tự)"
+                      placeholder="Nhập mật khẩu mới"
                       placeholderTextColor="#8A9695"
                       secureTextEntry={!isPasswordVisible}
                       style={styles.input}
@@ -885,6 +953,7 @@ export default function LoginScreen() {
                       />
                     </TouchableOpacity>
                   </View>
+                  <PasswordStrengthBox password={recoveryPassword} />
                 </View>
 
                 <View style={styles.fieldGroup}>
@@ -894,6 +963,8 @@ export default function LoginScreen() {
                     <TextInput
                       accessibilityLabel="Xác nhận mật khẩu mới"
                       autoCapitalize="none"
+                      multiline={false}
+                      numberOfLines={1}
                       onChangeText={setRecoveryConfirm}
                       placeholder="Nhập lại mật khẩu mới"
                       placeholderTextColor="#8A9695"
@@ -901,6 +972,19 @@ export default function LoginScreen() {
                       style={styles.input}
                       value={recoveryConfirm}
                     />
+                    <TouchableOpacity
+                      accessibilityLabel={isConfirmPasswordVisible ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+                      accessibilityRole="button"
+                      hitSlop={8}
+                      onPress={() => setIsConfirmPasswordVisible((v) => !v)}
+                      style={styles.visibilityButton}
+                    >
+                      <Ionicons
+                        color={branding.colors.mutedText}
+                        name={isConfirmPasswordVisible ? 'eye-off-outline' : 'eye-outline'}
+                        size={20}
+                      />
+                    </TouchableOpacity>
                   </View>
                 </View>
 
@@ -1086,10 +1170,12 @@ export default function LoginScreen() {
                                 setFieldError('forgotIdentifier', null);
                               if (errorMessage) resetMessages();
                             }}
+                            multiline={false}
+                            numberOfLines={1}
                             placeholder={
                               forgotChannel === 'Email'
-                                ? 'Nhập email (VD: vidu@gmail.com)'
-                                : 'Nhập SĐT (VD: 0912345678)'
+                                ? 'name@example.com'
+                                : '0912 345 678'
                             }
                             placeholderTextColor="#8A9695"
                             style={styles.input}
@@ -1487,7 +1573,9 @@ export default function LoginScreen() {
                             setFieldError('password', null);
                           }}
                           onSubmitEditing={() => regConfirmRef.current?.focus()}
-                          placeholder="8+ ký tự, gồm hoa, thường và số"
+                          multiline={false}
+                          numberOfLines={1}
+                          placeholder="Nhập mật khẩu"
                           placeholderTextColor="#8A9695"
                           returnKeyType="next"
                           secureTextEntry={!isPasswordVisible}
@@ -1510,9 +1598,7 @@ export default function LoginScreen() {
                           />
                         </TouchableOpacity>
                       </View>
-                      <Text style={styles.helperHint}>
-                        Yêu cầu tối thiểu 8 ký tự, ít nhất 1 chữ hoa, 1 chữ thường và 1 chữ số.
-                      </Text>
+                      <PasswordStrengthBox password={password} />
                       {fieldErrors.password ? (
                         <Text style={styles.inlineError}>{fieldErrors.password}</Text>
                       ) : null}
@@ -1835,8 +1921,10 @@ export default function LoginScreen() {
                   <TextInput
                     accessibilityLabel="Mật khẩu tài khoản"
                     autoCapitalize="none"
+                    multiline={false}
+                    numberOfLines={1}
                     onChangeText={setGooglePassword}
-                    placeholder="8+ ký tự, gồm hoa, thường và số"
+                    placeholder="Nhập mật khẩu"
                     placeholderTextColor="#8A9695"
                     secureTextEntry={!isGooglePwVisible}
                     style={styles.input}
@@ -1855,6 +1943,7 @@ export default function LoginScreen() {
                     />
                   </TouchableOpacity>
                 </View>
+                <PasswordStrengthBox password={googlePassword} />
               </View>
 
               <View style={styles.fieldGroup}>
@@ -2698,5 +2787,67 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     lineHeight: 20,
     marginBottom: 20,
+  },
+});
+
+const strengthStyles = StyleSheet.create({
+  box: {
+    marginTop: 8,
+    backgroundColor: '#F8FAFC',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    padding: 10,
+    gap: 8,
+  },
+  headerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  headerLabel: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    color: '#475569',
+  },
+  statusLabel: {
+    fontSize: 11.5,
+    fontWeight: '800',
+  },
+  barTrack: {
+    flexDirection: 'row',
+    gap: 5,
+  },
+  barSegment: {
+    flex: 1,
+    height: 5,
+    borderRadius: 3,
+    backgroundColor: '#E2E8F0',
+  },
+  rulesGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    rowGap: 5,
+    columnGap: 8,
+  },
+  ruleItem: {
+    width: '47%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+  ruleText: {
+    fontSize: 11.5,
+    color: '#64748B',
+    flexShrink: 1,
+  },
+  ruleTextMet: {
+    color: '#0F172A',
+    fontWeight: '600',
+  },
+  tipText: {
+    fontSize: 11,
+    color: '#64748B',
+    lineHeight: 15,
   },
 });
