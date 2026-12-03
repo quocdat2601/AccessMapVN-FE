@@ -123,8 +123,17 @@ function toAdminUser(item: AdminUserItem): UnifiedAdminUser {
   };
 }
 
+function isContributorAccount(email?: string | null, name?: string | null): boolean {
+  const e = (email ?? "").trim().toLowerCase();
+  const n = (name ?? "").trim().toLowerCase();
+  if (!e && !n) return false;
+  if (e === "admin@gmail.com" || e === "admin@accessmap.vn" || n === "admin accessmap") return false;
+  if (e.endsWith("@example.test") || n.startsWith("logout fixture")) return false;
+  return true;
+}
+
 function formatAccuracy(rate: number | null): string {
-  if (rate === null || !Number.isFinite(rate)) return "Chưa đủ dữ liệu";
+  if (rate === null || !Number.isFinite(rate)) return "Chưa có";
   const pct = rate * 100;
   return `${pct.toFixed(1)}%`;
 }
@@ -134,9 +143,8 @@ export default function AdminUsersReputationPage() {
 
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("ALL");
-  const [cursor, setCursor] = useState<string | null>(null);
-  const [cursorHistory, setCursorHistory] = useState<(string | null)[]>([]);
-  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [userPage, setUserPage] = useState(1);
+  const USERS_PAGE_SIZE = 10;
 
   const [users, setUsers] = useState<UnifiedAdminUser[]>([]);
   const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([]);
@@ -200,13 +208,30 @@ export default function AdminUsersReputationPage() {
       setIsLoading(true);
       try {
         if (activeTab === "users") {
-          const params = new URLSearchParams({ limit: "20" });
-          if (search.trim()) params.set("q", search.trim());
-          if (statusFilter !== "ALL") params.set("status", statusFilter);
-          if (cursor) params.set("cursor", cursor);
+          async function fetchAllContributors(): Promise<UnifiedAdminUser[]> {
+            const collected: UnifiedAdminUser[] = [];
+            let pageCursor: string | null = null;
+            for (let page = 0; page < 5; page += 1) {
+              const params = new URLSearchParams({ limit: "100" });
+              if (search.trim()) params.set("q", search.trim());
+              if (statusFilter !== "ALL") params.set("status", statusFilter);
+              if (pageCursor) params.set("cursor", pageCursor);
+              const res = await apiRequest<{ items: AdminUserItem[]; nextCursor: string | null }>(
+                "/api/v1/admin/users?" + params,
+                { signal },
+              );
+              const filtered = res.data.items
+                .filter((item) => isContributorAccount(item.email, item.name))
+                .map(toAdminUser);
+              collected.push(...filtered);
+              if (!res.data.nextCursor || res.data.nextCursor === pageCursor) break;
+              pageCursor = res.data.nextCursor;
+            }
+            return collected.sort((a, b) => b.reputationPoints - a.reputationPoints);
+          }
 
           const [usersResult, boardResult] = await Promise.allSettled([
-            apiRequest<{ items: AdminUserItem[]; nextCursor: string | null }>("/api/v1/admin/users?" + params, { signal }),
+            fetchAllContributors(),
             apiRequest<LeaderboardResponse>("/api/v1/admin/users/leaderboard?limit=10", { signal }),
           ]);
           if (signal.aborted) return;
@@ -218,8 +243,7 @@ export default function AdminUsersReputationPage() {
             setLeaderboardError(wf04Error(boardResult.reason));
           }
           if (usersResult.status === "rejected") throw usersResult.reason;
-          setUsers(usersResult.value.data.items.map(toAdminUser));
-          setNextCursor(usersResult.value.data.nextCursor);
+          setUsers(usersResult.value);
           setError(null);
         } else if (activeTab === "events") {
           const params = new URLSearchParams({ status: "HeldForReview", limit: "20" });
@@ -242,7 +266,7 @@ export default function AdminUsersReputationPage() {
       } catch (cause) {
         if (!signal.aborted) {
           setError(wf04Error(cause));
-          if (activeTab === "users") { setUsers([]); setNextCursor(null); }
+          if (activeTab === "users") { setUsers([]); }
           if (activeTab === "events") { setHeldEvents([]); setEventsNextCursor(null); }
         }
       } finally {
@@ -252,7 +276,7 @@ export default function AdminUsersReputationPage() {
 
     const timer = window.setTimeout(() => void fetchTabData(), 0);
     return () => { window.clearTimeout(timer); controller.abort(); pageRequest.current?.abort(); reviewLookup.current?.abort(); };
-  }, [activeTab, search, statusFilter, cursor, votePage, reloadToken]);
+  }, [activeTab, search, statusFilter, votePage, reloadToken]);
 
   async function handleStatusToggleSubmit(event: FormEvent) {
     event.preventDefault();
@@ -568,8 +592,8 @@ export default function AdminUsersReputationPage() {
       )}
 
       {activeTab === "users" && (
-        <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_340px]">
-          <Card>
+        <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_310px]">
+          <Card className="min-w-0">
             <CardHeader className="flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               <div>
                 <CardTitle>Danh sách tài khoản ({users.length})</CardTitle>
@@ -582,8 +606,7 @@ export default function AdminUsersReputationPage() {
                     value={search}
                     onChange={(e) => {
                       setSearch(e.target.value);
-                      setCursor(null);
-                      setCursorHistory([]);
+                      setUserPage(1);
                     }}
                     placeholder="Tìm tên, email hoặc SĐT..."
                     className="h-9 w-56 rounded-lg border border-slate-200 pl-9 pr-3 text-sm outline-none focus:border-teal-500"
@@ -593,8 +616,7 @@ export default function AdminUsersReputationPage() {
                   value={statusFilter}
                   onChange={(e) => {
                     setStatusFilter(e.target.value);
-                    setCursor(null);
-                    setCursorHistory([]);
+                    setUserPage(1);
                   }}
                   className="h-9 rounded-lg border border-slate-200 bg-white px-3 text-sm outline-none focus:border-teal-500"
                 >
@@ -618,48 +640,48 @@ export default function AdminUsersReputationPage() {
                 <EmptyState title="Chưa có tài khoản phù hợp" description="Thử thay đổi từ khóa tìm kiếm hoặc bộ lọc trạng thái." />
               ) : (
                 <div className="overflow-x-auto">
-                  <table className="w-full min-w-[780px] text-left text-sm">
+                  <table className="w-full text-left text-sm">
                     <thead>
                       <tr className="border-b border-slate-200 text-xs uppercase text-slate-500">
-                        <th className="py-2.5 pr-3 whitespace-nowrap">Thành viên</th>
-                        <th className="py-2.5 px-3 whitespace-nowrap">Trạng thái</th>
-                        <th className="py-2.5 px-3 text-right whitespace-nowrap">Uy tín tài khoản</th>
-                        <th className="py-2.5 px-3 text-right whitespace-nowrap">Độ tin cậy</th>
-                        <th className="py-2.5 px-3 text-right whitespace-nowrap">Danh vọng</th>
-                        <th className="py-2.5 pl-3 text-right whitespace-nowrap">Thao tác</th>
+                        <th className="py-2.5 pr-2 whitespace-nowrap">Thành viên</th>
+                        <th className="py-2.5 px-2 whitespace-nowrap">Trạng thái</th>
+                        <th className="py-2.5 px-2 text-right whitespace-nowrap">Uy tín</th>
+                        <th className="py-2.5 px-2 text-right whitespace-nowrap">Tin cậy</th>
+                        <th className="py-2.5 px-2 text-right whitespace-nowrap">Danh vọng</th>
+                        <th className="py-2.5 pl-2 text-right whitespace-nowrap">Thao tác</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
-                      {users.map((u) => (
+                      {users
+                        .slice((userPage - 1) * USERS_PAGE_SIZE, userPage * USERS_PAGE_SIZE)
+                        .map((u) => (
                         <tr key={u.id} className="hover:bg-slate-50/70">
-                          <td className="py-3 pr-3">
+                          <td className="max-w-[200px] py-3 pr-2">
                             <Link
                               href={`/admin/nguoi-dung-uy-tin/${encodeURIComponent(u.id)}`}
-                              className="font-semibold text-teal-700 hover:underline"
+                              className="block truncate font-semibold text-teal-700 hover:underline"
                             >
                               {u.name}
                             </Link>
-                            <div className="text-xs text-slate-500">{u.email}</div>
-                            <div className="font-mono text-[11px] text-slate-400">{u.id}</div>
+                            <div className="truncate text-xs text-slate-500" title={u.email}>{u.email}</div>
                           </td>
-                          <td className="py-3 px-3 whitespace-nowrap">
+                          <td className="py-3 px-2 whitespace-nowrap">
                             <Badge variant={u.status === "Active" ? "teal" : "red"}>{u.status}</Badge>
                           </td>
-                          <td className="py-3 px-3 text-right whitespace-nowrap">
+                          <td className="py-3 px-2 text-right whitespace-nowrap">
                             <div className="font-semibold text-slate-800">{u.accountStandingScore}/100</div>
-
                           </td>
-                          <td className="py-3 px-3 text-right whitespace-nowrap text-slate-700">
+                          <td className="py-3 px-2 text-right whitespace-nowrap text-xs text-slate-600">
                             {formatAccuracy(u.contributionAccuracyRate)}
                           </td>
-                          <td className="py-3 px-3 text-right whitespace-nowrap">
+                          <td className="py-3 px-2 text-right whitespace-nowrap">
                             <div className="font-bold text-slate-900">{u.reputationPoints} điểm</div>
                           </td>
-                          <td className="py-3 pl-3 text-right whitespace-nowrap">
+                          <td className="py-3 pl-2 text-right whitespace-nowrap">
                             <div className="flex justify-end gap-1.5">
                               <Link
                                 href={`/admin/nguoi-dung-uy-tin/${encodeURIComponent(u.id)}`}
-                                className="inline-flex h-8 shrink-0 items-center whitespace-nowrap rounded-md border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                                className="inline-flex h-8 shrink-0 items-center whitespace-nowrap rounded-md border border-emerald-200 bg-emerald-50/70 px-2.5 text-xs font-semibold text-[#047857] hover:bg-emerald-100"
                               >
                                 Hồ sơ
                               </Link>
@@ -677,20 +699,6 @@ export default function AdminUsersReputationPage() {
                                 {u.status === "Active" ? <UserX className="size-3.5" /> : <UserCheck className="size-3.5" />}
                                 {u.status === "Active" ? "Khóa" : "Mở"}
                               </Button>
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                className="shrink-0 whitespace-nowrap"
-                                onClick={() => {
-                                  setSelectedUser(u);
-                                  setReversalSource(undefined);
-                                  setStatusTarget(null);
-                                  setActionError(null);
-                                  setActionSuccess(null);
-                                }}
-                              >
-                                Điều chỉnh uy tín
-                              </Button>
                             </div>
                           </td>
                         </tr>
@@ -700,28 +708,24 @@ export default function AdminUsersReputationPage() {
                 </div>
               )}
 
-              {(cursorHistory.length > 0 || nextCursor) && (
+              {users.length > USERS_PAGE_SIZE && (
                 <div className="flex items-center justify-between border-t border-slate-100 pt-3">
                   <Button
                     size="sm"
                     variant="outline"
-                    disabled={cursorHistory.length === 0}
-                    onClick={() => {
-                      const prev = cursorHistory.at(-1) ?? null;
-                      setCursorHistory((h) => h.slice(0, -1));
-                      setCursor(prev);
-                    }}
+                    disabled={userPage <= 1}
+                    onClick={() => setUserPage((p) => Math.max(1, p - 1))}
                   >
                     Trang trước
                   </Button>
+                  <span className="text-xs font-medium text-slate-500">
+                    Trang {userPage} / {Math.ceil(users.length / USERS_PAGE_SIZE)}
+                  </span>
                   <Button
                     size="sm"
                     variant="outline"
-                    disabled={!nextCursor}
-                    onClick={() => {
-                      setCursorHistory((h) => [...h, cursor]);
-                      setCursor(nextCursor);
-                    }}
+                    disabled={userPage * USERS_PAGE_SIZE >= users.length}
+                    onClick={() => setUserPage((p) => p + 1)}
                   >
                     Trang sau
                   </Button>
@@ -920,7 +924,11 @@ export default function AdminUsersReputationPage() {
                 <p className="text-sm text-slate-500">Chưa có thành viên đủ điều kiện xếp hạng.</p>
               ) : (
                 leaderboard.map((entry) => (
-                  <div key={entry.userId} className="flex items-center justify-between rounded-lg border border-slate-100 bg-slate-50/70 px-3 py-2">
+                  <Link
+                    key={entry.userId}
+                    href={`/admin/nguoi-dung-uy-tin/${encodeURIComponent(entry.userId)}`}
+                    className="flex items-center justify-between rounded-lg border border-slate-100 bg-slate-50/70 px-3 py-2 transition hover:border-emerald-300 hover:bg-emerald-50/50"
+                  >
                     <div className="min-w-0 flex items-center gap-2.5">
                       <span className="inline-flex size-6 shrink-0 items-center justify-center rounded-full bg-teal-700 text-xs font-bold text-white">
                         {entry.rank}
@@ -937,7 +945,7 @@ export default function AdminUsersReputationPage() {
                       <Award className="size-3.5" />
                       {entry.reputationScore} điểm
                     </div>
-                  </div>
+                  </Link>
                 ))
               )}
             </CardContent>

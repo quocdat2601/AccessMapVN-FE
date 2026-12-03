@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import {
   ArrowLeft,
   Award,
@@ -14,6 +14,7 @@ import {
   Phone,
   RefreshCw,
   ShieldAlert,
+  SlidersHorizontal,
   UserCheck,
   UserX,
 } from "lucide-react";
@@ -22,7 +23,7 @@ import {
   type AdminUserActivity360,
 } from "@/entities/community-moderation";
 import { apiRequest } from "@/shared/api/api-client";
-import { getAdminMetrics, wf04Error } from "@/entities/community-moderation/api/wf04";
+import { getAdminMetrics, MutationAttempt, wf04Error } from "@/entities/community-moderation/api/wf04";
 import { Badge } from "@/shared/ui/badge";
 import { Button } from "@/shared/ui/button";
 import { Card } from "@/shared/ui/card";
@@ -59,6 +60,16 @@ function UserProfileDetail({ userId }: { userId: string }) {
   const [actionBusy, setActionBusy] = useState(false);
   const [statusReason, setStatusReason] = useState("");
   const [actionMsg, setActionMsg] = useState<string | null>(null);
+
+  const [adjustOpen, setAdjustOpen] = useState(false);
+  const [adjustAction, setAdjustAction] = useState<"ConfirmViolation" | "RevokeReward" | "RestoreReward">("ConfirmViolation");
+  const [violationCategory, setViolationCategory] = useState("AttributableFalseSubmission");
+  const [adjustAmount, setAdjustAmount] = useState("10");
+  const [adjustReason, setAdjustReason] = useState("");
+  const [selectedSubmissionId, setSelectedSubmissionId] = useState("");
+  const [sourceEventId, setSourceEventId] = useState("");
+  const [expectedVersion, setExpectedVersion] = useState("1");
+  const adjustAttempt = useRef(new MutationAttempt());
 
   const loadAll = useCallback(async () => {
     if (!userId) return;
@@ -109,6 +120,58 @@ function UserProfileDetail({ userId }: { userId: string }) {
       await loadAll();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Không thể cập nhật trạng thái tài khoản.");
+    } finally {
+      setActionBusy(false);
+    }
+  }
+
+  async function handleAdjustScore(event: FormEvent) {
+    event.preventDefault();
+    if (!profile || actionBusy) return;
+    setError(null);
+    setActionMsg(null);
+
+    if (adjustReason.trim().length < 10) {
+      setError("Lý do điều chỉnh cần tối thiểu 10 ký tự.");
+      return;
+    }
+
+    const isStanding = adjustAction === "ConfirmViolation";
+    const bodyPayload: Record<string, unknown> = {
+      userId: profile.userId,
+      scoreType: isStanding ? "AccountStanding" : "ReputationPoints",
+      action: adjustAction,
+      expectedVersion: Math.max(1, Number(expectedVersion) || 1),
+      reason: adjustReason.trim(),
+    };
+    if (sourceEventId.trim()) bodyPayload.sourceEventId = sourceEventId.trim();
+    if (!isStanding) {
+      bodyPayload.amount = Math.max(1, Number(adjustAmount) || 1);
+    } else {
+      bodyPayload.confirmedViolationCategory = violationCategory;
+      if (selectedSubmissionId) {
+        bodyPayload.evidenceRefs = [{ sourceType: "Submission", sourceId: selectedSubmissionId }];
+      }
+    }
+
+    setActionBusy(true);
+    try {
+      const res = await adjustAttempt.current.run("profile-reputation-adjustment", bodyPayload, (idempotencyKey) =>
+        apiRequest<{ eventId: string; status: string }>("/api/v1/admin/reputation-adjustments", {
+          method: "POST",
+          body: bodyPayload,
+          idempotencyKey,
+        }),
+      );
+      if (!res) return;
+      setActionMsg("Đã lưu điều chỉnh điểm / uy tín cho người dùng.");
+      setAdjustReason("");
+      setSourceEventId("");
+      setSelectedSubmissionId("");
+      setAdjustOpen(false);
+      await loadAll();
+    } catch (err) {
+      setError(wf04Error(err));
     } finally {
       setActionBusy(false);
     }
@@ -172,12 +235,12 @@ function UserProfileDetail({ userId }: { userId: string }) {
                 </div>
               </div>
 
-              <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+              <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
                 <input
                   value={statusReason}
                   onChange={(e) => setStatusReason(e.target.value)}
                   placeholder="Lý do khóa / mở tài khoản..."
-                  className="h-9 rounded-lg border border-slate-200 bg-white px-3 text-xs sm:w-56"
+                  className="h-9 rounded-lg border border-slate-200 bg-white px-3 text-xs sm:w-52"
                 />
                 <Button
                   size="sm"
@@ -194,6 +257,13 @@ function UserProfileDetail({ userId }: { userId: string }) {
                       <UserCheck className="size-4" /> Mở khóa
                     </>
                   )}
+                </Button>
+                <Button
+                  size="sm"
+                  variant={adjustOpen ? "default" : "outline"}
+                  onClick={() => setAdjustOpen((prev) => !prev)}
+                >
+                  <SlidersHorizontal className="size-4" /> Điều chỉnh điểm
                 </Button>
               </div>
             </div>
@@ -223,6 +293,176 @@ function UserProfileDetail({ userId }: { userId: string }) {
               </div>
             </div>
           </Card>
+
+          {adjustOpen && (
+            <Card variant="action" className="p-5">
+              <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-3">
+                <div>
+                  <h2 className="flex items-center gap-2 text-base font-extrabold text-slate-950">
+                    <SlidersHorizontal className="size-4 text-[#047857]" />
+                    Điều chỉnh điểm &amp; Uy tín cho {profile.name}
+                  </h2>
+                  <p className="mt-0.5 text-xs text-slate-500">
+                    Mọi thay đổi đều được ghi vào lịch sử điểm và yêu cầu lý do kiểm duyệt rõ ràng.
+                  </p>
+                </div>
+                <Button type="button" size="sm" variant="ghost" onClick={() => setAdjustOpen(false)}>
+                  Đóng
+                </Button>
+              </div>
+
+              <form onSubmit={handleAdjustScore} className="mt-4 space-y-4">
+                <div className="grid gap-2 sm:grid-cols-3">
+                  {(
+                    [
+                      {
+                        id: "ConfirmViolation",
+                        title: "Xác nhận vi phạm",
+                        desc: "Trừ điểm chấp hành (tối đa 100).",
+                      },
+                      {
+                        id: "RevokeReward",
+                        title: "Thu hồi điểm EXP",
+                        desc: "Trừ bớt điểm danh vọng đã cộng.",
+                      },
+                      {
+                        id: "RestoreReward",
+                        title: "Khôi phục điểm EXP",
+                        desc: "Cộng trả lại điểm danh vọng.",
+                      },
+                    ] as const
+                  ).map((opt) => {
+                    const active = adjustAction === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => setAdjustAction(opt.id)}
+                        className={`rounded-xl border p-3 text-left transition ${
+                          active
+                            ? "border-[#047857] bg-emerald-50/70 ring-1 ring-[#047857]"
+                            : "border-slate-200 bg-white hover:bg-slate-50"
+                        }`}
+                      >
+                        <p className={`text-xs font-bold ${active ? "text-emerald-950" : "text-slate-900"}`}>
+                          {opt.title}
+                        </p>
+                        <p className="mt-0.5 text-[11px] text-slate-500">{opt.desc}</p>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {adjustAction === "ConfirmViolation" ? (
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <div>
+                      <label className="mb-1 block text-xs font-bold text-slate-700">
+                        Loại vi phạm
+                      </label>
+                      <select
+                        value={violationCategory}
+                        onChange={(e) => setViolationCategory(e.target.value)}
+                        className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs outline-none focus:border-teal-600"
+                      >
+                        <option value="AttributableFalseSubmission">Gửi thông tin sai sự thật có chủ đích</option>
+                        <option value="ManipulatedEvidence">Bằng chứng giả mạo / chỉnh sửa</option>
+                        <option value="FalseReporting">Báo cáo sai lệch có chủ đích</option>
+                        <option value="SpamOrAbuse">Spam / Quấy rối hệ thống</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-xs font-bold text-slate-700">
+                        Hồ sơ đóng góp liên quan (nếu có)
+                      </label>
+                      <select
+                        value={selectedSubmissionId}
+                        onChange={(e) => setSelectedSubmissionId(e.target.value)}
+                        className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs outline-none focus:border-teal-600"
+                      >
+                        <option value="">-- Không gắn hồ sơ cụ thể --</option>
+                        {(activity?.submissions ?? []).map((sub) => (
+                          <option key={sub.submissionId} value={sub.submissionId}>
+                            {sub.locationName || sub.businessCode} ({sub.status})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="max-w-xs">
+                    <label className="mb-1 block text-xs font-bold text-slate-700">
+                      Số điểm EXP {adjustAction === "RevokeReward" ? "thu hồi" : "khôi phục"}
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={1000}
+                      value={adjustAmount}
+                      onChange={(e) => setAdjustAmount(e.target.value)}
+                      className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm outline-none focus:border-teal-600"
+                    />
+                  </div>
+                )}
+
+                <div>
+                  <div className="mb-1 flex items-center justify-between">
+                    <label className="text-xs font-bold text-slate-700">
+                      Lý do điều chỉnh <span className="text-red-600">*</span>
+                    </label>
+                    <span className="text-[11px] text-slate-500">{adjustReason.trim().length}/10+ ký tự</span>
+                  </div>
+                  <textarea
+                    required
+                    minLength={10}
+                    value={adjustReason}
+                    onChange={(e) => setAdjustReason(e.target.value)}
+                    placeholder="Nhập lý do chi tiết (tối thiểu 10 ký tự)..."
+                    className="min-h-20 w-full rounded-lg border border-slate-200 p-3 text-sm outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-100"
+                  />
+                </div>
+
+                <details className="rounded-lg border border-slate-200 bg-slate-50/60 px-3 py-2 text-xs text-slate-600">
+                  <summary className="cursor-pointer font-semibold text-slate-700">
+                    Tùy chọn đối soát kỹ thuật (chỉ dùng khi cần tham chiếu mã sự kiện)
+                  </summary>
+                  <div className="mt-2.5 grid gap-3 sm:grid-cols-2">
+                    <div>
+                      <label className="mb-1 block text-[11px] font-medium text-slate-600">
+                        Mã sự kiện nguồn (SourceEventId - tùy chọn)
+                      </label>
+                      <input
+                        value={sourceEventId}
+                        onChange={(e) => setSourceEventId(e.target.value)}
+                        placeholder="UUID sự kiện nếu có..."
+                        className="h-9 w-full rounded-lg border border-slate-200 bg-white px-3 font-mono text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-[11px] font-medium text-slate-600">
+                        Phiên bản kiểm tra (ExpectedVersion)
+                      </label>
+                      <input
+                        type="number"
+                        min={1}
+                        value={expectedVersion}
+                        onChange={(e) => setExpectedVersion(e.target.value)}
+                        className="h-9 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs"
+                      />
+                    </div>
+                  </div>
+                </details>
+
+                <div className="flex justify-end gap-2">
+                  <Button type="button" variant="outline" onClick={() => setAdjustOpen(false)}>
+                    Hủy
+                  </Button>
+                  <Button type="submit" disabled={actionBusy || adjustReason.trim().length < 10}>
+                    {actionBusy ? "Đang lưu..." : "Xác nhận điều chỉnh"}
+                  </Button>
+                </div>
+              </form>
+            </Card>
+          )}
 
           <div className="flex flex-wrap gap-2">
             {(

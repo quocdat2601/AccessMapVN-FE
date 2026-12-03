@@ -195,15 +195,6 @@ export function LoginForm({
         </span>
       </label>
 
-      <div className="flex justify-end">
-        <a
-          href="mailto:hotro@accessmap.vn?subject=Khôi%20phục%20mật%20khẩu%20quản%20trị"
-          className="text-xs font-semibold text-teal-700 transition hover:text-teal-900 hover:underline hover:underline-offset-4"
-        >
-          Quên mật khẩu?
-        </a>
-      </div>
-
       <Button
         type="submit"
         className="h-12 w-full rounded-xl text-sm font-bold shadow-sm"
@@ -212,12 +203,6 @@ export function LoginForm({
         {isSubmitting ? "Đang xác thực..." : "Đăng nhập"}
         <ArrowRight className="size-4" />
       </Button>
-
-      <div className="flex items-center gap-3 pt-2 text-[11px] text-slate-400">
-        <span className="h-px flex-1 bg-slate-200" />
-        Phiên đăng nhập được bảo vệ bởi Supabase Auth
-        <span className="h-px flex-1 bg-slate-200" />
-      </div>
     </form>
   );
 }

@@ -16,6 +16,67 @@ const CONFIGURED_REGIONS = [
   { id: "hcm-binh-thanh", label: "Quận Bình Thạnh (Landmark 81)" },
 ] as const;
 
+const REGION_LABELS: Record<string, string> = {
+  "hcm-thu-duc-pilot": "TP. Thủ Đức (FPT & Vinhomes Grand Park)",
+  "hcm-quan-1": "Quận 1 (Trung tâm TP.HCM)",
+  "hcm-binh-thanh": "Quận Bình Thạnh",
+  "VN-HCM": "TP. Hồ Chí Minh",
+};
+
+const FEATURE_LABELS: Record<string, string> = {
+  Ramp: "Ram dốc lối vào",
+  Elevator: "Thang máy tiếp cận",
+  EntranceDoor: "Cửa ra vào chuẩn",
+  AccessibleRestroom: "Nhà vệ sinh tiếp cận",
+  TactilePaving: "Đường dẫn xúc giác",
+  AccessibleParking: "Bãi đỗ xe tiếp cận",
+};
+
+const SCOPE_LABELS: Record<string, string> = {
+  BuildingGeneral: "Toàn công trình",
+  Entrance: "Lối vào chính",
+  Floor: "Theo tầng",
+  Restroom: "Khu vệ sinh",
+};
+
+const SNAPSHOT_STATUS_LABELS: Record<string, string> = {
+  Requested: "Đang chờ xử lý",
+  Aggregating: "Đang tổng hợp",
+  Generated: "Chờ phê duyệt",
+  Reviewed: "Đã duyệt",
+  Exported: "Đã xuất file",
+  SharedRecorded: "Đã phát hành",
+  Failed: "Lỗi tổng hợp",
+};
+
+function groupCleanDistrictBreakdown(items: CategoryBreakdown[]): CategoryBreakdown[] {
+  const valid: CategoryBreakdown[] = [];
+  let otherTotal = 0;
+  let otherVerified = 0;
+
+  for (const item of items) {
+    const label = (item.category ?? "").trim();
+    // Gộp các chuỗi số nhà/mã hẻm bị tách nhầm từ địa chỉ thô (vd: "11BIS", "175/10-12", "2")
+    const looksLikeHouseNumber = !label || label.length < 3 || /^\d/.test(label);
+    if (looksLikeHouseNumber) {
+      otherTotal += item.totalPlaces;
+      otherVerified += item.verifiedPlaces;
+    } else {
+      valid.push(item);
+    }
+  }
+
+  if (otherTotal > 0) {
+    valid.push({
+      category: "Khu vực khác / Chưa chuẩn hóa",
+      totalPlaces: otherTotal,
+      verifiedPlaces: otherVerified,
+    });
+  }
+
+  return valid;
+}
+
 const ALL_COVERAGE_FEATURES = ["Ramp", "Elevator", "EntranceDoor", "AccessibleRestroom"] as const;
 
 interface FeatureBreakdown {
@@ -189,6 +250,7 @@ export default function CoverageReportsPage() {
     try {
       await apiRequest<{ reportId: string; status: string }>("/api/v1/admin/coverage-reports", {
         method: "POST",
+        idempotencyKey: crypto.randomUUID(),
         body: {
           regionId: selectedRegion,
           timeMode: "AsOf",
@@ -259,6 +321,7 @@ export default function CoverageReportsPage() {
         `/api/v1/admin/coverage-reports/${encodeURIComponent(reportId)}/exports`,
         {
           method: "POST",
+          idempotencyKey: crypto.randomUUID(),
           body: {
             format,
             purpose: "Kết xuất dữ liệu độ phủ tiếp cận phục vụ kiểm duyệt & cộng tác",
@@ -399,7 +462,7 @@ export default function CoverageReportsPage() {
               </CardHeader>
               <CardContent>
                 <div className="space-y-2.5">
-                  {data.categoryBreakdown.map((cat) => (
+                  {groupCleanDistrictBreakdown(data.categoryBreakdown).map((cat) => (
                     <div key={cat.category} className="flex items-center justify-between rounded-lg border border-slate-100 bg-slate-50/60 px-3 py-2 text-sm">
                       <span className="font-medium text-slate-800">{cat.category}</span>
                       <span className="text-slate-600">
@@ -414,92 +477,150 @@ export default function CoverageReportsPage() {
 
           {insights && (
             <Card>
-              <CardHeader>
-                <CardTitle>Quality Insights — Báo cáo thô vs. Đã xác nhận sửa lỗi ({insights.regionId})</CardTitle>
-                <CardDescription>
-                  Chính sách {insights.policyVersion} · Ngưỡng ẩn nhóm nhỏ: {insights.smallCellThreshold}
-                  {insights.warnings.length > 0 ? ` · ${insights.warnings.join(", ")}` : ""}
-                </CardDescription>
+              <CardHeader className="flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div>
+                  <CardTitle>
+                    Đối soát chất lượng dữ liệu — {REGION_LABELS[insights.regionId] ?? insights.regionId}
+                  </CardTitle>
+                  <CardDescription>
+                    Theo dõi mức độ đầy đủ dữ liệu theo từng hạng mục (ẩn số liệu nhóm có ít hơn {insights.smallCellThreshold} mẫu để bảo vệ riêng tư)
+                  </CardDescription>
+                </div>
+                <select
+                  aria-label="Chọn khu vực đối soát"
+                  value={selectedRegion}
+                  onChange={(e) => setSelectedRegion(e.target.value)}
+                  className="h-9 rounded-lg border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700"
+                >
+                  {CONFIGURED_REGIONS.map((r) => (
+                    <option key={r.id} value={r.id}>
+                      {r.label}
+                    </option>
+                  ))}
+                </select>
               </CardHeader>
               <CardContent className="space-y-4">
-                <div className="flex items-start gap-2 rounded-lg border border-teal-200 bg-teal-50/70 px-3.5 py-2.5 text-xs text-teal-900">
+                <div className="flex items-start gap-2 rounded-lg border border-teal-200 bg-teal-50/70 px-3.5 py-2.5 text-xs leading-5 text-teal-900">
                   <Info className="mt-0.5 size-4 shrink-0 text-teal-700" />
-                  <span>{insights.disclaimer}</span>
+                  <span>
+                    Bảng này giúp Admin biết hạng mục nào đang thiếu khảo sát thực tế. Các dòng ghi <strong>Chưa đủ {insights.smallCellThreshold} mẫu</strong> là do khu vực đó chưa có đủ {insights.smallCellThreshold} địa điểm/quan sát theo quy tắc bảo mật thống kê trong đặc tả.
+                  </span>
                 </div>
 
-                <div className="grid gap-3 sm:grid-cols-3">
-                  <div className="rounded-lg border border-slate-200 p-3">
-                    <p className="text-xs text-slate-500">Nhóm báo cáo cộng đồng</p>
-                    <p className="mt-1 text-2xl font-bold text-slate-900">
-                      {insights.reports.some((r) => r.suppressed)
-                        ? "Có nhóm ẩn"
-                        : insights.reports.reduce((acc, r) => acc + (r.count ?? 0), 0)}
-                    </p>
-                  </div>
-                  <div className="rounded-lg border border-slate-200 p-3">
-                    <p className="text-xs text-slate-500">Chỉnh sửa đã được Admin xác nhận</p>
-                    <p className="mt-1 text-2xl font-bold text-teal-700">
-                      {insights.corrections.some((c) => c.suppressed)
-                        ? "Có nhóm ẩn"
-                        : insights.corrections.reduce((acc, c) => acc + (c.count ?? 0), 0)}
-                    </p>
-                  </div>
-                  <div className="rounded-lg border border-slate-200 p-3">
-                    <p className="text-xs text-slate-500">Đơn vị thiếu quan sát tiện ích</p>
-                    <p className="mt-1 text-2xl font-bold text-amber-600">
-                      {insights.featureChanges.some((f) => f.suppressed)
-                        ? "Có nhóm ẩn"
-                        : insights.featureChanges.reduce((acc, f) => acc + (f.missingCount ?? 0), 0)}
-                    </p>
-                  </div>
-                </div>
+                {(() => {
+                  const sortedChanges = [...insights.featureChanges].sort(
+                    (a, b) => Number(a.suppressed) - Number(b.suppressed),
+                  );
+                  const visibleChanges = sortedChanges.filter((f) => !f.suppressed);
+                  const totalPublishedInVisible = visibleChanges.reduce((acc, f) => acc + (f.publishedCount ?? 0), 0);
+                  const totalMissingInVisible = visibleChanges.reduce((acc, f) => acc + (f.missingCount ?? 0), 0);
+                  const visibleReports = insights.reports.filter((r) => !r.suppressed);
+                  const visibleCorrections = insights.corrections.filter((c) => !c.suppressed);
 
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left text-sm">
-                    <thead>
-                      <tr className="border-b border-slate-200 text-xs uppercase text-slate-500">
-                        <th className="py-2 pr-3">Hạng mục tiện ích</th>
-                        <th className="py-2 px-3">Phạm vi</th>
-                        <th className="py-2 px-3 text-right">Đã công bố</th>
-                        <th className="py-2 px-3 text-right">Tổng phạm vi</th>
-                        <th className="py-2 px-3 text-right">Chưa quan sát</th>
-                        <th className="py-2 pl-3 text-right">Quyền riêng tư nhóm nhỏ</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {insights.featureChanges.map((item, idx) => (
-                        <tr key={`${item.featureType}-${item.scopeKind}-${idx}`}>
-                          <td className="py-2.5 pr-3 font-medium text-slate-900">{item.featureType}</td>
-                          <td className="py-2.5 px-3 text-slate-600">{item.scopeKind}</td>
-                          <td className="py-2.5 px-3 text-right text-slate-700">
-                            {item.suppressed ? "Đã ẩn" : item.publishedCount ?? 0}
-                          </td>
-                          <td className="py-2.5 px-3 text-right text-slate-700">
-                            {item.suppressed ? "Đã ẩn" : item.denominator ?? 0}
-                          </td>
-                          <td className="py-2.5 px-3 text-right font-semibold text-amber-700">
-                            {item.suppressed ? "Đã ẩn" : item.missingCount ?? 0}
-                          </td>
-                          <td className="py-2.5 pl-3 text-right">
-                            <Badge variant={item.suppressed ? "amber" : "neutral"}>
-                              {item.suppressed ? "Small-cell suppressed" : "Đạt ngưỡng"}
-                            </Badge>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+                  return (
+                    <>
+                      <div className="grid gap-3 sm:grid-cols-3">
+                        <div className="rounded-lg border border-slate-200 p-3">
+                          <p className="text-xs text-slate-500">Hạng mục đủ ngưỡng thống kê</p>
+                          <p className="mt-1 text-xl font-bold text-slate-900">
+                            {visibleChanges.length} / {insights.featureChanges.length} phạm vi
+                          </p>
+                          <p className="mt-0.5 text-[11px] text-slate-500">
+                            {visibleReports.length > 0
+                              ? `${visibleReports.reduce((acc, r) => acc + (r.count ?? 0), 0)} báo cáo đủ ngưỡng`
+                              : `Các nhóm báo cáo đang < ${insights.smallCellThreshold} mẫu`}
+                          </p>
+                        </div>
+                        <div className="rounded-lg border border-slate-200 p-3">
+                          <p className="text-xs text-slate-500">Đã công bố (nhóm đạt ngưỡng)</p>
+                          <p className="mt-1 text-xl font-bold text-teal-700">
+                            {totalPublishedInVisible} hạng mục
+                          </p>
+                          <p className="mt-0.5 text-[11px] text-slate-500">
+                            {visibleCorrections.length > 0
+                              ? `${visibleCorrections.reduce((acc, c) => acc + (c.count ?? 0), 0)} chỉnh sửa đã duyệt`
+                              : "Chưa phát sinh chỉnh sửa vượt ngưỡng"}
+                          </p>
+                        </div>
+                        <div className="rounded-lg border border-slate-200 p-3">
+                          <p className="text-xs text-slate-500">Cần ưu tiên khảo sát thêm</p>
+                          <p className="mt-1 text-xl font-bold text-amber-600">
+                            {totalMissingInVisible} vị trí
+                          </p>
+                          <p className="mt-0.5 text-[11px] text-slate-500">
+                            Tính trên các phạm vi đã đủ {insights.smallCellThreshold}+ địa điểm
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-left text-sm">
+                          <thead>
+                            <tr className="border-b border-slate-200 text-xs uppercase text-slate-500">
+                              <th className="py-2 pr-3">Hạng mục tiện ích</th>
+                              <th className="py-2 px-3">Phạm vi</th>
+                              <th className="py-2 px-3 text-right">Đã công bố</th>
+                              <th className="py-2 px-3 text-right">Tổng địa điểm</th>
+                              <th className="py-2 px-3 text-right">Còn thiếu dữ liệu</th>
+                              <th className="py-2 pl-3 text-right">Trạng thái thống kê</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-100">
+                            {sortedChanges.map((item, idx) => (
+                              <tr key={`${item.featureType}-${item.scopeKind}-${idx}`} className={item.suppressed ? "opacity-70" : "bg-emerald-50/30"}>
+                                <td className="py-2.5 pr-3 font-medium text-slate-900">
+                                  {FEATURE_LABELS[item.featureType] ?? item.featureType}
+                                </td>
+                                <td className="py-2.5 px-3 text-slate-600">
+                                  {SCOPE_LABELS[item.scopeKind] ?? item.scopeKind}
+                                </td>
+                                <td className="py-2.5 px-3 text-right font-semibold text-teal-700">
+                                  {item.suppressed ? "—" : item.publishedCount ?? 0}
+                                </td>
+                                <td className="py-2.5 px-3 text-right text-slate-700">
+                                  {item.suppressed ? "—" : item.denominator ?? 0}
+                                </td>
+                                <td className="py-2.5 px-3 text-right font-semibold text-amber-700">
+                                  {item.suppressed ? "—" : item.missingCount ?? 0}
+                                </td>
+                                <td className="py-2.5 pl-3 text-right">
+                                  <Badge variant={item.suppressed ? "neutral" : "teal"}>
+                                    {item.suppressed ? `Chưa đủ ${insights.smallCellThreshold} mẫu` : "Đủ dữ liệu hiển thị"}
+                                  </Badge>
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </>
+                  );
+                })()}
               </CardContent>
             </Card>
           )}
 
           <Card>
             <CardHeader>
-              <CardTitle>Tạo bản chụp, Phê duyệt & Kết xuất CSV / GeoJSON / PDF</CardTitle>
-              <CardDescription>Tạo snapshot bất biến theo vùng cấu hình, phê duyệt trước khi xuất và tải định dạng cần thiết</CardDescription>
+              <CardTitle>Tạo bản chụp (Snapshot), Phê duyệt & Kết xuất CSV / GeoJSON / PDF</CardTitle>
+              <CardDescription>
+                Quy trình: Tạo snapshot → Worker tổng hợp số liệu → Admin bấm Duyệt → Mở khóa tải tệp CSV / GeoJSON / PDF
+              </CardDescription>
             </CardHeader>
-            <CardContent className="space-y-5">
+            <CardContent className="space-y-4">
+              {statusNotice && (
+                <div
+                  role={statusNotice.tone === "error" ? "alert" : "status"}
+                  className={`flex items-center gap-2 rounded-lg border px-3.5 py-2.5 text-xs font-medium ${
+                    statusNotice.tone === "error"
+                      ? "border-red-200 bg-red-50 text-red-700"
+                      : "border-teal-200 bg-teal-50 text-teal-800"
+                  }`}
+                >
+                  <ShieldAlert className="size-4 shrink-0" />
+                  <span>{statusNotice.text}</span>
+                </div>
+              )}
               <form onSubmit={handleCreateSnapshot} className="grid gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-4 sm:grid-cols-4">
                 <div className="sm:col-span-2">
                   <label htmlFor="coverage-purpose" className="mb-1 block text-xs font-medium text-slate-700">
@@ -551,59 +672,77 @@ export default function CoverageReportsPage() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {data.snapshots.map((snap) => {
-                      const canExport =
-                        snap.status === "Reviewed" ||
-                        snap.status === "Exported" ||
-                        snap.status === "SharedRecorded";
-                      return (
-                        <tr key={snap.id}>
-                          <td className="py-3 pr-3 font-semibold text-slate-900">{snap.title}</td>
-                          <td className="py-3 px-3 text-slate-600">
-                            {snap.region} {snap.category ? `· ${snap.category}` : ""}
-                          </td>
-                          <td className="py-3 px-3">
-                            <Badge variant={canExport ? "teal" : "amber"}>
-                              {snap.status}
-                            </Badge>
-                          </td>
-                          <td className="py-3 px-3 text-right text-slate-700">
-                            {snap.verifiedPlaces} / {snap.totalPlaces}
-                          </td>
-                          <td className="py-3 pl-3 text-right">
-                            <div className="flex flex-wrap justify-end gap-1.5">
-                              {snap.id !== "live-default" && snap.status === "Generated" && (
-                                <Button
-                                  size="sm"
-                                  variant="outline"
-                                  disabled={reviewingId === snap.id}
-                                  onClick={() => void handleReviewSnapshot(snap.id)}
-                                >
-                                  <CheckCircle2 className="size-3.5" />
-                                  {reviewingId === snap.id ? "Đang duyệt..." : "Duyệt"}
-                                </Button>
-                              )}
-                              {(["CSV", "GeoJSON", "PDF"] as const).map((fmt) => {
-                                const dlKey = `${snap.id}:${fmt}`;
-                                return (
+                    {(() => {
+                      const visibleSnapshots = data.snapshots.filter(
+                        (snap) => !/^testing\s+failure/i.test(snap.title.trim()),
+                      );
+                      if (visibleSnapshots.length === 0) {
+                        return (
+                          <tr>
+                            <td colSpan={5} className="py-6 text-center text-xs text-slate-500">
+                              Chưa có bản chụp báo cáo nào. Hãy nhập mục đích và bấm «Tạo snapshot» ở trên.
+                            </td>
+                          </tr>
+                        );
+                      }
+                      return visibleSnapshots.map((snap) => {
+                        const canExport =
+                          snap.status === "Reviewed" ||
+                          snap.status === "Exported" ||
+                          snap.status === "SharedRecorded";
+                        return (
+                          <tr key={snap.id}>
+                            <td className="py-3 pr-3 font-semibold text-slate-900">{snap.title}</td>
+                            <td className="py-3 px-3 text-slate-600">
+                              {REGION_LABELS[snap.region] ?? snap.region} {snap.category ? `· ${snap.category}` : ""}
+                            </td>
+                            <td className="py-3 px-3">
+                              <Badge variant={canExport ? "teal" : snap.status === "Failed" ? "red" : "amber"}>
+                                {SNAPSHOT_STATUS_LABELS[snap.status] ?? snap.status}
+                              </Badge>
+                            </td>
+                            <td className="py-3 px-3 text-right text-slate-700">
+                              {snap.verifiedPlaces} / {snap.totalPlaces}
+                            </td>
+                            <td className="py-3 pl-3 text-right">
+                              <div className="flex flex-wrap justify-end gap-1.5">
+                                {snap.id !== "live-default" && snap.status === "Generated" && (
                                   <Button
-                                    key={fmt}
                                     size="sm"
                                     variant="outline"
-                                    disabled={!canExport || downloadingKey === dlKey}
-                                    title={canExport ? `Xuất tệp ${fmt}` : "Cần duyệt bản chụp trước khi xuất tệp"}
-                                    onClick={() => void handleExport(snap.id, fmt)}
+                                    disabled={reviewingId === snap.id}
+                                    onClick={() => void handleReviewSnapshot(snap.id)}
                                   >
-                                    <Download className="size-3.5" />
-                                    {downloadingKey === dlKey ? "..." : fmt}
+                                    <CheckCircle2 className="size-3.5" />
+                                    {reviewingId === snap.id ? "Đang duyệt..." : "Duyệt"}
                                   </Button>
-                                );
-                              })}
-                            </div>
-                          </td>
-                        </tr>
-                      );
-                    })}
+                                )}
+                                {(["CSV", "GeoJSON", "PDF"] as const).map((fmt) => {
+                                  const dlKey = `${snap.id}:${fmt}`;
+                                  return (
+                                    <Button
+                                      key={fmt}
+                                      size="sm"
+                                      variant="outline"
+                                      disabled={!canExport || downloadingKey === dlKey}
+                                      title={
+                                        canExport
+                                          ? `Xuất tệp ${fmt}`
+                                          : "Cần Worker tổng hợp xong và Admin bấm Duyệt trước khi xuất tệp"
+                                      }
+                                      onClick={() => void handleExport(snap.id, fmt)}
+                                    >
+                                      <Download className="size-3.5" />
+                                      {downloadingKey === dlKey ? "..." : fmt}
+                                    </Button>
+                                  );
+                                })}
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      });
+                    })()}
                   </tbody>
                 </table>
               </div>

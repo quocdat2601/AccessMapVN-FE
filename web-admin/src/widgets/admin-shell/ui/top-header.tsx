@@ -3,13 +3,14 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Bell, ChevronDown, LogOut, Menu, Search, Settings, UserRound, X } from "lucide-react";
+import { Bell, ChevronDown, LogOut, Menu, Search, X } from "lucide-react";
 import * as Avatar from "@radix-ui/react-avatar";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { formatRelativeTime, useAdminLive } from "@/features/auth/model/admin-live-provider";
 import { useAdminIdentity } from "@/features/auth/model/use-admin-identity";
 import { Button } from "@/shared/ui/button";
 import { cn } from "@/shared/lib/cn";
+import { AdminGlobalSearch } from "./global-search";
 
 const menuItemClass = "flex cursor-pointer items-center gap-2 rounded-md px-2 py-2 text-sm text-slate-700 outline-none transition-colors hover:bg-slate-100 focus:bg-slate-100";
 
@@ -37,22 +38,14 @@ export function TopHeader({ onMenuOpen }: { onMenuOpen: () => void }) {
     <header className="sticky top-0 z-30 flex h-[73px] items-center gap-3 border-b border-slate-200/95 bg-white/95 px-4 shadow-[0_1px_3px_rgba(15,23,42,0.04)] backdrop-blur-md sm:px-6">
       <Button variant="ghost" size="icon" className="lg:hidden" onClick={onMenuOpen} aria-label="Mở thanh điều hướng"><Menu className="size-5" /></Button>
 
-      <div className="relative ml-auto hidden w-full max-w-md md:block">
-        <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-slate-400" />
-        <input
-          type="search"
-          aria-label="Tìm kiếm toàn cục"
-          placeholder="Tìm địa điểm, người đóng góp, mã hồ sơ..."
-          className="h-10 w-full rounded-lg border border-slate-200/90 bg-slate-100/80 pl-9 pr-3 text-sm text-slate-800 outline-none transition focus:border-emerald-600 focus:bg-white focus:ring-2 focus:ring-emerald-100"
-        />
-        <kbd className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded border border-slate-200 bg-white px-1.5 py-0.5 text-[10px] text-slate-400">⌘ K</kbd>
-      </div>
+      <AdminGlobalSearch className="hidden md:block" />
 
-      <Button variant="ghost" size="icon" className="ml-auto md:hidden" aria-label="Mở tìm kiếm" onClick={() => setMobileSearchOpen(true)}><Search className="size-5" /></Button>
+      <div className="ml-auto flex items-center gap-2 sm:gap-3">
+        <Button variant="ghost" size="icon" className="md:hidden" aria-label="Mở tìm kiếm" onClick={() => setMobileSearchOpen(true)}><Search className="size-5" /></Button>
 
       {mobileSearchOpen && (
         <div className="absolute inset-0 z-10 flex items-center gap-2 bg-white px-4 md:hidden">
-          <div className="relative flex-1"><Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-slate-400" /><input autoFocus type="search" aria-label="Tìm kiếm toàn cục" placeholder="Tìm địa điểm, mã hồ sơ..." className="h-10 w-full rounded-lg border border-slate-200 bg-slate-50 pl-9 pr-3 text-sm outline-none focus:border-teal-500 focus:bg-white focus:ring-2 focus:ring-teal-100" /></div>
+          <AdminGlobalSearch autoFocus className="max-w-none flex-1" onNavigate={() => setMobileSearchOpen(false)} />
           <Button variant="ghost" size="icon" aria-label="Đóng tìm kiếm" onClick={() => setMobileSearchOpen(false)}><X className="size-5" /></Button>
         </div>
       )}
@@ -151,13 +144,12 @@ export function TopHeader({ onMenuOpen }: { onMenuOpen: () => void }) {
         <DropdownMenu.Portal>
           <DropdownMenu.Content align="end" sideOffset={8} className="z-50 w-52 rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl">
             <DropdownMenu.Label className="px-2 py-2"><span className="block text-xs font-semibold text-slate-700">{identity.displayName}</span><span className="mt-0.5 block truncate text-[10px] font-normal text-slate-400">{identity.email}</span></DropdownMenu.Label>
-            <DropdownMenu.Item asChild><Link href="/admin/nguoi-dung-uy-tin" className={menuItemClass}><UserRound className="size-4" />Hồ sơ của tôi</Link></DropdownMenu.Item>
-            <DropdownMenu.Item asChild><Link href="/admin/cai-dat-he-thong" className={menuItemClass}><Settings className="size-4" />Thiết lập cá nhân</Link></DropdownMenu.Item>
             <DropdownMenu.Separator className="my-1 h-px bg-slate-100" />
-            <DropdownMenu.Item asChild><button type="button" disabled={isSigningOut} onClick={() => void handleSignOut()} className={cn(menuItemClass, "w-full disabled:opacity-50")}><LogOut className="size-4" />{isSigningOut ? "Đang đăng xuất..." : "Đăng xuất"}</button></DropdownMenu.Item>
+            <DropdownMenu.Item asChild><button type="button" disabled={isSigningOut} onClick={() => void handleSignOut()} className={cn(menuItemClass, "w-full text-red-600 hover:bg-red-50 focus:bg-red-50 disabled:opacity-50")}><LogOut className="size-4" />{isSigningOut ? "Đang đăng xuất..." : "Đăng xuất"}</button></DropdownMenu.Item>
           </DropdownMenu.Content>
         </DropdownMenu.Portal>
       </DropdownMenu.Root>
+      </div>
     </header>
   );
 }
