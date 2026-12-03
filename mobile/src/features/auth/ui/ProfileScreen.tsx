@@ -691,11 +691,11 @@ export default function ProfileScreen({
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                 <Text style={styles.menuRowLabel}>Cài đặt trợ năng</Text>
                 <View style={styles.a11yBadge}>
-                  <Text style={styles.a11yBadgeText}>WCAG AAA</Text>
+                  <Text style={styles.a11yBadgeText}>QCVN 10</Text>
                 </View>
               </View>
               <Text style={styles.menuRowSubLabel}>
-                Chữ lớn, tương phản cao, rung &amp; giọng đọc
+                Hồ sơ di chuyển mặc định &amp; phản hồi sử dụng
               </Text>
             </View>
             <Ionicons name="chevron-forward" size={17} color="#64748B" />

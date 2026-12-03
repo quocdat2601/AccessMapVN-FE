@@ -1,6 +1,7 @@
 import { ContributionHistorySheet } from '@/entities/contribution/ui/ContributionHistorySheet';
 import { fetchPlaceById, unifiedSearch, type GeocodeResult, type PlaceDto } from '@/entities/place';
 import { S901_CENTER } from '@/entities/place/model/mockS901Places';
+import { useAccessibility, type MobilityPreset } from '@/features/accessibility';
 import { useAuth } from '@/features/auth';
 import {
   fetchUserAccessibilityPreferences,
@@ -52,10 +53,13 @@ import {
   DEFAULT_ACCESSIBILITY_FILTERS,
   FILTER_CATEGORIES,
   FilterChipBar,
+  PRESET_CONFIGS,
   countActiveAccessibilityFilters,
   filterAndSortPlacesByAccessibility,
   normalizeAccessibilityFilters,
+  syncLegacyFlags,
   type AccessibilityFilterState,
+  type AccessibilityPresetId,
 } from './components';
 import { HeaderBar } from './components/HeaderBar';
 import { LocationDetailSheet } from './components/location-detail';
@@ -67,6 +71,14 @@ interface DiscoveryScreenProps {
   onNavigateToContribute?: (place: { id: string; name: string; latitude?: number; longitude?: number }) => void;
   hideBottomNav?: boolean;
   onActivePlaceChange?: (hasActivePlace: boolean) => void;
+}
+
+function mapMobilityPresetToFilterPreset(
+  preset: MobilityPreset
+): Exclude<AccessibilityPresetId, 'custom'> {
+  if (preset === 'motor_impaired') return 'limited_mobility';
+  if (preset === 'wheelchair' || preset === 'elderly' || preset === 'stroller') return preset;
+  return 'none';
 }
 
 const QUICK_SEARCH_SUGGESTIONS = [
@@ -158,6 +170,8 @@ export function DiscoveryScreen({
   const [favoriteIds, setFavoriteIds] = useState<string[]>([]);
 
   const userId = user?.id ?? null;
+  const { settings: a11ySettings, mobilityRevision } = useAccessibility();
+  const lastAppliedMobilityRevRef = useRef(mobilityRevision);
 
   const applySessionAccessibilityFilters = useCallback(
     (next: AccessibilityFilterState) => {
@@ -168,6 +182,32 @@ export function DiscoveryScreen({
     },
     [userId]
   );
+
+  useEffect(() => {
+    if (mobilityRevision === lastAppliedMobilityRevRef.current) return;
+    lastAppliedMobilityRevRef.current = mobilityRevision;
+
+    const mappedPreset = a11ySettings.autoEnforceRampAndElevator
+      ? mapMobilityPresetToFilterPreset(a11ySettings.defaultMobilityProfile)
+      : 'none';
+    const nextFilters = syncLegacyFlags({
+      ...DEFAULT_ACCESSIBILITY_FILTERS,
+      preset: mappedPreset,
+      ...PRESET_CONFIGS[mappedPreset].criteria,
+    });
+    applySessionAccessibilityFilters(nextFilters);
+    if (userId) {
+      const prefKey = `@accessmap_saved_preferences_v2_${userId}`;
+      void AsyncStorage.setItem(prefKey, JSON.stringify(nextFilters)).catch(() => {});
+      void saveUserAccessibilityPreferences(nextFilters as unknown as Record<string, unknown>).catch(() => {});
+    }
+  }, [
+    mobilityRevision,
+    a11ySettings.autoEnforceRampAndElevator,
+    a11ySettings.defaultMobilityProfile,
+    applySessionAccessibilityFilters,
+    userId,
+  ]);
 
   useEffect(() => {
     let active = true;

@@ -10,7 +10,7 @@ import { Vibration } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 export type TextSizeOption = 'standard' | 'large' | 'extraLarge';
-export type MobilityPreset = 'wheelchair' | 'motor_impaired' | 'visually_impaired' | 'elderly' | 'none';
+export type MobilityPreset = 'wheelchair' | 'motor_impaired' | 'elderly' | 'stroller' | 'none';
 export type ColorBlindMode = 'none' | 'protanopia' | 'deuteranopia' | 'tritanopia';
 
 export interface AccessibilitySettings {
@@ -50,6 +50,7 @@ interface AccessibilityContextValue {
   settings: AccessibilitySettings;
   isLoading: boolean;
   textScale: number;
+  mobilityRevision: number;
   updateSettings: (partial: Partial<AccessibilitySettings>) => Promise<void>;
   resetSettings: () => Promise<void>;
   triggerHaptic: (patternMs?: number) => void;
@@ -60,6 +61,7 @@ const AccessibilityContext = createContext<AccessibilityContextValue | null>(nul
 export function AccessibilityProvider({ children }: { children: React.ReactNode }) {
   const [settings, setSettings] = useState<AccessibilitySettings>(DEFAULT_ACCESSIBILITY_SETTINGS);
   const [isLoading, setIsLoading] = useState(true);
+  const [mobilityRevision, setMobilityRevision] = useState(0);
 
   // Load saved settings from AsyncStorage on startup
   useEffect(() => {
@@ -68,8 +70,30 @@ export function AccessibilityProvider({ children }: { children: React.ReactNode 
       try {
         const raw = await AsyncStorage.getItem(STORAGE_KEY);
         if (raw && isMounted) {
-          const parsed = JSON.parse(raw);
-          setSettings((prev) => ({ ...prev, ...parsed }));
+          const parsed = JSON.parse(raw) as Omit<Partial<AccessibilitySettings>, 'defaultMobilityProfile'> & {
+            defaultMobilityProfile?: string;
+          };
+          const validProfiles: readonly MobilityPreset[] = [
+            'wheelchair',
+            'motor_impaired',
+            'elderly',
+            'stroller',
+            'none',
+          ];
+          const rawProfile = String(parsed.defaultMobilityProfile ?? '');
+          const migratedProfile: MobilityPreset = validProfiles.includes(rawProfile as MobilityPreset)
+            ? (rawProfile as MobilityPreset)
+            : 'wheelchair';
+          setSettings((prev) => ({
+            ...prev,
+            ...parsed,
+            textSize: 'standard',
+            highContrast: false,
+            colorBlindMode: 'none',
+            screenReaderOptimized: false,
+            audioGuidance: false,
+            defaultMobilityProfile: migratedProfile,
+          }));
         }
       } catch (err) {
         console.warn('[AccessibilityContext] Failed to load settings from storage:', err);
@@ -105,6 +129,9 @@ export function AccessibilityProvider({ children }: { children: React.ReactNode 
         );
         return next;
       });
+      if ('defaultMobilityProfile' in partial || 'autoEnforceRampAndElevator' in partial) {
+        setMobilityRevision((rev) => rev + 1);
+      }
       triggerHaptic(30);
     },
     [triggerHaptic]
@@ -112,6 +139,7 @@ export function AccessibilityProvider({ children }: { children: React.ReactNode 
 
   const resetSettings = useCallback(async () => {
     setSettings(DEFAULT_ACCESSIBILITY_SETTINGS);
+    setMobilityRevision((rev) => rev + 1);
     try {
       await AsyncStorage.removeItem(STORAGE_KEY);
     } catch (err) {
@@ -137,11 +165,12 @@ export function AccessibilityProvider({ children }: { children: React.ReactNode 
       settings,
       isLoading,
       textScale,
+      mobilityRevision,
       updateSettings,
       resetSettings,
       triggerHaptic,
     }),
-    [settings, isLoading, textScale, updateSettings, resetSettings, triggerHaptic]
+    [settings, isLoading, textScale, mobilityRevision, updateSettings, resetSettings, triggerHaptic]
   );
 
   return (
@@ -159,6 +188,7 @@ export function useAccessibility() {
       settings: DEFAULT_ACCESSIBILITY_SETTINGS,
       isLoading: false,
       textScale: 1.0,
+      mobilityRevision: 0,
       updateSettings: async () => {},
       resetSettings: async () => {},
       triggerHaptic: () => {},

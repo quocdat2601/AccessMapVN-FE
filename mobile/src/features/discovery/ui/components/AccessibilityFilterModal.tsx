@@ -110,16 +110,6 @@ const GROUP_2_ITEMS: CriterionItemDef[] = [
   },
 ];
 
-const GROUP_3_ITEMS: CriterionItemDef[] = [
-  {
-    key: 'tactile',
-    title: 'Chỉ dẫn xúc giác',
-    description: 'Có hạng mục chỉ dẫn xúc giác hoặc gạch dẫn hướng cho người khiếm thị.',
-    icon: 'gesture-tap-button',
-    iconFamily: 'mci',
-  },
-];
-
 export function AccessibilityFilterModal({
   visible,
   currentFilters,
@@ -169,7 +159,7 @@ export function AccessibilityFilterModal({
   };
 
   const handleApply = () => {
-    onApply(syncLegacyFlags(draft));
+    onApply(syncLegacyFlags({ ...draft, tactile: 'none', tactilePaving: false }));
     onClose();
   };
 
@@ -515,13 +505,6 @@ export function AccessibilityFilterModal({
                     <Text style={styles.groupHeaderText}>NHÓM 2 — TIỆN ÍCH TIẾP CẬN</Text>
                   </View>
                   <View style={styles.groupList}>{GROUP_2_ITEMS.map(renderCriterionCard)}</View>
-
-                  {/* NHÓM 3 */}
-                  <View style={[styles.groupHeaderRow, { marginTop: 14 }]}>
-                    <MaterialCommunityIcons name="braille" size={15} color="#006874" />
-                    <Text style={styles.groupHeaderText}>NHÓM 3 — CHỈ DẪN</Text>
-                  </View>
-                  <View style={styles.groupList}>{GROUP_3_ITEMS.map(renderCriterionCard)}</View>
                 </View>
 
                 {/* Bối cảnh di chuyển */}

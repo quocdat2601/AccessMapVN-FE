@@ -90,7 +90,6 @@ const FEATURE_OPTIONS: FeatureItemOption[] = [
   { id: 'auto_door', label: 'Cửa ra vào', backendFeatureType: 'EntranceDoor' },
   { id: 'flat_entrance', label: 'Lối vào phẳng', backendFeatureType: 'EntranceDoor' },
   { id: 'accessible_toilet', label: 'WC tiếp cận', backendFeatureType: 'AccessibleRestroom' },
-  { id: 'tactile_paving', label: 'Gạch dẫn hướng' },
   { id: 'priority_parking', label: 'Bãi đỗ xe ưu tiên' },
 ];
 
