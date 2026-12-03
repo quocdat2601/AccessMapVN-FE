@@ -45,7 +45,7 @@ import { FavoritesModal } from './FavoritesModal';
 import { LeaderboardModal } from './LeaderboardModal';
 import { formatAccuracy, getOwnerReputation, reputationFeedback } from '../model/reputation';
 import { useReputationRead } from '../model/useReputationRead';
-import { AccessibilitySettingsModal, useAccessibility } from '@/features/accessibility';
+import { useAccessibility } from '@/features/accessibility';
 import { useToast } from '@/shared/ui/ToastProvider';
 
 const DEFAULT_CHIP_LABELS = ['Lối đi không bậc', 'Lối vào rộng >90cm', 'Thang máy'];
@@ -80,7 +80,6 @@ export default function ProfileScreen({
   const [showLeaderboard, setShowLeaderboard] = useState(false);
   const [showFavorites, setShowFavorites] = useState(false);
   const [showContributionHistory, setShowContributionHistory] = useState(false);
-  const [showAccessibilitySettings, setShowAccessibilitySettings] = useState(false);
   const [showProfileFilterModal, setShowProfileFilterModal] = useState(false);
   const [isSavingPrefs, setIsSavingPrefs] = useState(false);
   const [showEditProfileModal, setShowEditProfileModal] = useState(false);
@@ -296,10 +295,6 @@ export default function ProfileScreen({
         {
           text: 'Đổi mật khẩu',
           onPress: openChangePasswordModal,
-        },
-        {
-          text: 'Cài đặt trợ năng',
-          onPress: () => setShowAccessibilitySettings(true),
         },
         { text: 'Đóng', style: 'cancel' },
       ]
@@ -678,29 +673,6 @@ export default function ProfileScreen({
 
         {/* 5. Menu List Card */}
         <View style={styles.menuCard}>
-          {/* Cài đặt Trợ Năng dành cho Người khuyết tật */}
-          <TouchableOpacity
-            style={styles.menuRow}
-            onPress={() => setShowAccessibilitySettings(true)}
-            activeOpacity={0.75}
-          >
-            <View style={[styles.menuIconCircle, { backgroundColor: '#E6F8F5' }]}>
-              <MaterialCommunityIcons name="human-wheelchair" size={20} color="#004F58" />
-            </View>
-            <View style={{ flex: 1 }}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                <Text style={styles.menuRowLabel}>Cài đặt trợ năng</Text>
-                <View style={styles.a11yBadge}>
-                  <Text style={styles.a11yBadgeText}>QCVN 10</Text>
-                </View>
-              </View>
-              <Text style={styles.menuRowSubLabel}>
-                Hồ sơ di chuyển mặc định &amp; phản hồi sử dụng
-              </Text>
-            </View>
-            <Ionicons name="chevron-forward" size={17} color="#64748B" />
-          </TouchableOpacity>
-
           {!isGuest && (
             <TouchableOpacity
               style={styles.menuRow}
@@ -997,11 +969,6 @@ export default function ProfileScreen({
             void refreshProfile();
           }
         }}
-      />
-
-      <AccessibilitySettingsModal
-        visible={showAccessibilitySettings}
-        onClose={() => setShowAccessibilitySettings(false)}
       />
 
       <AccessibilityFilterModal

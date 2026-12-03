@@ -1,11 +1,17 @@
+import { useEffect } from 'react';
+import { useFonts } from 'expo-font';
 import { Stack } from 'expo-router';
+import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { AuthProvider } from '@/features/auth';
 import { AccessibilityProvider, useAccessibility } from '@/features/accessibility';
 import { NotificationBootstrap } from '@/features/notifications';
+import { applyGlobalTypographyDefaults, FONT_FAMILIES } from '@/shared/theme';
 import { ToastProvider } from '@/shared/ui/ToastProvider';
+
+void SplashScreen.preventAutoHideAsync().catch(() => {});
 
 function RootStackNavigator() {
   const { settings } = useAccessibility();
@@ -62,6 +68,26 @@ function RootStackNavigator() {
 }
 
 export default function RootLayout() {
+  const [fontsLoaded, fontError] = useFonts({
+    [FONT_FAMILIES.regular]: require('../../assets/fonts/BeVietnamPro-Regular.ttf'),
+    [FONT_FAMILIES.medium]: require('../../assets/fonts/BeVietnamPro-Medium.ttf'),
+    [FONT_FAMILIES.semiBold]: require('../../assets/fonts/BeVietnamPro-SemiBold.ttf'),
+    [FONT_FAMILIES.bold]: require('../../assets/fonts/BeVietnamPro-Bold.ttf'),
+  });
+
+  useEffect(() => {
+    if (fontsLoaded) {
+      applyGlobalTypographyDefaults();
+    }
+    if (fontsLoaded || fontError) {
+      void SplashScreen.hideAsync().catch(() => {});
+    }
+  }, [fontsLoaded, fontError]);
+
+  if (!fontsLoaded && !fontError) {
+    return null;
+  }
+
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <AuthProvider>
