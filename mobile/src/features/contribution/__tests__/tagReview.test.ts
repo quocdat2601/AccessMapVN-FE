@@ -5,6 +5,8 @@ import {
   initializeObservationsFromKeys,
   isViolationOrObstacleTag,
   matchSelectedTagsWithCvDetections,
+  MAX_SUBMISSION_MEDIA,
+  mergePreScanFeatureTags,
   observationMapToConfirmedKeys,
   observationMapToConfirmedObservations,
   QCVN_FEATURE_TAGS,
@@ -157,6 +159,43 @@ export function runTagReviewTests() {
     assert.strictEqual(restoredObs.door_width_ok, 'present');
     assert.strictEqual(restoredObs.exterior_ramp_present, 'absent');
     console.log('  ✅ Test Case 7: Tri-state payload keeps absent, omits unknown & restores draft (PASSED)');
+  }
+
+  // Test Case 8: Multi-media submission (tối đa 3 tệp) & hợp nhất kết quả AI Pre-scan
+  {
+    assert.strictEqual(MAX_SUBMISSION_MEDIA, 3);
+
+    const file1Tags = [
+      { key: 'exterior_ramp_present', label: 'Ram dốc', detected: true, confidence: 0.72 },
+      { key: 'door_detected', label: 'Cửa ra vào', detected: false, confidence: 0.15 },
+    ];
+    const file2Tags = [
+      { key: 'exterior_ramp_present', label: 'Ram dốc', detected: true, confidence: 0.91 },
+      { key: 'door_detected', label: 'Cửa ra vào', detected: true, confidence: 0.84 },
+    ];
+    const file3Tags = [
+      { key: 'accessible_restroom_sign', label: 'WC tiếp cận', detected: true, confidence: 0.88 },
+      { key: 'exterior_ramp_present', label: 'Ram dốc', detected: false, confidence: 0.2 },
+    ];
+
+    const merged = mergePreScanFeatureTags([file1Tags, file2Tags, file3Tags]);
+    assert.strictEqual(merged.length, 3);
+
+    const ramp = merged.find((t) => t.key === 'exterior_ramp_present');
+    assert.ok(ramp);
+    assert.strictEqual(ramp.detected, true, 'OR on detected across 3 files');
+    assert.strictEqual(ramp.confidence, 0.91, 'MAX on confidence across 3 files');
+
+    const door = merged.find((t) => t.key === 'door_detected');
+    assert.ok(door);
+    assert.strictEqual(door.detected, true);
+    assert.strictEqual(door.confidence, 0.84);
+
+    const wc = merged.find((t) => t.key === 'accessible_restroom_sign');
+    assert.ok(wc);
+    assert.strictEqual(wc.detected, true);
+    assert.strictEqual(wc.confidence, 0.88);
+    console.log('  ✅ Test Case 8: Multi-media MAX_SUBMISSION_MEDIA=3 & mergePreScanFeatureTags OR/MAX (PASSED)');
   }
 }
 

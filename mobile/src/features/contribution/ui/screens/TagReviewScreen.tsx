@@ -38,16 +38,21 @@ export interface UserMeasurementsInput {
 
 interface TagReviewScreenProps {
   media: CapturedContributionMedia;
+  mediaList?: CapturedContributionMedia[];
   previewFrameUri?: string | null;
+  previewFramesById?: Record<string, string>;
   availableTags: PreScanFeatureTag[];
   aiSummary: string | null;
   qualityWarning?: string | null;
+  qualityWarningsById?: Record<string, string>;
   isPreScanning: boolean;
   locationName?: string;
   locationAddress?: string | null;
   initialObservations?: ObservationMap;
   initialScope?: ProposedUploadScope;
   onChangeLocation?: () => void;
+  onRemoveMedia?: (mediaId: string) => void;
+  onAddMoreMedia?: () => void;
   onProceedToVerification: (
     confirmedTagKeys: string[],
     notes: string,
@@ -84,20 +89,44 @@ function mapDetectedToQcvn(tags: PreScanFeatureTag[]): string[] {
 
 export function TagReviewScreen({
   media,
+  mediaList,
   previewFrameUri,
+  previewFramesById,
   availableTags,
   aiSummary,
   qualityWarning,
+  qualityWarningsById,
   isPreScanning,
   locationName,
   locationAddress,
   initialObservations,
   initialScope,
   onChangeLocation,
+  onRemoveMedia,
+  onAddMoreMedia,
   onProceedToVerification,
   onRetake,
   onBack,
 }: TagReviewScreenProps) {
+  const effectiveMediaList = React.useMemo(
+    () => (mediaList && mediaList.length > 0 ? mediaList : [media]),
+    [media, mediaList]
+  );
+  const [activeMediaId, setActiveMediaId] = useState<string>(media.id);
+
+  React.useEffect(() => {
+    if (!effectiveMediaList.some((m) => m.id === activeMediaId)) {
+      setActiveMediaId(effectiveMediaList[0]?.id ?? media.id);
+    }
+  }, [activeMediaId, effectiveMediaList, media.id]);
+
+  const activeMediaIndex = Math.max(
+    0,
+    effectiveMediaList.findIndex((m) => m.id === activeMediaId)
+  );
+  const activeMedia = effectiveMediaList[activeMediaIndex] ?? media;
+  const activeQualityWarning =
+    qualityWarningsById?.[activeMedia.id] ?? qualityWarning ?? null;
   const insets = useSafeAreaInsets();
   const { settings } = useAccessibility();
   const safeTop = Math.max(
@@ -123,7 +152,11 @@ export function TagReviewScreen({
   const [notes, setNotes] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [showFullPreview, setShowFullPreview] = useState(false);
-  const previewImageUri = media.type === 'video' ? (previewFrameUri ?? null) : media.uri;
+  const activeVideoPreview =
+    previewFramesById?.[activeMedia.id] ??
+    (activeMedia.id === media.id ? previewFrameUri ?? null : null);
+  const previewImageUri =
+    activeMedia.type === 'video' ? activeVideoPreview : activeMedia.uri;
 
   // Tự động chọn Có cho các tag AI phát hiện được khi scan hoàn tất
   React.useEffect(() => {
@@ -286,7 +319,7 @@ export function TagReviewScreen({
               <View style={styles.videoPreviewPlaceholder}>
                 <MaterialCommunityIcons name="video-check-outline" size={38} color="#004e58" />
                 <Text style={styles.videoPreviewTitle}>
-                  Video bằng chứng ({media.durationSeconds ?? 5}s)
+                  Video bằng chứng ({activeMedia.durationSeconds ?? 5}s)
                 </Text>
                 <Text style={styles.videoPreviewSubtitle}>
                   {isPreScanning
@@ -300,7 +333,7 @@ export function TagReviewScreen({
                 onPress={() => setShowFullPreview(true)}
                 accessibilityRole="button"
                 accessibilityLabel={
-                  media.type === 'video'
+                  activeMedia.type === 'video'
                     ? 'Xem toàn màn hình khung hình video'
                     : 'Xem toàn màn hình ảnh chụp'
                 }
@@ -314,12 +347,17 @@ export function TagReviewScreen({
             )}
             <View style={styles.mediaTypePill} pointerEvents="none">
               <MaterialCommunityIcons
-                name={media.type === 'video' ? 'video-outline' : 'camera-outline'}
+                name={activeMedia.type === 'video' ? 'video-outline' : 'camera-outline'}
                 size={12}
                 color="#ffffff"
               />
               <Text style={styles.mediaTypePillText}>
-                {media.type === 'video' ? `Video · ${media.durationSeconds ?? 5}s` : 'Ảnh chụp'}
+                {activeMedia.type === 'video'
+                  ? `Video · ${activeMedia.durationSeconds ?? 5}s`
+                  : 'Ảnh chụp'}
+                {effectiveMediaList.length > 1
+                  ? ` · ${activeMediaIndex + 1}/${effectiveMediaList.length}`
+                  : ''}
               </Text>
             </View>
             {previewImageUri ? (
@@ -337,30 +375,104 @@ export function TagReviewScreen({
               >
                 <MaterialCommunityIcons name="map-marker-radius" size={13} color="#004e58" />
                 <Text style={styles.locationPillText} numberOfLines={1}>
-                  {locationName || media.locationName}
+                  {locationName || activeMedia.locationName}
                 </Text>
                 {onChangeLocation ? (
                   <MaterialCommunityIcons name="pencil-outline" size={12} color="#004e58" />
                 ) : null}
               </Pressable>
-              {media.gps ? (
+              {activeMedia.gps ? (
                 <View style={styles.gpsPill}>
                   <MaterialCommunityIcons name="crosshairs-gps" size={12} color="#b45309" />
                   <Text style={styles.gpsPillText}>
-                    GPS ±{Math.round(media.gps.accuracy ?? 5)}m
+                    GPS ±{Math.round(activeMedia.gps.accuracy ?? 5)}m
                   </Text>
                 </View>
               ) : null}
             </View>
           </View>
 
-          {!isPreScanning && qualityWarning ? (
+          {(effectiveMediaList.length > 1 || onAddMoreMedia) ? (
+            <View style={styles.multiMediaStrip}>
+              {effectiveMediaList.map((item, idx) => {
+                const isSelected = item.id === activeMedia.id;
+                const thumbUri =
+                  item.type === 'video' ? (previewFramesById?.[item.id] ?? null) : item.uri;
+                const hasWarn = Boolean(qualityWarningsById?.[item.id]);
+                return (
+                  <View key={item.id} style={styles.multiMediaThumbOuter}>
+                    <Pressable
+                      style={[
+                        styles.multiMediaThumbBtn,
+                        isSelected && styles.multiMediaThumbBtnActive,
+                      ]}
+                      onPress={() => setActiveMediaId(item.id)}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Xem tệp ${idx + 1} trên ${effectiveMediaList.length}`}
+                    >
+                      {thumbUri ? (
+                        <Image
+                          source={{ uri: thumbUri }}
+                          style={styles.multiMediaThumbImg}
+                          contentFit="cover"
+                        />
+                      ) : (
+                        <View style={styles.multiMediaVideoFallback}>
+                          <MaterialCommunityIcons name="video-outline" size={20} color="#004e58" />
+                        </View>
+                      )}
+                      <View style={styles.multiMediaIndexBadge}>
+                        <Text style={styles.multiMediaIndexText}>{idx + 1}</Text>
+                      </View>
+                      {item.type === 'video' ? (
+                        <View style={styles.multiMediaTypeBadge}>
+                          <MaterialCommunityIcons name="play" size={10} color="#ffffff" />
+                        </View>
+                      ) : null}
+                      {hasWarn ? (
+                        <View style={styles.multiMediaWarnDot} />
+                      ) : null}
+                    </Pressable>
+                    {effectiveMediaList.length > 1 && onRemoveMedia ? (
+                      <Pressable
+                        style={styles.multiMediaRemoveBtn}
+                        onPress={() => onRemoveMedia(item.id)}
+                        hitSlop={6}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Xóa tệp ${idx + 1}`}
+                      >
+                        <MaterialCommunityIcons name="close" size={11} color="#ffffff" />
+                      </Pressable>
+                    ) : null}
+                  </View>
+                );
+              })}
+              {effectiveMediaList.length < 3 && onAddMoreMedia ? (
+                <Pressable
+                  style={({ pressed }) => [
+                    styles.multiMediaAddBtn,
+                    pressed && styles.pressed,
+                  ]}
+                  onPress={onAddMoreMedia}
+                  accessibilityRole="button"
+                  accessibilityLabel="Thêm ảnh hoặc video minh chứng"
+                >
+                  <MaterialCommunityIcons name="plus" size={18} color="#004e58" />
+                  <Text style={styles.multiMediaAddText}>
+                    Thêm ({effectiveMediaList.length}/3)
+                  </Text>
+                </Pressable>
+              ) : null}
+            </View>
+          ) : null}
+
+          {!isPreScanning && activeQualityWarning ? (
             <View style={styles.qualityWarningBanner}>
               <View style={styles.qualityWarningHeader}>
                 <MaterialCommunityIcons name="alert-circle-outline" size={18} color="#b45309" />
                 <Text style={styles.qualityWarningTitle}>Cảnh báo chất lượng ảnh (Pre-scan)</Text>
               </View>
-              <Text style={styles.qualityWarningBody}>{qualityWarning}</Text>
+              <Text style={styles.qualityWarningBody}>{activeQualityWarning}</Text>
               <Pressable
                 style={({ pressed }) => [styles.qualityRetakeBtn, pressed && styles.pressed]}
                 onPress={onRetake}
@@ -381,7 +493,11 @@ export function TagReviewScreen({
                 <MaterialCommunityIcons name="creation" size={15} color="#004e58" />
               </View>
               <Text style={styles.aiBannerTitle}>
-                {media.type === 'video' ? 'Nhận diện nhanh từ video' : 'Nhận diện nhanh từ ảnh'}
+                {effectiveMediaList.length > 1
+                  ? `Nhận diện nhanh từ ${effectiveMediaList.length} tệp minh chứng`
+                  : activeMedia.type === 'video'
+                    ? 'Nhận diện nhanh từ video'
+                    : 'Nhận diện nhanh từ ảnh'}
               </Text>
               {isPreScanning ? (
                 <ActivityIndicator size="small" color="#004e58" style={{ marginLeft: 'auto' }} />
@@ -389,7 +505,11 @@ export function TagReviewScreen({
             </View>
             <Text style={styles.aiBannerBody}>
               {isPreScanning
-                ? (media.type === 'video' ? 'Đang trích xuất và phân tích khung hình video...' : 'Đang phân tích hình ảnh...')
+                ? effectiveMediaList.length > 1
+                  ? `Đang phân tích ${effectiveMediaList.length} tệp minh chứng...`
+                  : activeMedia.type === 'video'
+                    ? 'Đang trích xuất và phân tích khung hình video...'
+                    : 'Đang phân tích hình ảnh...'
                 : aiSummary || 'Chưa nhận diện rõ tiện ích trong hình. Bạn hãy tự chọn các mục quan sát được bên dưới.'}
             </Text>
           </View>
@@ -687,12 +807,15 @@ export function TagReviewScreen({
             >
               <View style={styles.fullPreviewTitleWrap}>
                 <Text style={styles.fullPreviewTitle} numberOfLines={1}>
-                  {media.type === 'video'
-                    ? `Khung hình video · ${media.durationSeconds ?? 5}s`
+                  {activeMedia.type === 'video'
+                    ? `Khung hình video · ${activeMedia.durationSeconds ?? 5}s`
                     : 'Ảnh chụp bằng chứng'}
+                  {effectiveMediaList.length > 1
+                    ? ` (${activeMediaIndex + 1}/${effectiveMediaList.length})`
+                    : ''}
                 </Text>
                 <Text style={styles.fullPreviewSubtitle} numberOfLines={1}>
-                  {locationName || media.locationName}
+                  {locationName || activeMedia.locationName}
                 </Text>
               </View>
               <Pressable
@@ -1197,5 +1320,105 @@ const styles = StyleSheet.create({
   fullPreviewHint: {
     fontSize: 12,
     color: '#cbd5e1',
+  },
+  multiMediaStrip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    marginBottom: 14,
+  },
+  multiMediaThumbOuter: {
+    position: 'relative',
+  },
+  multiMediaThumbBtn: {
+    width: 64,
+    height: 64,
+    borderRadius: 12,
+    overflow: 'hidden',
+    borderWidth: 2,
+    borderColor: '#cbd5e1',
+    backgroundColor: '#e2e8f0',
+  },
+  multiMediaThumbBtnActive: {
+    borderColor: '#004e58',
+  },
+  multiMediaThumbImg: {
+    width: '100%',
+    height: '100%',
+  },
+  multiMediaVideoFallback: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#ecfdf5',
+  },
+  multiMediaIndexBadge: {
+    position: 'absolute',
+    bottom: 3,
+    left: 3,
+    minWidth: 16,
+    height: 16,
+    borderRadius: 8,
+    backgroundColor: 'rgba(0, 78, 88, 0.9)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 3,
+  },
+  multiMediaIndexText: {
+    color: '#ffffff',
+    fontSize: 10,
+    fontWeight: '700',
+  },
+  multiMediaTypeBadge: {
+    position: 'absolute',
+    bottom: 3,
+    right: 3,
+    width: 16,
+    height: 16,
+    borderRadius: 8,
+    backgroundColor: 'rgba(15, 23, 42, 0.8)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  multiMediaWarnDot: {
+    position: 'absolute',
+    top: 4,
+    left: 4,
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: '#f59e0b',
+    borderWidth: 1,
+    borderColor: '#ffffff',
+  },
+  multiMediaRemoveBtn: {
+    position: 'absolute',
+    top: -6,
+    right: -6,
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    backgroundColor: '#dc2626',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1.5,
+    borderColor: '#ffffff',
+  },
+  multiMediaAddBtn: {
+    height: 64,
+    paddingHorizontal: 14,
+    borderRadius: 12,
+    borderWidth: 1.5,
+    borderStyle: 'dashed',
+    borderColor: '#004e58',
+    backgroundColor: '#f0fdfa',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 2,
+  },
+  multiMediaAddText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#004e58',
   },
 });

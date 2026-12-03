@@ -1,8 +1,8 @@
 "use client";
 
 import Image from "next/image";
-import { useState } from "react";
-import { AlertTriangle, Bot, Camera, CheckCircle2, Expand, MapPinCheck, Play, ScanSearch, ShieldCheck, ZoomIn, ZoomOut } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import { AlertTriangle, Bot, Camera, CheckCircle2, ChevronLeft, ChevronRight, Expand, MapPinCheck, Play, ScanSearch, ShieldCheck, ZoomIn, ZoomOut } from "lucide-react";
 import type { ContributionEvidence, UserClaim, VisualSuggestion } from "@/entities/contribution";
 import { getApiBaseUrl } from "@/shared/config/runtime";
 import { Badge } from "@/shared/ui/badge";
@@ -270,8 +270,56 @@ export function EvidenceViewer({
   const [failedPosters, setFailedPosters] = useState<Record<string, boolean>>({});
   const [imgDims, setImgDims] = useState<Record<string, { w: number; h: number }>>({});
 
-  const active = evidence.find((item) => item.id === activeId) ?? evidence[0];
+  const activeIndex = Math.max(0, evidence.findIndex((item) => item.id === activeId));
+  const active = evidence[activeIndex] ?? evidence[0];
+
+  const goPrev = useCallback(() => {
+    if (evidence.length <= 1) return;
+    const prevIdx = (activeIndex - 1 + evidence.length) % evidence.length;
+    setActiveId(evidence[prevIdx].id);
+    setZoomed(false);
+  }, [activeIndex, evidence]);
+
+  const goNext = useCallback(() => {
+    if (evidence.length <= 1) return;
+    const nextIdx = (activeIndex + 1) % evidence.length;
+    setActiveId(evidence[nextIdx].id);
+    setZoomed(false);
+  }, [activeIndex, evidence]);
+
+  useEffect(() => {
+    if (evidence.length <= 1) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if (e.key === "ArrowLeft") {
+        e.preventDefault();
+        goPrev();
+      } else if (e.key === "ArrowRight") {
+        e.preventDefault();
+        goNext();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [evidence.length, goPrev, goNext]);
+
   if (!active) return null;
+
+  const photoCount = evidence.filter((e) => e.type !== "video").length;
+  const videoCount = evidence.filter((e) => e.type === "video").length;
+  const breakdownParts: string[] = [];
+  if (photoCount > 0) breakdownParts.push(`${photoCount} ảnh`);
+  if (videoCount > 0) breakdownParts.push(`${videoCount} video`);
+  const mediaBreakdownText = breakdownParts.length > 0 ? ` (${breakdownParts.join(", ")})` : "";
 
   const isLocalDeviceFile = active.url?.startsWith("file:") || active.url?.startsWith("content:");
   const activeImageUrl = failedImages[active.id]
@@ -297,7 +345,7 @@ export function EvidenceViewer({
             Thẩm định bằng chứng thực địa
           </h2>
           <p className="mt-0.5 text-xs text-slate-500">
-            {evidence.length} tệp đính kèm · Phân biệt bằng chứng gốc và phân tích AI hỗ trợ
+            {evidence.length} tệp đính kèm{mediaBreakdownText} · Phân biệt bằng chứng gốc và phân tích AI hỗ trợ
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -352,6 +400,29 @@ export function EvidenceViewer({
         {/* Main media stage with exact natural-aspect wrapper */}
         <div className="overflow-hidden rounded-xl bg-slate-950">
           <div className="relative flex min-h-[320px] max-h-[460px] xl:max-h-[500px] w-full items-center justify-center overflow-hidden">
+            {evidence.length > 1 && (
+              <>
+                <span className="pointer-events-none absolute left-3 top-3 z-20 rounded-full bg-slate-950/75 px-2.5 py-1 text-[11px] font-semibold text-white backdrop-blur-sm">
+                  {activeIndex + 1} / {evidence.length}
+                </span>
+                <button
+                  type="button"
+                  onClick={goPrev}
+                  aria-label="Tệp minh chứng trước"
+                  className="absolute left-3 top-1/2 z-20 grid size-9 -translate-y-1/2 place-items-center rounded-full bg-slate-950/70 text-white shadow-md backdrop-blur-sm transition hover:bg-slate-900"
+                >
+                  <ChevronLeft className="size-5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={goNext}
+                  aria-label="Tệp minh chứng tiếp theo"
+                  className="absolute right-3 top-1/2 z-20 grid size-9 -translate-y-1/2 place-items-center rounded-full bg-slate-950/70 text-white shadow-md backdrop-blur-sm transition hover:bg-slate-900"
+                >
+                  <ChevronRight className="size-5" />
+                </button>
+              </>
+            )}
             <MediaStage
               active={active}
               activeImageUrl={activeImageUrl}
@@ -395,9 +466,14 @@ export function EvidenceViewer({
 
         {/* Thumbnail gallery */}
         <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-3">
-          {evidence.map((item) => {
+          {evidence.map((item, idx) => {
             const thumbPosterUrl = item.type === "video" ? getVideoPosterUrl(item.url) : "";
             const itemSub = [item.fileSize, item.type === "video" ? "Video" : "Ảnh gốc"].filter(Boolean).join(" · ");
+            const itemBBoxCount = (item.visualSuggestions ?? []).filter(
+              (s) => s.bboxNormalized && s.bboxNormalized.length === 4,
+            ).length;
+            const hasCriticalWarning = item.aiFindings.some((f) => f.tone === "critical");
+            const hasExifWarning = item.exifStatus !== "valid";
 
             return (
               <button
@@ -437,14 +513,33 @@ export function EvidenceViewer({
                       onError={() => setFailedImages((prev) => ({ ...prev, [item.id]: true }))}
                     />
                   )}
+                  <span className="absolute left-1 top-1 rounded bg-slate-950/75 px-1 text-[9px] font-bold text-white">
+                    {idx + 1}
+                  </span>
+                  {(hasCriticalWarning || hasExifWarning) && (
+                    <span
+                      title={hasCriticalWarning ? "Có cảnh báo AI nghiêm trọng" : "Thiếu hoặc cần kiểm tra EXIF"}
+                      className={cn(
+                        "absolute right-1 top-1 size-2 rounded-full ring-1 ring-white",
+                        hasCriticalWarning ? "bg-rose-500" : "bg-amber-400",
+                      )}
+                    />
+                  )}
                   {item.type === "video" && (
                     <span className="absolute left-1/2 top-1/2 grid size-6 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full bg-slate-950/70 text-white">
                       <Play className="ml-0.5 size-3.5 fill-white" />
                     </span>
                   )}
                 </div>
-                <div className="min-w-0">
-                  <p className="truncate text-[11px] font-semibold text-slate-800">{item.title}</p>
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center justify-between gap-1">
+                    <p className="truncate text-[11px] font-semibold text-slate-800">{item.title}</p>
+                    {itemBBoxCount > 0 && (
+                      <span className="shrink-0 rounded bg-teal-100 px-1.5 py-0.5 text-[9px] font-bold text-teal-800">
+                        {itemBBoxCount} AI
+                      </span>
+                    )}
+                  </div>
                   <p className="mt-1 text-[10px] text-slate-400">{itemSub}</p>
                 </div>
               </button>
@@ -544,6 +639,29 @@ export function EvidenceViewer({
             Bằng chứng gốc · {active.device} {displayResolution && `· ${displayResolution}`} {activeBBoxes.length > 0 && `· ${activeBBoxes.length} khung nhận diện`}
           </DialogDescription>
           <div className="relative mt-4 flex h-[72vh] w-full items-center justify-center overflow-hidden rounded-xl bg-slate-950">
+            {evidence.length > 1 && (
+              <>
+                <span className="pointer-events-none absolute left-3 top-3 z-20 rounded-full bg-slate-900/80 px-2.5 py-1 text-xs font-semibold text-white">
+                  {activeIndex + 1} / {evidence.length}
+                </span>
+                <button
+                  type="button"
+                  onClick={goPrev}
+                  aria-label="Tệp minh chứng trước"
+                  className="absolute left-3 top-1/2 z-20 grid size-10 -translate-y-1/2 place-items-center rounded-full bg-slate-900/80 text-white shadow-md transition hover:bg-slate-800"
+                >
+                  <ChevronLeft className="size-5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={goNext}
+                  aria-label="Tệp minh chứng tiếp theo"
+                  className="absolute right-3 top-1/2 z-20 grid size-10 -translate-y-1/2 place-items-center rounded-full bg-slate-900/80 text-white shadow-md transition hover:bg-slate-800"
+                >
+                  <ChevronRight className="size-5" />
+                </button>
+              </>
+            )}
             <MediaStage
               active={active}
               activeImageUrl={activeImageUrl}

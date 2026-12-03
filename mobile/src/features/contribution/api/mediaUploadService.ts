@@ -71,11 +71,18 @@ function sanitizeControlText(value?: string): string | undefined {
 
 const FEATURE_TAG_TO_BACKEND_TYPE: Record<string, string> = {
   exterior_ramp_present: 'Ramp',
+  ramp_slope_comfortable: 'Ramp',
   elevator_present: 'Elevator',
+  elevator_accessible: 'Elevator',
   door_width_ok: 'EntranceDoor',
+  door_threshold_flat: 'EntranceDoor',
+  door_lever_handle: 'EntranceDoor',
   door_detected: 'EntranceDoor',
   door_width_compliant: 'EntranceDoor',
   accessible_restroom_sign: 'AccessibleRestroom',
+  restroom_accessible_stall: 'AccessibleRestroom',
+  restroom_grab_bars: 'AccessibleRestroom',
+  restroom_sink_clearance: 'AccessibleRestroom',
 };
 
 export function getUploadedMediaMetadata(url: string): UploadedMediaMetadata | undefined {
@@ -146,7 +153,8 @@ async function tryUploadViaBackendIntent(
   fileSizeBytes: number,
   mimeType: string,
   isVideo: boolean,
-  captureContext?: UploadCaptureContext
+  captureContext?: UploadCaptureContext,
+  skipBatchAiCalls: boolean = false
 ): Promise<string | null> {
   lastUploadIntentError = null;
   const nowIso = new Date().toISOString();
@@ -214,33 +222,37 @@ async function tryUploadViaBackendIntent(
     }
 
     // Best-effort owned pre-scan & AI suggestions correlation for AccessMapVN-Backend
-    const cleanText = sanitizeControlText(captureContext?.textDescription);
-    await apiClient
-      .post(
-        '/api/v1/submissions/pre-scan',
-        {
-          mediaIds: [intent.mediaId],
-          textDescription: cleanText,
-        },
-        { auth: 'required' }
-      )
-      .catch(() => null);
+    let suggestionCorrelationId: string | undefined;
+    if (!skipBatchAiCalls) {
+      const cleanText = sanitizeControlText(captureContext?.textDescription);
+      await apiClient
+        .post(
+          '/api/v1/submissions/pre-scan',
+          {
+            mediaIds: [intent.mediaId],
+            textDescription: cleanText,
+          },
+          { auth: 'required' }
+        )
+        .catch(() => null);
 
-    const suggRes = await apiClient
-      .post<{ correlationId?: string }>(
-        '/api/v1/ai/suggestions',
-        {
-          mediaIds: [intent.mediaId],
-          textDescription: cleanText,
-        },
-        { auth: 'required' }
-      )
-      .catch(() => null);
+      const suggRes = await apiClient
+        .post<{ correlationId?: string }>(
+          '/api/v1/ai/suggestions',
+          {
+            mediaIds: [intent.mediaId],
+            textDescription: cleanText,
+          },
+          { auth: 'required' }
+        )
+        .catch(() => null);
+      suggestionCorrelationId = suggRes?.correlationId;
+    }
 
     const cleanUrl = intent.uploadUrl.split('?')[0];
     const meta: UploadedMediaMetadata = {
       mediaId: intent.mediaId,
-      suggestionCorrelationId: suggRes?.correlationId,
+      suggestionCorrelationId,
     };
     uploadedMediaMetadataByUrl.set(cleanUrl, meta);
     uploadedMediaMetadataByUrl.set(intent.mediaId, meta);
@@ -256,7 +268,8 @@ async function tryUploadViaBackendIntent(
 export async function uploadMediaToBackend(
   uri: string,
   base64?: string,
-  captureContext?: UploadCaptureContext
+  captureContext?: UploadCaptureContext,
+  skipBatchAiCalls: boolean = false
 ): Promise<string> {
   const { ext, mimeType, isVideo } = getMediaFileInfo(uri);
   const fileName = `${Date.now()}_${Math.random().toString(36).substring(2, 9)}.${ext}`;
@@ -290,7 +303,8 @@ export async function uploadMediaToBackend(
       binaryBody.byteLength,
       mimeType,
       isVideo,
-      captureContext
+      captureContext,
+      skipBatchAiCalls
     );
     if (intentUrl) return intentUrl;
   } else {
@@ -336,6 +350,89 @@ export async function uploadMediaToBackend(
   return uri;
 }
 
+export interface BatchMediaUploadItem {
+  uri: string;
+  base64?: string;
+}
+
+export interface BatchMediaUploadResult {
+  uploadedUrls: string[];
+  mediaIds: string[];
+  suggestionCorrelationId?: string;
+}
+
+/**
+ * Uploads 1..3 media files (photos/videos) to MinIO via Upload-Intents,
+ * then runs a single batch pre-scan and AI suggestions correlation for all mediaIds.
+ */
+export async function uploadMediaBatchToBackend(
+  items: BatchMediaUploadItem[],
+  captureContext?: UploadCaptureContext,
+  onProgress?: (completed: number, total: number) => void
+): Promise<BatchMediaUploadResult> {
+  const bounded = items.slice(0, 3);
+  const uploadedUrls: string[] = [];
+  const mediaIds: string[] = [];
+
+  for (let i = 0; i < bounded.length; i++) {
+    const item = bounded[i];
+    onProgress?.(i, bounded.length);
+    const url =
+      item.uri.startsWith('file:') || item.uri.startsWith('content:')
+        ? await uploadMediaToBackend(item.uri, item.base64, captureContext, true)
+        : item.uri;
+    uploadedUrls.push(url);
+    const meta = getUploadedMediaMetadata(url);
+    if (meta?.mediaId && !mediaIds.includes(meta.mediaId)) {
+      mediaIds.push(meta.mediaId);
+    }
+    onProgress?.(i + 1, bounded.length);
+  }
+
+  let suggestionCorrelationId: string | undefined;
+  if (mediaIds.length > 0) {
+    const cleanText = sanitizeControlText(captureContext?.textDescription);
+    await apiClient
+      .post(
+        '/api/v1/submissions/pre-scan',
+        {
+          mediaIds,
+          textDescription: cleanText,
+        },
+        { auth: 'required' }
+      )
+      .catch(() => null);
+
+    const suggRes = await apiClient
+      .post<{ correlationId?: string }>(
+        '/api/v1/ai/suggestions',
+        {
+          mediaIds,
+          textDescription: cleanText,
+        },
+        { auth: 'required' }
+      )
+      .catch(() => null);
+
+    suggestionCorrelationId = suggRes?.correlationId;
+    if (suggestionCorrelationId) {
+      for (const url of uploadedUrls) {
+        const existing = getUploadedMediaMetadata(url);
+        if (existing) {
+          const updated: UploadedMediaMetadata = {
+            ...existing,
+            suggestionCorrelationId,
+          };
+          uploadedMediaMetadataByUrl.set(url.split('?')[0], updated);
+          uploadedMediaMetadataByUrl.set(existing.mediaId, updated);
+        }
+      }
+    }
+  }
+
+  return { uploadedUrls, mediaIds, suggestionCorrelationId };
+}
+
 export async function submitContributionToBackend(
   legacyPayload: {
     client_submission_id: string;
@@ -347,7 +444,10 @@ export async function submitContributionToBackend(
     [key: string]: unknown;
   },
   options: {
-    uploadedUrl: string;
+    uploadedUrl?: string;
+    uploadedUrls?: string[];
+    mediaIds?: string[];
+    suggestionCorrelationId?: string;
     locationName?: string;
     scopeId?: string;
     proposedScope?: ProposedUploadScope;
@@ -363,16 +463,36 @@ export async function submitContributionToBackend(
   message?: string;
   conflict_challenge?: DuplicateLocationChallenge;
 }> {
-  const meta = getUploadedMediaMetadata(options.uploadedUrl);
+  const urlCandidates = [
+    ...(options.uploadedUrls ?? []),
+    ...(options.uploadedUrl ? [options.uploadedUrl] : []),
+  ];
+  const resolvedMediaIds: string[] = [];
+  let resolvedCorrelationId = options.suggestionCorrelationId;
+
+  for (const id of options.mediaIds ?? []) {
+    if (id && !resolvedMediaIds.includes(id)) resolvedMediaIds.push(id);
+  }
+  for (const url of urlCandidates) {
+    const meta = getUploadedMediaMetadata(url);
+    if (meta?.mediaId && !resolvedMediaIds.includes(meta.mediaId)) {
+      resolvedMediaIds.push(meta.mediaId);
+    }
+    if (!resolvedCorrelationId && meta?.suggestionCorrelationId) {
+      resolvedCorrelationId = meta.suggestionCorrelationId;
+    }
+  }
+  const boundedMediaIds = resolvedMediaIds.slice(0, 3);
   const operationId = `submission-create:${legacyPayload.client_submission_id}`;
 
-  if (meta?.mediaId) {
+  if (boundedMediaIds.length > 0) {
     type CriterionObsPayload = {
       criterionCode: string;
       values: Record<string, number | boolean | string>;
       measurementMethod: string;
       evidenceRefs: Array<{ mediaId: string }>;
     };
+    const allEvidenceRefs = boundedMediaIds.map((mediaId) => ({ mediaId }));
     const cleanTextDescription = sanitizeControlText(legacyPayload.text_description);
     const claims: Array<{
       featureType: string;
@@ -402,7 +522,7 @@ export async function submitContributionToBackend(
             runMm: Math.round(measurements.rampLengthCm * 10),
           },
           measurementMethod: 'DirectMeasurement',
-          evidenceRefs: [{ mediaId: meta.mediaId }],
+          evidenceRefs: allEvidenceRefs,
         });
       } else if (
         mapped === 'EntranceDoor' &&
@@ -415,7 +535,7 @@ export async function submitContributionToBackend(
             clearWidthMm: Math.round(measurements.doorClearWidthCm * 10),
           },
           measurementMethod: 'DirectMeasurement',
-          evidenceRefs: [{ mediaId: meta.mediaId }],
+          evidenceRefs: allEvidenceRefs,
         });
       }
 
@@ -451,7 +571,7 @@ export async function submitContributionToBackend(
         : undefined;
 
     const contractBBody = {
-      mediaIds: [meta.mediaId],
+      mediaIds: boundedMediaIds,
       accessibilityClaims: claims,
       ...(hasUuidLocation
         ? { locationId: legacyPayload.location_id }
@@ -465,8 +585,8 @@ export async function submitContributionToBackend(
         ? { scopeId: options.scopeId }
         : { proposedScope: options.proposedScope ?? { kind: 'BuildingGeneral', label: 'Whole place' } }),
       textDescription: cleanTextDescription,
-      ...(meta.suggestionCorrelationId
-        ? { suggestionCorrelationId: meta.suggestionCorrelationId }
+      ...(resolvedCorrelationId
+        ? { suggestionCorrelationId: resolvedCorrelationId }
         : {}),
       ...(resolvedConfirmation ? { identityConfirmation: resolvedConfirmation } : {}),
     };

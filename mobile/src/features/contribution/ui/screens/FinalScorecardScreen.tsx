@@ -17,6 +17,7 @@ import { QCVN_FEATURE_TAGS } from '../../model/tagReviewModel';
 import { ApiError, apiClient } from '@/shared/api/client';
 import {
   submitContributionToBackend,
+  uploadMediaBatchToBackend,
   uploadMediaToBackend,
   type DuplicateLocationChallenge,
   type IdentityConfirmationInput,
@@ -43,6 +44,7 @@ import { LoginRequiredModal } from '@/shared/ui/LoginRequiredModal';
 
 interface FinalScorecardScreenProps {
   media: CapturedContributionMedia;
+  mediaList?: CapturedContributionMedia[];
   matrixResult: VerificationMatrixResult;
   selectedTagKeys: string[];
   confirmedObservations?: Record<string, 'present' | 'absent'>;
@@ -75,6 +77,7 @@ function formatScopeSummary(scope: ProposedUploadScope): string {
 
 export function FinalScorecardScreen({
   media,
+  mediaList,
   matrixResult,
   selectedTagKeys,
   confirmedObservations,
@@ -90,6 +93,26 @@ export function FinalScorecardScreen({
   onEditTags,
   onFinish,
 }: FinalScorecardScreenProps) {
+  const effectiveMediaList = React.useMemo(
+    () => (mediaList && mediaList.length > 0 ? mediaList : [media]),
+    [media, mediaList]
+  );
+  const mediaSummaryLabel = React.useMemo(() => {
+    const photoCount = effectiveMediaList.filter((m) => m.type !== 'video').length;
+    const videoCount = effectiveMediaList.filter((m) => m.type === 'video').length;
+    const parts: string[] = [];
+    if (photoCount > 0) parts.push(`${photoCount} ảnh`);
+    if (videoCount > 0) parts.push(`${videoCount} video`);
+    const breakdown = parts.length > 0 ? ` (${parts.join(', ')})` : '';
+    return `${effectiveMediaList.length} tệp${breakdown}`;
+  }, [effectiveMediaList]);
+  const [uploadProgressText, setUploadProgressText] = useState<string | null>(null);
+  const uploadedBatchRef = useRef<{
+    key: string;
+    uploadedUrls: string[];
+    mediaIds: string[];
+    suggestionCorrelationId?: string;
+  } | null>(null);
   const insets = useSafeAreaInsets();
   const scrollViewRef = useRef<ScrollView>(null);
   const { overallScore, statusLabel, statusDescription, pillars, spatialValid, spatialDistanceMeters } =
@@ -198,7 +221,7 @@ export function FinalScorecardScreen({
             locationId: media.locationId,
             locationName: media.locationName,
             clientSubmissionId: clientSubmissionIdRef.current,
-            media: [{ localUri: media.uri, uploadStatus: 'pending' }],
+            media: effectiveMediaList.map((m) => ({ localUri: m.uri, uploadStatus: 'pending' as const })),
             featureTags: selectedTagKeys,
             textDescription: notes,
             gps: media.gps ? { latitude: media.gps.latitude, longitude: media.gps.longitude, accuracy: media.gps.accuracy ?? undefined } : undefined,
@@ -221,15 +244,16 @@ export function FinalScorecardScreen({
       locationId: media.locationId,
       locationName: media.locationName,
       clientSubmissionId: clientSubmissionIdRef.current,
-      media: [{ localUri: media.uri, uploadStatus: 'pending' }],
+      media: effectiveMediaList.map((m) => ({ localUri: m.uri, uploadStatus: 'pending' as const })),
       featureTags: selectedTagKeys,
       textDescription: notes,
       gps: media.gps ? { latitude: media.gps.latitude, longitude: media.gps.longitude, accuracy: media.gps.accuracy ?? undefined } : undefined,
     }).catch(() => {});
-  }, [selectedTagKeys, notes, media.locationId, media.locationName, media.uri, media.gps]);
+  }, [selectedTagKeys, notes, media.locationId, media.locationName, effectiveMediaList, media.gps]);
 
   const handleResetSubmissionId = async () => {
     clientSubmissionIdRef.current = `mob-${Date.now().toString(36)}-${Math.random().toString(36).substring(2, 9)}`;
+    uploadedBatchRef.current = null;
     setIsConflictError(false);
     setNeedsRetakeOnError(false);
     setSubmitError(null);
@@ -238,7 +262,7 @@ export function FinalScorecardScreen({
         locationId: media.locationId,
         locationName: media.locationName,
         clientSubmissionId: clientSubmissionIdRef.current,
-        media: [{ localUri: media.uri, uploadStatus: 'pending' }],
+        media: effectiveMediaList.map((m) => ({ localUri: m.uri, uploadStatus: 'pending' as const })),
         featureTags: selectedTagKeys,
         textDescription: notes,
         gps: media.gps ? { latitude: media.gps.latitude, longitude: media.gps.longitude, accuracy: media.gps.accuracy ?? undefined } : undefined,
@@ -260,21 +284,28 @@ export function FinalScorecardScreen({
     }
     const effectiveLocationId = override?.locationId ?? resolvedLocationIdOverride ?? media.locationId ?? 'custom-location';
     setIsSubmitting(true);
+    setUploadProgressText(null);
     setSubmitError(null);
     setIsConflictError(false);
     setNeedsRetakeOnError(false);
     try {
-      if (media.uri) {
-        const fileExists = await defaultFileExistenceChecker(media.uri);
+      // Check existence for all media items before uploading
+      for (const item of effectiveMediaList) {
+        if (!item.uri) continue;
+        const fileExists = await defaultFileExistenceChecker(item.uri);
         if (!fileExists) {
           setIsSubmitting(false);
-          setSubmitError('Ảnh chụp cục bộ không còn tồn tại trên thiết bị (đã bị dọn dẹp khỏi cache). Vui lòng chụp lại ảnh.');
+          setUploadProgressText(null);
+          setSubmitError('Một trong các tệp minh chứng không còn tồn tại trên thiết bị (đã bị dọn dẹp khỏi cache). Vui lòng chụp lại.');
           if (media.locationId) {
             await saveSurveyDraft({
               locationId: media.locationId,
               locationName: media.locationName,
               clientSubmissionId: clientSubmissionIdRef.current,
-              media: [{ localUri: media.uri, uploadStatus: 'failed' }],
+              media: effectiveMediaList.map((m) => ({
+                localUri: m.uri,
+                uploadStatus: m.uri === item.uri ? ('failed' as const) : ('pending' as const),
+              })),
               featureTags: selectedTagKeys,
               textDescription: notes,
               gps: media.gps ? { latitude: media.gps.latitude, longitude: media.gps.longitude, accuracy: media.gps.accuracy ?? undefined } : undefined,
@@ -284,18 +315,50 @@ export function FinalScorecardScreen({
         }
       }
 
-      // 1. Upload the authentic photo to backend so Web Admin can display it
-      let uploadedUrl = media.uri;
-      if (media.uri.startsWith('file:') || media.uri.startsWith('content:')) {
+      // 1. Upload 1..3 media files (cached across duplicate-location retry)
+      const batchKey = effectiveMediaList.map((m) => m.uri).join('|');
+      let uploadedUrls: string[] = effectiveMediaList.map((m) => m.uri);
+      let uploadedMediaIds: string[] = [];
+      let suggestionCorrelationId: string | undefined;
+
+      const needsUpload = effectiveMediaList.some(
+        (m) => m.uri.startsWith('file:') || m.uri.startsWith('content:')
+      );
+
+      if (uploadedBatchRef.current && uploadedBatchRef.current.key === batchKey) {
+        uploadedUrls = uploadedBatchRef.current.uploadedUrls;
+        uploadedMediaIds = uploadedBatchRef.current.mediaIds;
+        suggestionCorrelationId = uploadedBatchRef.current.suggestionCorrelationId;
+      } else if (needsUpload) {
         try {
-          uploadedUrl = await uploadMediaToBackend(media.uri, media.base64, {
-            latitude: media.gps.latitude,
-            longitude: media.gps.longitude,
-            accuracyMeters: media.gps?.accuracy ?? 5.0,
-            locationId: effectiveLocationId,
-            textDescription: notes || undefined,
-            proposedScope,
-          });
+          if (effectiveMediaList.length > 1) {
+            setUploadProgressText(`Đang tải 0/${effectiveMediaList.length} tệp...`);
+          }
+          const batchResult = await uploadMediaBatchToBackend(
+            effectiveMediaList.map((m) => ({ uri: m.uri, base64: m.base64 })),
+            {
+              latitude: media.gps.latitude,
+              longitude: media.gps.longitude,
+              accuracyMeters: media.gps?.accuracy ?? 5.0,
+              locationId: effectiveLocationId,
+              textDescription: notes || undefined,
+              proposedScope,
+            },
+            (done, total) => {
+              if (total > 1) {
+                setUploadProgressText(`Đang tải ${done}/${total} tệp...`);
+              }
+            }
+          );
+          uploadedUrls = batchResult.uploadedUrls;
+          uploadedMediaIds = batchResult.mediaIds;
+          suggestionCorrelationId = batchResult.suggestionCorrelationId;
+          uploadedBatchRef.current = {
+            key: batchKey,
+            uploadedUrls,
+            mediaIds: uploadedMediaIds,
+            suggestionCorrelationId,
+          };
         } catch (uploadErr) {
           if (
             uploadErr instanceof ApiError &&
@@ -303,15 +366,17 @@ export function FinalScorecardScreen({
           ) {
             throw uploadErr;
           }
-          console.warn('Could not upload media to server, using local uri fallback', uploadErr);
+          console.warn('Could not upload media batch to server, using local uri fallback', uploadErr);
         }
       }
+
+      setUploadProgressText('Đang gửi hồ sơ...');
 
       const payload = {
         client_submission_id: clientSubmissionIdRef.current,
         location_id: effectiveLocationId,
         user_id: user.id,
-        media_urls: [uploadedUrl],
+        media_urls: uploadedUrls,
         client_observations: selectedTagKeys,
         observations: confirmedObservations ?? {},
         feature_tags: selectedTagKeys,
@@ -348,7 +413,10 @@ export function FinalScorecardScreen({
       };
 
       const res = await submitContributionToBackend(payload, {
-        uploadedUrl,
+        uploadedUrl: uploadedUrls[0],
+        uploadedUrls,
+        mediaIds: uploadedMediaIds.length > 0 ? uploadedMediaIds : undefined,
+        suggestionCorrelationId,
         locationName: media.locationName,
         proposedScope,
         userMeasurements,
@@ -374,7 +442,9 @@ export function FinalScorecardScreen({
           id: res.submission_id,
           locationId: effectiveLocationId,
           locationName: media.locationName,
-          mediaUri: media.uri || uploadedUrl,
+          mediaUri: media.uri || uploadedUrls[0],
+          mediaUris: effectiveMediaList.map((m) => m.uri),
+          mediaCount: effectiveMediaList.length,
           mediaType: media.type,
           featureTags: selectedTagKeys,
           textDescription: notes,
@@ -399,6 +469,7 @@ export function FinalScorecardScreen({
       setSubmitError(mapped.message);
     } finally {
       setIsSubmitting(false);
+      setUploadProgressText(null);
     }
   };
 
@@ -939,6 +1010,12 @@ export function FinalScorecardScreen({
                     </Text>
                   </View>
                 ) : null}
+                <View style={styles.detailRow}>
+                  <Text style={styles.detailLabel}>Minh chứng:</Text>
+                  <Text style={styles.detailValue} numberOfLines={1}>
+                    {mediaSummaryLabel}
+                  </Text>
+                </View>
                 <View style={styles.tagChipsSection}>
                   <Text style={styles.detailLabel}>
                     Đặc tính đã chọn ({selectedTagLabels.length}):
@@ -1104,7 +1181,9 @@ export function FinalScorecardScreen({
                 {isSubmitting ? (
                   <>
                     <ActivityIndicator size="small" color="#ffffff" />
-                    <Text style={styles.primaryBtnText}>Đang gửi...</Text>
+                    <Text style={styles.primaryBtnText}>
+                      {uploadProgressText ?? 'Đang gửi...'}
+                    </Text>
                   </>
                 ) : (
                   <>

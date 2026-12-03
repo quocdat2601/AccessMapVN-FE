@@ -1,4 +1,5 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
+import { Image } from 'expo-image';
 import * as Location from 'expo-location';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
@@ -36,7 +37,11 @@ import {
   type VerificationMatrixInput,
 } from '../../lib/verificationEngine';
 import { runAiPreScan, runAiVideoPreScan, type PreScanFeatureTag } from '../../api/aiPreScanService';
-import { matchSelectedTagsWithCvDetections } from '../../model/tagReviewModel';
+import {
+  MAX_SUBMISSION_MEDIA,
+  matchSelectedTagsWithCvDetections,
+  mergePreScanFeatureTags,
+} from '../../model/tagReviewModel';
 import { getPoiAnchorCoords } from '../../testing/mocks/mockPoiAnchor';
 import { TestGalleryPickerButton } from '../../testing/components/TestGalleryPickerButton';
 import { fetchPlaceById } from '@/entities/place';
@@ -126,7 +131,8 @@ function ActiveCameraContributionScreen() {
   const [gps, setGps] = useState<GpsSnapshot | null>(null);
   const [currentAddress, setCurrentAddress] = useState<string | null>(null);
   const [gpsState, setGpsState] = useState<'loading' | 'available' | 'denied' | 'unavailable'>('loading');
-  const [capturedMedia, setCapturedMedia] = useState<CapturedContributionMedia | null>(null);
+  const [capturedMediaList, setCapturedMediaList] = useState<CapturedContributionMedia[]>([]);
+  const capturedMedia = capturedMediaList[0] ?? null;
   const [message, setMessage] = useState<string | null>(null);
 
   // Workflow 1 Multi-step Verification State
@@ -134,8 +140,21 @@ function ActiveCameraContributionScreen() {
   const [preScanTags, setPreScanTags] = useState<PreScanFeatureTag[]>([]);
   const [aiSummary, setAiSummary] = useState<string | null>(null);
   const [preScanQualityWarning, setPreScanQualityWarning] = useState<string | null>(null);
+  const [qualityWarningsById, setQualityWarningsById] = useState<Record<string, string>>({});
+  const [previewFramesById, setPreviewFramesById] = useState<Record<string, string>>({});
   const [isPreScanning, setIsPreScanning] = useState(false);
   const [videoPreviewUri, setVideoPreviewUri] = useState<string | null>(null);
+  const preScanCacheRef = useRef<
+    Record<
+      string,
+      {
+        features: PreScanFeatureTag[];
+        summary: string | null;
+        qualityWarning: string | null;
+        previewFrameUri: string | null;
+      }
+    >
+  >({});
   const [confirmedTagKeys, setConfirmedTagKeys] = useState<string[]>([]);
   const [userObservations, setUserObservations] = useState<Record<string, 'present' | 'absent'>>({});
   const [fieldNotes, setFieldNotes] = useState('');
@@ -353,90 +372,217 @@ function ActiveCameraContributionScreen() {
         accuracy: 5.0,
         timestamp: Date.now(),
       });
-      if (capturedMedia) {
-        setCapturedMedia((prev) =>
-          prev
-            ? {
-                ...prev,
-                locationId: data.id,
-                locationName: data.name,
-                gps: {
-                  latitude: data.latitude,
-                  longitude: data.longitude,
-                  accuracy: 5.0,
-                  timestamp: Date.now(),
-                },
-              }
-            : null
+      if (capturedMediaList.length > 0) {
+        const nextGps = {
+          latitude: data.latitude,
+          longitude: data.longitude,
+          accuracy: 5.0,
+          timestamp: Date.now(),
+        };
+        setCapturedMediaList((prev) =>
+          prev.map((item) => ({
+            ...item,
+            locationId: data.id,
+            locationName: data.name,
+            gps: nextGps,
+          }))
         );
       }
     },
-    [capturedMedia]
+    [capturedMediaList.length]
   );
 
-  const startPreScanForMedia = useCallback((media: CapturedContributionMedia) => {
-    const validation = validateCapturedMedia({
-      type: media.type,
-      width: media.width,
-      height: media.height,
-      durationSeconds: media.durationSeconds,
-    });
-    if (!validation.valid) {
-      setMessage(validation.message);
-      return;
-    }
-
-    if (flow === 'report') {
-      setMessage(null);
-      setReportEvidence({
-        uri: media.uri,
-        base64: media.base64,
-        mediaType: media.type === 'video' ? 'video' : 'photo',
-        durationSeconds: media.durationSeconds,
-        featureTags: [],
-        aiSummary:
-          media.type === 'video'
-            ? 'Video bằng chứng quay từ camera'
-            : 'Ảnh bằng chứng chụp từ camera',
-        isUploading: false,
-      });
-      handleBack();
-      return;
-    }
-
+  const runBatchPreScanAndReview = useCallback((list: CapturedContributionMedia[]) => {
+    if (list.length === 0) return;
     setMessage(null);
-    setCapturedMedia(media);
     setWorkflowStep('tag_review');
     setIsPreScanning(true);
-    setPreScanTags([]);
-    setAiSummary(null);
-    setPreScanQualityWarning(null);
-    setVideoPreviewUri(null);
 
-    const request = media.type === 'video' ? runAiVideoPreScan(media.uri) : runAiPreScan(media.uri);
-    void request.then((result) => {
+    void (async () => {
+      const scanTasks = list.map(async (item) => {
+        const cached = preScanCacheRef.current[item.id];
+        if (cached) return { id: item.id, result: cached, invalidMessage: null as string | null };
+
+        const result =
+          item.type === 'video'
+            ? await runAiVideoPreScan(item.uri)
+            : await runAiPreScan(item.uri);
+
+        if (item.type === 'photo' && result.mediaWidth && result.mediaHeight) {
+          const decodedCheck = validateCapturedMedia({
+            type: 'photo',
+            width: result.mediaWidth,
+            height: result.mediaHeight,
+          });
+          if (!decodedCheck.valid) {
+            return { id: item.id, result: null, invalidMessage: decodedCheck.message };
+          }
+        }
+
+        const entry = {
+          features: result.features,
+          summary: result.summary,
+          qualityWarning: result.qualityWarning ?? null,
+          previewFrameUri: result.previewFrameUri ?? null,
+        };
+        preScanCacheRef.current[item.id] = entry;
+        return { id: item.id, result: entry, invalidMessage: null as string | null };
+      });
+
+      const settled = await Promise.allSettled(scanTasks);
       if (!mounted.current) return;
-      if (media.type === 'photo' && result.mediaWidth && result.mediaHeight) {
-        const decodedCheck = validateCapturedMedia({
-          type: 'photo',
-          width: result.mediaWidth,
-          height: result.mediaHeight,
-        });
-        if (!decodedCheck.valid) {
+
+      const invalidIds = new Set<string>();
+      let firstInvalidMsg: string | null = null;
+      const featureBatches: PreScanFeatureTag[][] = [];
+      const summaries: string[] = [];
+      const warningsMap: Record<string, string> = {};
+      const previewsMap: Record<string, string> = {};
+
+      for (const outcome of settled) {
+        if (outcome.status !== 'fulfilled') continue;
+        const { id, result, invalidMessage } = outcome.value;
+        if (invalidMessage) {
+          invalidIds.add(id);
+          if (!firstInvalidMsg) firstInvalidMsg = invalidMessage;
+          continue;
+        }
+        if (result) {
+          featureBatches.push(result.features);
+          if (result.summary) summaries.push(result.summary);
+          if (result.qualityWarning) warningsMap[id] = result.qualityWarning;
+          if (result.previewFrameUri) previewsMap[id] = result.previewFrameUri;
+        }
+      }
+
+      if (invalidIds.size > 0) {
+        const remaining = list.filter((item) => !invalidIds.has(item.id));
+        setCapturedMediaList(remaining);
+        if (remaining.length === 0) {
           setIsPreScanning(false);
-          setCapturedMedia(null);
           setWorkflowStep('camera');
-          setMessage(decodedCheck.message);
+          setMessage(firstInvalidMsg || 'Ảnh chưa đạt độ phân giải tối thiểu.');
           return;
         }
       }
-      setPreScanTags(result.features);
-      setAiSummary(result.summary);
-      setPreScanQualityWarning(result.qualityWarning ?? null);
-      setVideoPreviewUri(result.previewFrameUri ?? null);
+
+      const mergedTags = mergePreScanFeatureTags(featureBatches);
+      setPreScanTags(mergedTags);
+      const detectedLabels = mergedTags.filter((t) => t.detected).map((t) => t.label);
+      const mergedSummary =
+        detectedLabels.length > 0
+          ? `Nhận diện thấy ${detectedLabels.join(', ')}${list.length > 1 ? ` qua ${list.length} tệp minh chứng` : ''}. Vui lòng kiểm tra và xác nhận lại bên dưới.`
+          : summaries[0] ?? null;
+      setAiSummary(mergedSummary);
+      setQualityWarningsById(warningsMap);
+      setPreviewFramesById(previewsMap);
+      const firstWarning = Object.values(warningsMap)[0] ?? null;
+      setPreScanQualityWarning(firstWarning);
+      setVideoPreviewUri(previewsMap[list[0]?.id] ?? Object.values(previewsMap)[0] ?? null);
       setIsPreScanning(false);
+    })();
+  }, []);
+
+  const addMediaItems = useCallback(
+    (incoming: CapturedContributionMedia[]) => {
+      if (incoming.length === 0) return;
+
+      if (flow === 'report') {
+        const media = incoming[0];
+        const validation = validateCapturedMedia({
+          type: media.type,
+          width: media.width,
+          height: media.height,
+          durationSeconds: media.durationSeconds,
+        });
+        if (!validation.valid) {
+          setMessage(validation.message);
+          return;
+        }
+        setMessage(null);
+        setReportEvidence({
+          uri: media.uri,
+          base64: media.base64,
+          mediaType: media.type === 'video' ? 'video' : 'photo',
+          durationSeconds: media.durationSeconds,
+          featureTags: [],
+          aiSummary:
+            media.type === 'video'
+              ? 'Video bằng chứng quay từ camera'
+              : 'Ảnh bằng chứng chụp từ camera',
+          isUploading: false,
+        });
+        handleBack();
+        return;
+      }
+
+      const validIncoming: CapturedContributionMedia[] = [];
+      for (const media of incoming) {
+        const validation = validateCapturedMedia({
+          type: media.type,
+          width: media.width,
+          height: media.height,
+          durationSeconds: media.durationSeconds,
+        });
+        if (!validation.valid) {
+          setMessage(validation.message);
+          continue;
+        }
+        validIncoming.push(media);
+      }
+      if (validIncoming.length === 0) return;
+
+      setMessage(null);
+      setCapturedMediaList((prev) => {
+        const slotsLeft = MAX_SUBMISSION_MEDIA - prev.length;
+        if (slotsLeft <= 0) {
+          setMessage(`Đã đạt tối đa ${MAX_SUBMISSION_MEDIA} tệp minh chứng cho mỗi hồ sơ.`);
+          return prev;
+        }
+        const appended = [...prev, ...validIncoming.slice(0, slotsLeft)];
+        if (validIncoming.length > slotsLeft) {
+          setMessage(`Chỉ giữ tối đa ${MAX_SUBMISSION_MEDIA} tệp cho mỗi hồ sơ.`);
+        }
+        return appended;
+      });
+    },
+    [flow, handleBack]
+  );
+
+  const startPreScanForMedia = useCallback(
+    (media: CapturedContributionMedia) => {
+      addMediaItems([media]);
+    },
+    [addMediaItems]
+  );
+
+  const handleRemoveMedia = useCallback((mediaId: string) => {
+    delete preScanCacheRef.current[mediaId];
+    setCapturedMediaList((prev) => {
+      const next = prev.filter((item) => item.id !== mediaId);
+      if (next.length === 0) {
+        setWorkflowStep('camera');
+      } else {
+        const batches = next
+          .map((item) => preScanCacheRef.current[item.id]?.features)
+          .filter((f): f is PreScanFeatureTag[] => Boolean(f));
+        if (batches.length > 0) {
+          setPreScanTags(mergePreScanFeatureTags(batches));
+        }
+      }
+      return next;
     });
-  }, [flow, handleBack]);
+    setQualityWarningsById((prev) => {
+      const next = { ...prev };
+      delete next[mediaId];
+      return next;
+    });
+    setPreviewFramesById((prev) => {
+      const next = { ...prev };
+      delete next[mediaId];
+      return next;
+    });
+  }, []);
 
   const capturePhoto = useCallback(async () => {
     if (!cameraRef.current || !cameraReady || isCapturing) return;
@@ -519,10 +665,13 @@ function ActiveCameraContributionScreen() {
   }, [capturePhoto, isRecording, mode, startVideoRecording]);
 
   const handleRetake = useCallback(() => {
-    setCapturedMedia(null);
+    preScanCacheRef.current = {};
+    setCapturedMediaList([]);
     setCameraReady(false);
     setMessage(null);
     setPreScanQualityWarning(null);
+    setQualityWarningsById({});
+    setPreviewFramesById({});
     setWorkflowStep('camera');
     setMatrixResult(null);
     setUserObservations({});
@@ -595,6 +744,7 @@ function ActiveCameraContributionScreen() {
       <>
         <FinalScorecardScreen
           media={capturedMedia}
+          mediaList={capturedMediaList}
           matrixResult={matrixResult}
           selectedTagKeys={confirmedTagKeys}
           confirmedObservations={userObservations}
@@ -629,16 +779,28 @@ function ActiveCameraContributionScreen() {
       <>
         <TagReviewScreen
           media={capturedMedia}
+          mediaList={capturedMediaList}
           previewFrameUri={videoPreviewUri}
+          previewFramesById={previewFramesById}
           availableTags={preScanTags}
           aiSummary={aiSummary}
           qualityWarning={preScanQualityWarning}
+          qualityWarningsById={qualityWarningsById}
           isPreScanning={isPreScanning}
           locationName={targetLocationName}
           locationAddress={targetAddress}
           initialObservations={userObservations as any}
           initialScope={proposedScope}
           onChangeLocation={() => setShowLocationModal(true)}
+          onRemoveMedia={handleRemoveMedia}
+          onAddMoreMedia={
+            flow !== 'report' && capturedMediaList.length < MAX_SUBMISSION_MEDIA
+              ? () => {
+                  setCameraReady(false);
+                  setWorkflowStep('camera');
+                }
+              : undefined
+          }
           onProceedToVerification={handleProceedToVerification}
           onRetake={handleRetake}
           onBack={handleRetake}
@@ -729,11 +891,72 @@ function ActiveCameraContributionScreen() {
             <Text style={styles.messageText}>{message}</Text>
           </Pressable>
         ) : null}
+        {flow !== 'report' && capturedMediaList.length > 0 ? (
+          <View style={trayStyles.container}>
+            <View style={trayStyles.thumbsRow}>
+              {capturedMediaList.map((item, idx) => (
+                <View key={item.id} style={trayStyles.thumbWrap}>
+                  {item.type === 'video' && !previewFramesById[item.id] ? (
+                    <View style={trayStyles.videoThumb}>
+                      <MaterialCommunityIcons name="video-outline" size={20} color="#e2e8f0" />
+                    </View>
+                  ) : (
+                    <Image
+                      source={{ uri: item.type === 'video' ? previewFramesById[item.id] : item.uri }}
+                      style={trayStyles.thumbImg}
+                      contentFit="cover"
+                    />
+                  )}
+                  <View style={trayStyles.indexBadge}>
+                    <Text style={trayStyles.indexBadgeText}>{idx + 1}</Text>
+                  </View>
+                  {item.type === 'video' ? (
+                    <View style={trayStyles.videoBadge}>
+                      <MaterialCommunityIcons name="play" size={10} color="#ffffff" />
+                    </View>
+                  ) : null}
+                  <Pressable
+                    style={trayStyles.removeBtn}
+                    onPress={() => handleRemoveMedia(item.id)}
+                    hitSlop={6}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Xóa tệp ${idx + 1}`}
+                  >
+                    <MaterialCommunityIcons name="close" size={12} color="#ffffff" />
+                  </Pressable>
+                </View>
+              ))}
+              {capturedMediaList.length < MAX_SUBMISSION_MEDIA ? (
+                <View style={trayStyles.slotHint}>
+                  <Text style={trayStyles.slotHintText}>
+                    +{MAX_SUBMISSION_MEDIA - capturedMediaList.length}
+                  </Text>
+                </View>
+              ) : null}
+            </View>
+            <Pressable
+              style={({ pressed }) => [trayStyles.continueBtn, pressed && { opacity: 0.85 }]}
+              onPress={() => void runBatchPreScanAndReview(capturedMediaList)}
+              disabled={isCapturing || isRecording}
+              accessibilityRole="button"
+              accessibilityLabel={`Tiếp tục với ${capturedMediaList.length} tệp minh chứng`}
+            >
+              <Text style={trayStyles.continueBtnText}>
+                Tiếp tục ({capturedMediaList.length}/{MAX_SUBMISSION_MEDIA})
+              </Text>
+              <MaterialCommunityIcons name="arrow-right" size={16} color="#06282e" />
+            </Pressable>
+          </View>
+        ) : null}
         <CaptureControls
           mode={mode}
           isRecording={isRecording}
           recordingSeconds={recordingSeconds}
-          disabled={!cameraReady || isCapturing}
+          disabled={
+            !cameraReady ||
+            isCapturing ||
+            (flow !== 'report' && capturedMediaList.length >= MAX_SUBMISSION_MEDIA)
+          }
           onModeChange={(nextMode) => void handleModeChange(nextMode)}
           onCapture={handleCapture}
           onFlip={() => {
@@ -751,10 +974,26 @@ function ActiveCameraContributionScreen() {
                 locationName={targetLocationName}
                 targetCoordinates={targetCoords ?? targetPoiCoords}
                 mode={mode}
-                disabled={isRecording || isCapturing}
+                maxSelection={
+                  flow === 'report'
+                    ? 1
+                    : Math.max(1, MAX_SUBMISSION_MEDIA - capturedMediaList.length)
+                }
+                disabled={
+                  isRecording ||
+                  isCapturing ||
+                  (flow !== 'report' && capturedMediaList.length >= MAX_SUBMISSION_MEDIA)
+                }
                 onMediaPicked={(media) => {
                   startPreScanForMedia(media);
                 }}
+                onMultipleMediaPicked={
+                  flow === 'report'
+                    ? undefined
+                    : (mediaItems) => {
+                        addMediaItems(mediaItems);
+                      }
+                }
               />
             ) : null
           }
@@ -814,5 +1053,121 @@ export function CameraContributionScreen() {
   }
   return <ActiveCameraContributionScreen />;
 }
+
+const trayStyles = StyleSheet.create({
+  container: {
+    marginHorizontal: 16,
+    marginBottom: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: 16,
+    backgroundColor: 'rgba(15, 23, 42, 0.82)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.14)',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  thumbsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  thumbWrap: {
+    width: 48,
+    height: 48,
+    borderRadius: 10,
+    overflow: 'visible',
+    position: 'relative',
+  },
+  thumbImg: {
+    width: 48,
+    height: 48,
+    borderRadius: 10,
+    borderWidth: 1.5,
+    borderColor: 'rgba(255, 255, 255, 0.35)',
+  },
+  videoThumb: {
+    width: 48,
+    height: 48,
+    borderRadius: 10,
+    backgroundColor: '#1e293b',
+    borderWidth: 1.5,
+    borderColor: 'rgba(255, 255, 255, 0.35)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  indexBadge: {
+    position: 'absolute',
+    bottom: 2,
+    left: 2,
+    minWidth: 16,
+    height: 16,
+    borderRadius: 8,
+    backgroundColor: 'rgba(0, 78, 88, 0.9)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 3,
+  },
+  indexBadgeText: {
+    color: '#ffffff',
+    fontSize: 10,
+    fontWeight: '700',
+  },
+  videoBadge: {
+    position: 'absolute',
+    bottom: 2,
+    right: 2,
+    width: 16,
+    height: 16,
+    borderRadius: 8,
+    backgroundColor: 'rgba(15, 23, 42, 0.85)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  removeBtn: {
+    position: 'absolute',
+    top: -6,
+    right: -6,
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    backgroundColor: '#dc2626',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1.5,
+    borderColor: '#ffffff',
+  },
+  slotHint: {
+    width: 40,
+    height: 48,
+    borderRadius: 10,
+    borderWidth: 1.2,
+    borderStyle: 'dashed',
+    borderColor: 'rgba(255, 255, 255, 0.3)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  slotHintText: {
+    color: '#cbd5e1',
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  continueBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: '#5eead4',
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 12,
+  },
+  continueBtnText: {
+    color: '#06282e',
+    fontSize: 13,
+    fontWeight: '700',
+  },
+});
 
 export default CameraContributionScreen;

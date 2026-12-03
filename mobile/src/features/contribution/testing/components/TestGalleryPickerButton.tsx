@@ -24,13 +24,15 @@ interface TestGalleryPickerButtonProps {
   locationName: string;
   targetCoordinates?: { latitude: number; longitude: number } | null;
   mode?: 'photo' | 'video';
+  maxSelection?: number;
   disabled?: boolean;
   onMediaPicked: (media: CapturedContributionMedia) => void;
+  onMultipleMediaPicked?: (mediaList: CapturedContributionMedia[]) => void;
 }
 
 /**
  * Isolated TEST-ONLY component.
- * Allows picking an existing photo from the mobile device to test AI Pre-scan and Verification.
+ * Allows picking existing photos/videos from the mobile device to test AI Pre-scan and Verification.
  * Wrapped in __DEV__ guard so it is completely tree-shaken in production.
  */
 export function TestGalleryPickerButton({
@@ -38,8 +40,10 @@ export function TestGalleryPickerButton({
   locationName,
   targetCoordinates,
   mode = 'photo',
+  maxSelection = 1,
   disabled = false,
   onMediaPicked,
+  onMultipleMediaPicked,
 }: TestGalleryPickerButtonProps) {
   const [picking, setPicking] = useState(false);
 
@@ -70,46 +74,75 @@ export function TestGalleryPickerButton({
         return;
       }
 
+      const effectiveLimit = Math.max(1, Math.min(3, maxSelection));
+      const allowMulti = effectiveLimit > 1 && Boolean(onMultipleMediaPicked);
+
       const result = await ImagePicker.launchImageLibraryAsync({
         mediaTypes: [mode === 'video' ? 'videos' : 'images'],
         allowsEditing: false,
+        allowsMultipleSelection: allowMulti,
+        selectionLimit: allowMulti ? effectiveLimit : 1,
         quality: 0.7,
         base64: mode !== 'video',
       });
 
       if (!result.canceled && result.assets && result.assets.length > 0) {
-        const asset = result.assets[0];
-        const assetDurationSec =
-          mode === 'video' && typeof asset.duration === 'number'
-            ? Math.round(asset.duration / 1000)
-            : undefined;
-        const validation = validateCapturedMedia({
-          type: mode,
-          width: asset.width,
-          height: asset.height,
-          fileSize: asset.fileSize,
-          durationSeconds: assetDurationSec,
-        });
-        if (!validation.valid) {
-          Alert.alert('Ảnh/video chưa đạt yêu cầu', validation.message);
-          return;
-        }
-        const adaptedMedia = adaptPickerImageToMediaResult(
-          {
-            uri: asset.uri,
+        const pickedAssets = result.assets.slice(0, effectiveLimit);
+        const validItems: CapturedContributionMedia[] = [];
+        const rejectedMessages: string[] = [];
+
+        for (const asset of pickedAssets) {
+          const assetDurationSec =
+            mode === 'video' && typeof asset.duration === 'number'
+              ? Math.round(asset.duration / 1000)
+              : undefined;
+          const validation = validateCapturedMedia({
+            type: mode,
             width: asset.width,
             height: asset.height,
-            fileName: asset.fileName ?? (mode === 'video' ? 'gallery-test.mp4' : 'gallery-test.jpg'),
             fileSize: asset.fileSize,
-            base64: asset.base64 ?? undefined,
-            type: mode,
-            durationSeconds: mode === 'video' ? (assetDurationSec ?? 6) : undefined,
-          },
-          locationId,
-          locationName,
-          targetCoordinates
-        );
-        onMediaPicked(adaptedMedia);
+            durationSeconds: assetDurationSec,
+          });
+          if (!validation.valid) {
+            rejectedMessages.push(validation.message);
+            continue;
+          }
+          const adaptedMedia = adaptPickerImageToMediaResult(
+            {
+              uri: asset.uri,
+              width: asset.width,
+              height: asset.height,
+              fileName: asset.fileName ?? (mode === 'video' ? 'gallery-test.mp4' : 'gallery-test.jpg'),
+              fileSize: asset.fileSize,
+              base64: asset.base64 ?? undefined,
+              type: mode,
+              durationSeconds: mode === 'video' ? (assetDurationSec ?? 6) : undefined,
+            },
+            locationId,
+            locationName,
+            targetCoordinates
+          );
+          validItems.push(adaptedMedia);
+        }
+
+        if (rejectedMessages.length > 0 && validItems.length === 0) {
+          Alert.alert('Ảnh/video chưa đạt yêu cầu', rejectedMessages[0]);
+          return;
+        }
+        if (rejectedMessages.length > 0 && validItems.length > 0) {
+          Alert.alert(
+            'Một số tệp không đạt yêu cầu',
+            `Đã giữ ${validItems.length} tệp hợp lệ. Bỏ qua ${rejectedMessages.length} tệp: ${rejectedMessages[0]}`
+          );
+        }
+
+        if (validItems.length > 0) {
+          if (onMultipleMediaPicked) {
+            onMultipleMediaPicked(validItems);
+          } else {
+            onMediaPicked(validItems[0]);
+          }
+        }
       }
     } catch {
       Alert.alert('Lỗi chọn ảnh', 'Không thể chọn ảnh từ thư viện thiết bị.');

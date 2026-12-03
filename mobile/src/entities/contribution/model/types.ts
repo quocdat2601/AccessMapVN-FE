@@ -34,6 +34,8 @@ export interface ContributionSubmissionRecord {
   locationId: string;
   locationName: string;
   mediaUri: string;
+  mediaUris?: string[];
+  mediaCount?: number;
   mediaType: 'photo' | 'video';
   featureTags: string[];
   textDescription?: string;

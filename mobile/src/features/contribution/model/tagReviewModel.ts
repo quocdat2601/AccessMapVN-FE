@@ -462,3 +462,41 @@ export function matchSelectedTagsWithCvDetections(
   const cvConfidence = matchedCount > 0 ? totalConfidence / selectedKeys.length : 0.0;
   return { matchedCount, cvConfidence };
 }
+
+/**
+ * Maximum media attachments allowed per submission (aligned with Backend 1..3 mediaIds rule).
+ */
+export const MAX_SUBMISSION_MEDIA = 3;
+
+export interface MergeablePreScanTag {
+  key: string;
+  label: string;
+  detected: boolean;
+  confidence: number;
+  category?: string;
+}
+
+/**
+ * Merges AI Pre-Scan feature tags across multiple media items (1..3 files)
+ * in a single submission: detected = OR across items, confidence = MAX across items.
+ */
+export function mergePreScanFeatureTags<T extends MergeablePreScanTag>(batches: T[][]): T[] {
+  const merged = new Map<string, T>();
+
+  for (const batch of batches) {
+    for (const tag of batch) {
+      const existing = merged.get(tag.key);
+      if (!existing) {
+        merged.set(tag.key, { ...tag });
+      } else {
+        merged.set(tag.key, {
+          ...existing,
+          detected: existing.detected || tag.detected,
+          confidence: Math.max(existing.confidence, tag.confidence),
+        });
+      }
+    }
+  }
+
+  return Array.from(merged.values());
+}
