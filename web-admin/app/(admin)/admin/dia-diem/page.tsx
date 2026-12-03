@@ -18,6 +18,21 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/sha
 import { EmptyState } from "@/shared/ui/empty-state";
 import { Skeleton } from "@/shared/ui/skeleton";
 
+const STATUS_LABELS: Record<string, string> = {
+  Active: "Đang hoạt động",
+  Provisional: "Chờ chuẩn hóa",
+  Closed: "Đã đóng cửa",
+  Hidden: "Đang ẩn",
+  Merged: "Đã hợp nhất",
+};
+
+const SCOPE_KIND_LABELS: Record<string, string> = {
+  BuildingGeneral: "Toàn địa điểm",
+  Entrance: "Lối vào",
+  Floor: "Theo tầng",
+  Unit: "Khu / Phòng",
+};
+
 interface AdminLocationListItem {
   id: string;
   name: string;
@@ -146,6 +161,8 @@ export default function AdminLocationsPage() {
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionSuccess, setActionSuccess] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [showAdvancedMetaIds, setShowAdvancedMetaIds] = useState(false);
+  const [copiedId, setCopiedId] = useState(false);
   const [reloadToken, setReloadToken] = useState(0);
 
   // Metadata patch state
@@ -201,9 +218,11 @@ export default function AdminLocationsPage() {
           setLocations(items);
           setNextCursor(res.data.nextCursor ?? null);
           setListError(null);
-          if (items.length > 0 && (!selectedId || !items.some((x) => x.id === selectedId))) {
-            setSelectedId(items[0].id);
-          }
+          setSelectedId((prev) => {
+            if (items.length === 0) return prev;
+            if (!prev || !items.some((x) => x.id === prev)) return items[0].id;
+            return prev;
+          });
         }
       } catch (cause) {
         if (!cancelled) {
@@ -218,7 +237,7 @@ export default function AdminLocationsPage() {
     return () => {
       cancelled = true;
     };
-  }, [search, statusFilter, pendingOnly, cursor, reloadToken, selectedId]);
+  }, [search, statusFilter, pendingOnly, cursor, reloadToken]);
 
   useEffect(() => {
     if (!selectedId) {
@@ -467,13 +486,16 @@ export default function AdminLocationsPage() {
         </div>
       )}
 
-      <div className="grid gap-4 lg:grid-cols-[400px_minmax(0,1fr)]">
-        <Card className="h-fit">
-          <CardHeader className="flex-col items-stretch gap-3 space-y-0">
-            <div>
+      <div className="grid gap-4 lg:grid-cols-[380px_minmax(0,1fr)] lg:items-start">
+        <Card className="flex flex-col lg:sticky lg:top-20 lg:max-h-[calc(100vh-110px)]">
+          <CardHeader className="shrink-0 flex-col items-stretch gap-3 space-y-0 border-b border-slate-100 pb-3">
+            <div className="flex items-center justify-between gap-2">
               <CardTitle>Danh sách địa điểm</CardTitle>
-              <CardDescription>Chọn địa điểm để xem phân khu, lịch sử và công cụ chỉnh sửa</CardDescription>
+              <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600">
+                {locations.length} mục
+              </span>
             </div>
+            <CardDescription>Chọn một địa điểm để xem phân khu, cập nhật thông tin hoặc hợp nhất</CardDescription>
             <div className="space-y-2">
               <div className="relative">
                 <Search className="pointer-events-none absolute left-3 top-2.5 size-4 text-slate-400" />
@@ -484,7 +506,7 @@ export default function AdminLocationsPage() {
                     setCursor(null);
                     setCursorHistory([]);
                   }}
-                  placeholder="Tìm tên, địa chỉ, BusinessCode..."
+                  placeholder="Tìm tên, địa chỉ, mã địa điểm..."
                   className="h-9 w-full rounded-lg border border-slate-200 pl-9 pr-3 text-sm outline-none focus:border-teal-500"
                 />
               </div>
@@ -499,11 +521,11 @@ export default function AdminLocationsPage() {
                   className="h-9 min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-2.5 text-xs outline-none focus:border-teal-500"
                 >
                   <option value="">Tất cả trạng thái</option>
-                  <option value="Active">Active</option>
-                  <option value="Provisional">Provisional</option>
-                  <option value="Closed">Closed</option>
-                  <option value="Hidden">Hidden</option>
-                  <option value="Merged">Merged</option>
+                  <option value="Active">Đang hoạt động (Active)</option>
+                  <option value="Provisional">Chờ chuẩn hóa (Provisional)</option>
+                  <option value="Closed">Đã đóng cửa (Closed)</option>
+                  <option value="Hidden">Đang ẩn (Hidden)</option>
+                  <option value="Merged">Đã hợp nhất (Merged)</option>
                 </select>
                 <label className="flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200 px-2.5 text-xs text-slate-700">
                   <input
@@ -521,7 +543,7 @@ export default function AdminLocationsPage() {
             </div>
           </CardHeader>
 
-          <CardContent className="space-y-2">
+          <CardContent className="flex-1 space-y-2 overflow-y-auto pt-3">
             {isLoadingList ? (
               <div className="space-y-2">
                 <Skeleton className="h-16" />
@@ -540,19 +562,19 @@ export default function AdminLocationsPage() {
                   onClick={() => setSelectedId(loc.id)}
                   className={`w-full rounded-xl border p-3 text-left transition ${
                     selectedId === loc.id
-                      ? "border-teal-600 bg-teal-50/70"
+                      ? "border-teal-600 bg-teal-50/70 ring-1 ring-teal-600/20"
                       : "border-slate-200 bg-white hover:border-slate-300"
                   }`}
                 >
                   <div className="flex items-start justify-between gap-2">
                     <p className="font-semibold text-slate-900">{loc.name}</p>
-                    <Badge variant={statusBadgeVariant(loc.status)}>{loc.status}</Badge>
+                    <Badge variant={statusBadgeVariant(loc.status)}>{STATUS_LABELS[loc.status] ?? loc.status}</Badge>
                   </div>
                   <p className="mt-1 truncate text-xs text-slate-500">
                     {loc.formattedAddress || `${loc.latitude.toFixed(5)}, ${loc.longitude.toFixed(5)}`}
                   </p>
                   <div className="mt-1.5 flex items-center justify-between text-[11px] text-slate-400">
-                    <span>v{loc.metadataVersion} · {loc.origin}</span>
+                    <span>Phiên bản v{loc.metadataVersion} · {loc.origin}</span>
                     {loc.pendingSourceProposalCount > 0 && (
                       <Badge variant="amber">{loc.pendingSourceProposalCount} đề xuất</Badge>
                     )}
@@ -560,35 +582,35 @@ export default function AdminLocationsPage() {
                 </button>
               ))
             )}
-
-            {(cursorHistory.length > 0 || nextCursor) && (
-              <div className="flex justify-between pt-2">
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={cursorHistory.length === 0}
-                  onClick={() => {
-                    const prev = cursorHistory.at(-1) ?? null;
-                    setCursorHistory((h) => h.slice(0, -1));
-                    setCursor(prev);
-                  }}
-                >
-                  Trước
-                </Button>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={!nextCursor}
-                  onClick={() => {
-                    setCursorHistory((h) => [...h, cursor]);
-                    setCursor(nextCursor);
-                  }}
-                >
-                  Tiếp
-                </Button>
-              </div>
-            )}
           </CardContent>
+
+          {(cursorHistory.length > 0 || nextCursor) && (
+            <div className="flex shrink-0 justify-between border-t border-slate-100 px-4 py-3">
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={cursorHistory.length === 0}
+                onClick={() => {
+                  const prev = cursorHistory.at(-1) ?? null;
+                  setCursorHistory((h) => h.slice(0, -1));
+                  setCursor(prev);
+                }}
+              >
+                Trang trước
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={!nextCursor}
+                onClick={() => {
+                  setCursorHistory((h) => [...h, cursor]);
+                  setCursor(nextCursor);
+                }}
+              >
+                Trang sau
+              </Button>
+            </div>
+          )}
         </Card>
 
         <div className="space-y-4">
@@ -612,19 +634,49 @@ export default function AdminLocationsPage() {
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <div>
                       <CardTitle>{detail.name}</CardTitle>
-                      <CardDescription>
-                        {detail.formattedAddress || "Chưa có địa chỉ"} · ID: <span className="font-mono">{detail.id}</span>
+                      <CardDescription className="mt-1 flex flex-wrap items-center gap-2">
+                        <span>{detail.formattedAddress || "Chưa có địa chỉ"}</span>
+                        <span>·</span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            void navigator.clipboard?.writeText(detail.id);
+                            setCopiedId(true);
+                            setTimeout(() => setCopiedId(false), 1800);
+                          }}
+                          className="inline-flex items-center gap-1 rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] text-slate-600 hover:bg-slate-200"
+                          title="Nhấn để sao chép ID địa điểm"
+                        >
+                          {detail.id.slice(0, 8)}…{detail.id.slice(-4)}
+                          <span className="font-sans text-[10px] font-semibold text-teal-700">
+                            {copiedId ? "Đã chép" : "Chép ID"}
+                          </span>
+                        </button>
                       </CardDescription>
                     </div>
                     <div className="flex gap-2">
-                      <Badge variant={statusBadgeVariant(detail.status)}>{detail.status}</Badge>
-                      <Badge variant="neutral">Metadata v{detail.metadataVersion}</Badge>
+                      <Badge variant={statusBadgeVariant(detail.status)}>
+                        {STATUS_LABELS[detail.status] ?? detail.status}
+                      </Badge>
+                      <Badge variant="neutral">Phiên bản v{detail.metadataVersion}</Badge>
                     </div>
                   </div>
                 </CardHeader>
                 <CardContent className="space-y-4">
                   <form onSubmit={handleMetadataSubmit} className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/70 p-4">
-                    <h3 className="text-sm font-bold text-slate-900">Cập nhật & Duyệt đề xuất Metadata</h3>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <h3 className="text-sm font-bold text-slate-900">Thông tin địa điểm &amp; Tọa độ chuẩn</h3>
+                        <p className="text-xs text-slate-500">Chỉnh sửa trực tiếp tên, địa chỉ, tọa độ hoặc duyệt đề xuất từ cộng đồng</p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setShowAdvancedMetaIds((v) => !v)}
+                        className="text-xs font-medium text-teal-700 hover:underline"
+                      >
+                        {showAdvancedMetaIds ? "Ẩn mã căn cứ" : "Gắn mã đề xuất / báo cáo"}
+                      </button>
+                    </div>
                     <div className="grid gap-3 sm:grid-cols-2">
                       <div>
                         <label className="mb-1 block text-xs font-semibold text-slate-600">Tên địa điểm</label>
@@ -658,45 +710,49 @@ export default function AdminLocationsPage() {
                           className="h-9 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm font-mono"
                         />
                       </div>
-                      <div>
-                        <label className="mb-1 block text-xs font-semibold text-slate-600">SourceProposalId</label>
-                        <input
-                          value={metaProposalId}
-                          onChange={(e) => setMetaProposalId(e.target.value)}
-                          placeholder="UUID Proposal (nếu có)..."
-                          className="h-9 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs font-mono"
-                        />
-                      </div>
-                      <div>
-                        <label className="mb-1 block text-xs font-semibold text-slate-600">SourceReportId / SubmissionId</label>
-                        <input
-                          value={metaReportId}
-                          onChange={(e) => setMetaReportId(e.target.value)}
-                          placeholder="UUID Report căn cứ..."
-                          className="h-9 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs font-mono"
-                        />
-                      </div>
+                      {showAdvancedMetaIds && (
+                        <>
+                          <div>
+                            <label className="mb-1 block text-xs font-semibold text-slate-600">Mã đề xuất chỉnh sửa (tùy chọn)</label>
+                            <input
+                              value={metaProposalId}
+                              onChange={(e) => setMetaProposalId(e.target.value)}
+                              placeholder="UUID Proposal (nếu có)..."
+                              className="h-9 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs font-mono"
+                            />
+                          </div>
+                          <div>
+                            <label className="mb-1 block text-xs font-semibold text-slate-600">Mã báo cáo / hồ sơ căn cứ (tùy chọn)</label>
+                            <input
+                              value={metaReportId}
+                              onChange={(e) => setMetaReportId(e.target.value)}
+                              placeholder="UUID Report căn cứ..."
+                              className="h-9 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs font-mono"
+                            />
+                          </div>
+                        </>
+                      )}
                     </div>
-                    <div className="grid gap-3 sm:grid-cols-[160px_1fr]">
+                    <div className="grid gap-3 sm:grid-cols-[190px_1fr]">
                       <select
                         value={metaDecision}
                         onChange={(e) => setMetaDecision(e.target.value as "Approve" | "Dismiss")}
                         className="h-9 rounded-lg border border-slate-200 bg-white px-3 text-sm"
                       >
-                        <option value="Approve">Approve</option>
-                        <option value="Dismiss">Dismiss</option>
+                        <option value="Approve">Phê duyệt &amp; Lưu</option>
+                        <option value="Dismiss">Bác bỏ đề xuất</option>
                       </select>
                       <input
                         value={metaReason}
                         onChange={(e) => setMetaReason(e.target.value)}
-                        placeholder="Lý do áp dụng hoặc bác bỏ đề xuất metadata (>= 10 ký tự)..."
+                        placeholder="Nhập lý do chỉnh sửa hoặc phê duyệt (>= 10 ký tự)..."
                         className="h-9 rounded-lg border border-slate-200 bg-white px-3 text-sm"
                       />
                     </div>
                     <div className="flex justify-end">
                       <Button type="submit" size="sm" disabled={isSubmitting}>
                         <CheckCircle2 className="size-4" />
-                        Lưu Metadata
+                        Lưu thông tin
                       </Button>
                     </div>
                   </form>
@@ -722,7 +778,7 @@ export default function AdminLocationsPage() {
                             <tr key={sc.id}>
                               <td className="py-2 pr-2 font-medium text-slate-900">{sc.label}</td>
                               <td className="py-2 px-2 text-slate-600">
-                                {sc.kind} {sc.floorNumber != null ? `· Tầng ${sc.floorNumber}` : ""}
+                                {SCOPE_KIND_LABELS[sc.kind] ?? sc.kind}{sc.floorNumber != null ? ` · Tầng ${sc.floorNumber}` : ""}
                               </td>
                               <td className="py-2 px-2 font-mono text-slate-600">
                                 {sc.latitude != null && sc.longitude != null
@@ -731,7 +787,7 @@ export default function AdminLocationsPage() {
                               </td>
                               <td className="py-2 px-2">
                                 <Badge variant={sc.positionStatus === "Approved" ? "teal" : "amber"}>
-                                  {sc.positionStatus} (v{sc.positionVersion})
+                                  {sc.positionStatus === "Approved" ? "Đã chuẩn hóa" : "Đề xuất"} (v{sc.positionVersion})
                                 </Badge>
                               </td>
                               <td className="py-2 pl-2 text-right">
@@ -790,8 +846,8 @@ export default function AdminLocationsPage() {
               <div className="grid gap-4 md:grid-cols-2">
                 <Card>
                   <CardHeader>
-                    <CardTitle className="text-base">Vòng đời Địa điểm (Lifecycle)</CardTitle>
-                    <CardDescription>Đóng cửa, mở lại, thay đổi kết cấu hoặc thay thế cơ sở mới</CardDescription>
+                    <CardTitle className="text-base">Vòng đời Địa điểm</CardTitle>
+                    <CardDescription>Đóng cửa, mở lại, cải tạo kết cấu hoặc thay thế bằng cơ sở mới</CardDescription>
                   </CardHeader>
                   <CardContent>
                     <form onSubmit={handleLifecycleSubmit} className="space-y-3">
@@ -800,22 +856,22 @@ export default function AdminLocationsPage() {
                         onChange={(e) => setLifecycleAction(e.target.value as typeof lifecycleAction)}
                         className="h-9 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm"
                       >
-                        <option value="ConfirmClosure">ConfirmClosure (Đóng cửa)</option>
-                        <option value="ConfirmReopening">ConfirmReopening (Mở cửa lại)</option>
-                        <option value="ConfirmStructuralChange">ConfirmStructuralChange (Cải tạo kết cấu)</option>
-                        <option value="ConfirmReplacement">ConfirmReplacement (Thay thế địa điểm mới)</option>
+                        <option value="ConfirmClosure">Đóng cửa vĩnh viễn</option>
+                        <option value="ConfirmReopening">Mở cửa hoạt động lại</option>
+                        <option value="ConfirmStructuralChange">Cải tạo / thay đổi kết cấu</option>
+                        <option value="ConfirmReplacement">Thay thế bằng địa điểm mới</option>
                       </select>
                       <input
                         value={lifecycleSourceId}
                         onChange={(e) => setLifecycleSourceId(e.target.value)}
-                        placeholder="Report ID căn cứ (UUID bắt buộc)..."
+                        placeholder="Mã báo cáo sai lệch căn cứ (UUID bắt buộc)..."
                         className="h-9 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs font-mono"
                       />
                       {lifecycleAction === "ConfirmReplacement" && (
                         <input
                           value={lifecycleReplacementId}
                           onChange={(e) => setLifecycleReplacementId(e.target.value)}
-                          placeholder="Location ID mới thay thế..."
+                          placeholder="Mã địa điểm mới thay thế (UUID)..."
                           className="h-9 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs font-mono"
                         />
                       )}
@@ -838,14 +894,30 @@ export default function AdminLocationsPage() {
                       <GitMerge className="size-4 text-teal-700" />
                       Hợp nhất Địa điểm Trùng lặp
                     </CardTitle>
-                    <CardDescription>Xem trước xung đột tính năng và hợp nhất địa điểm hiện tại vào địa điểm đích</CardDescription>
+                    <CardDescription>Gộp địa điểm đang chọn vào một địa điểm chính thức khác và xử lý xung đột tiện ích</CardDescription>
                   </CardHeader>
                   <CardContent className="space-y-3">
+                    <select
+                      value={locations.some((l) => l.id === mergeTargetId && l.id !== detail.id) ? mergeTargetId : ""}
+                      onChange={(e) => {
+                        if (e.target.value) setMergeTargetId(e.target.value);
+                      }}
+                      className="h-9 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs text-slate-700"
+                    >
+                      <option value="">Chọn nhanh địa điểm đích giữ lại...</option>
+                      {locations
+                        .filter((l) => l.id !== detail.id && l.status !== "Merged")
+                        .map((l) => (
+                          <option key={l.id} value={l.id}>
+                            {l.name} ({STATUS_LABELS[l.status] ?? l.status})
+                          </option>
+                        ))}
+                    </select>
                     <div className="flex gap-2">
                       <input
                         value={mergeTargetId}
                         onChange={(e) => setMergeTargetId(e.target.value)}
-                        placeholder="Target Location ID (UUID đích giữ lại)..."
+                        placeholder="Hoặc dán UUID địa điểm đích giữ lại..."
                         className="h-9 flex-1 rounded-lg border border-slate-200 bg-white px-3 text-xs font-mono"
                       />
                       <Button type="button" size="sm" variant="outline" disabled={isSubmitting} onClick={() => void handleMergePreview()}>

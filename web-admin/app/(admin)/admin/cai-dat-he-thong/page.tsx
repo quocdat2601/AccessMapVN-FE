@@ -425,11 +425,11 @@ export default function SystemSettingsPage() {
         <Card className="shadow-sm">
           <CardHeader>
             <div className="flex items-center gap-2 text-teal-700 font-semibold text-sm">
-              <Clock className="size-4" /> Quản trị thời hạn xử lý & Chu kỳ bảo vệ hiện trạng
+              <Clock className="size-4" /> Thời hạn &amp; Chu kỳ dữ liệu
             </div>
-            <CardTitle className="text-lg">Cam kết dịch vụ & Chu kỳ tái thẩm tra</CardTitle>
+            <CardTitle className="text-lg">Cam kết xử lý &amp; Tái thẩm tra</CardTitle>
             <CardDescription>
-              Quy định thời hạn xử lý tranh chấp và tuổi thọ hiệu lực của tiện ích tiếp cận.
+              Quy định thời hạn xử lý báo cáo sai lệch và chu kỳ làm mới độ tin cậy của tiện ích tiếp cận.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
@@ -449,7 +449,7 @@ export default function SystemSettingsPage() {
                 <span className="text-sm text-slate-600 font-medium">ngày</span>
               </div>
               <p className="text-xs text-slate-500 mt-1">
-                Tiện ích đã xuất bản giữ nguyên độ tin cậy trong 90 ngày trước khi cần cộng đồng xác nhận lại (Re-verification).
+                Tiện ích đã xuất bản giữ nguyên độ tin cậy trong {settings.baselineObservationWindowDays} ngày trước khi cần cộng đồng xác nhận lại.
               </p>
             </div>
 
@@ -467,32 +467,60 @@ export default function SystemSettingsPage() {
                   value={settings.reviewSlaMinutes}
                   onChange={(e) => setSettings({ ...settings, reviewSlaMinutes: Number(e.target.value) })}
                 />
-                <span className="text-sm text-slate-600 font-medium">phút (2 giờ)</span>
+                <span className="text-sm text-slate-600 font-medium">
+                  phút ({Math.round((settings.reviewSlaMinutes / 60) * 10) / 10} giờ)
+                </span>
               </div>
               <p className="text-xs text-slate-500 mt-1">
-                Hệ thống cảnh báo đỏ trong hàng đợi nếu báo cáo sai lệch chưa có kiểm duyệt viên tiếp nhận sau thời hạn này.
+                Hệ thống cảnh báo đỏ trong hàng đợi nếu báo cáo sai lệch chưa được kiểm duyệt viên tiếp nhận sau thời hạn này.
               </p>
             </div>
           </CardContent>
         </Card>
 
-        {/* Card 4: Thông tin kiến trúc & Minh chứng */}
+        {/* Card 4: Tóm tắt Quy chuẩn & Hiệu lực Vận hành */}
         <Card className="shadow-sm border-teal-100 bg-teal-50/30">
           <CardHeader>
             <div className="flex items-center gap-2 text-teal-800 font-semibold text-sm">
-              <Info className="size-4" /> Tham chiếu tiêu chuẩn kiến trúc & Khuyến nghị
+              <Info className="size-4" /> Quy chuẩn &amp; Hiệu lực Vận hành
             </div>
-            <CardTitle className="text-lg text-teal-950">Nguyên tắc thiết kế không hardcode</CardTitle>
+            <CardTitle className="text-lg text-teal-950">Tóm tắt chính sách đang áp dụng</CardTitle>
+            <CardDescription>
+              Các ngưỡng kiểm duyệt và tiêu chuẩn kỹ thuật được đồng bộ trực tiếp tới Mobile App và AI Worker.
+            </CardDescription>
           </CardHeader>
           <CardContent className="space-y-3 text-sm text-slate-700 leading-relaxed">
-            <p>
-              • <strong>Không phụ thuộc appsettings:</strong> Mọi ngưỡng nghiệp vụ được tải trực tiếp từ cơ sở dữ liệu cấu hình thông qua Repository Pattern, cho phép cập nhật tức thời (Zero Downtime).
+            <div className="grid grid-cols-2 gap-2.5 rounded-xl border border-teal-100 bg-white/80 p-3 text-xs">
+              <div>
+                <p className="text-slate-500">Hàng đợi duyệt</p>
+                <p className="mt-0.5 font-semibold text-slate-900">
+                  {settings.needsSupplementScoreThreshold}% – {settings.enableAutoVerify ? `${settings.autoVerifyScoreThreshold}%` : "100%"}
+                </p>
+              </div>
+              <div>
+                <p className="text-slate-500">Video minh chứng</p>
+                <p className="mt-0.5 font-semibold text-slate-900">
+                  {settings.minVideoDurationSeconds}–{settings.maxVideoDurationSeconds} giây
+                </p>
+              </div>
+              <div>
+                <p className="text-slate-500">Chu kỳ tái thẩm tra</p>
+                <p className="mt-0.5 font-semibold text-slate-900">
+                  {settings.baselineObservationWindowDays} ngày
+                </p>
+              </div>
+              <div>
+                <p className="text-slate-500">Cam kết xử lý (SLA)</p>
+                <p className="mt-0.5 font-semibold text-slate-900">
+                  {settings.reviewSlaMinutes} phút
+                </p>
+              </div>
+            </div>
+            <p className="text-xs text-slate-600">
+              • <strong>Quy chuẩn QCVN 10:2024/BXD:</strong> Đối chiếu tự động độ dốc ram dốc, chiều rộng cửa thông thủy, buồng vệ sinh tiếp cận và đường dẫn xúc giác.
             </p>
-            <p>
-              • <strong>Đồng bộ quy chuẩn QCVN 10:2024/BXD:</strong> Các tham số về độ dốc ram dốc, chiều rộng lọt lòng cửa thông thuỷ, kích thước buồng vệ sinh tiếp cận được kiểm tra đối chiếu qua mô-đun AI Vision độc lập.
-            </p>
-            <p>
-              • <strong>Bảo vệ toàn vẹn dữ liệu:</strong> Mọi thay đổi cấu hình được ghi log hệ thống kèm danh tính tài khoản quản trị viên thực hiện.
+            <p className="text-xs text-slate-600">
+              • <strong>Nhật ký kiểm toán:</strong> Mọi thay đổi cấu hình đều được lưu vết kèm thời điểm và tài khoản quản trị viên thực hiện.
             </p>
           </CardContent>
         </Card>

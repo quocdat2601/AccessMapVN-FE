@@ -39,6 +39,29 @@ interface AdminLiveContextValue {
 const POLL_INTERVAL_MS = 12_000;
 const MAX_NOTIFICATIONS = 15;
 const TOAST_AUTO_DISMISS_MS = 7_000;
+const READ_IDS_STORAGE_KEY = "amvn_admin_read_notifs";
+
+function loadStoredReadIds(): Set<string> {
+  if (typeof window === "undefined") return new Set();
+  try {
+    const raw = window.localStorage.getItem(READ_IDS_STORAGE_KEY);
+    if (!raw) return new Set();
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? new Set(parsed.map(String)) : new Set();
+  } catch {
+    return new Set();
+  }
+}
+
+function saveStoredReadIds(ids: Set<string>) {
+  if (typeof window === "undefined") return;
+  try {
+    const arr = Array.from(ids).slice(-200);
+    window.localStorage.setItem(READ_IDS_STORAGE_KEY, JSON.stringify(arr));
+  } catch {
+    // ignore storage quota errors
+  }
+}
 
 const AdminLiveContext = createContext<AdminLiveContextValue | null>(null);
 
@@ -119,7 +142,7 @@ export function AdminLiveProvider({ children }: { children: React.ReactNode }) {
   const latestSubNotifsRef = useRef<AdminNotificationItem[]>([]);
   const latestRepNotifsRef = useRef<AdminNotificationItem[]>([]);
   const latestDisputeNotifsRef = useRef<AdminNotificationItem[]>([]);
-  const readIdsRef = useRef<Set<string>>(new Set());
+  const readIdsRef = useRef<Set<string>>(loadStoredReadIds());
   const toastTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
 
   const dismissToast = useCallback((id: string) => {
@@ -322,12 +345,14 @@ export function AdminLiveProvider({ children }: { children: React.ReactNode }) {
 
   const markAsRead = useCallback((id: string) => {
     readIdsRef.current.add(id);
+    saveStoredReadIds(readIdsRef.current);
     setNotifications((prev) => prev.map((item) => (item.id === id ? { ...item, read: true } : item)));
   }, []);
 
   const markAllAsRead = useCallback(() => {
     setNotifications((prev) => {
       prev.forEach((item) => readIdsRef.current.add(item.id));
+      saveStoredReadIds(readIdsRef.current);
       return prev.map((item) => ({ ...item, read: true }));
     });
   }, []);
