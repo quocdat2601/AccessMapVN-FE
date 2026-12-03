@@ -3,10 +3,10 @@ import {
   Platform,
   StatusBar,
   StyleSheet,
-  Text,
   TouchableOpacity,
   View,
 } from 'react-native';
+import { Text } from '@/shared/ui/AppText';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -40,7 +40,9 @@ export function CommunityScreen({ hideBottomNav = false }: CommunityScreenProps 
               <MaterialCommunityIcons name="trophy-award" size={20} color="#004F58" />
             </View>
             <View style={{ flex: 1, minWidth: 0 }}>
-              <Text style={styles.headerOverline}>CỘNG ĐỒNG & ĐÓNG GÓP</Text>
+              <Text style={styles.headerOverline} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.85}>
+                CỘNG ĐỒNG &amp; ĐÓNG GÓP
+              </Text>
               <Text style={styles.headerTitle} numberOfLines={1} adjustsFontSizeToFit>
                 Bảng Xếp Hạng Uy Tín
               </Text>

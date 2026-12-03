@@ -32,12 +32,14 @@ import {
   AppState,
   BackHandler,
   Keyboard,
+  Platform,
   ScrollView,
   StyleSheet,
-  Text,
   TouchableOpacity,
   View,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Text } from '@/shared/ui/AppText';
 import { toBackendDiscoveryCriteria } from '../model/accessibilityFilter';
 import { useMapRegion } from '../model/hooks/useMapRegion';
 import { useNearbyPlaces } from '../model/hooks/useNearbyPlaces';
@@ -96,6 +98,8 @@ export function DiscoveryScreen({
   hideBottomNav = false,
   onActivePlaceChange,
 }: DiscoveryScreenProps = {}) {
+  const insets = useSafeAreaInsets();
+  const bottomNavClearance = Math.max(insets.bottom, Platform.OS === 'ios' ? 12 : 8) + 64;
   const mapViewRef = useRef<MapViewHandle>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState<GeocodeResult[]>([]);
@@ -109,7 +113,7 @@ export function DiscoveryScreen({
   const [recentPlaces, setRecentPlaces] = useState<RecentPlaceItem[]>([]);
   const { user } = useAuth();
   const { location } = useUserLocation();
-  const { bbox, isZoomedOut, onRegionDidChange, initialRegion } = useMapRegion(location);
+  const { bbox, isZoomedOut, onRegionDidChange, initialRegion, focusCoords } = useMapRegion(location);
 
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [accessibilityFilters, setAccessibilityFilters] =
@@ -237,6 +241,12 @@ export function DiscoveryScreen({
         return;
       }
 
+      const setFiltersIfChanged = (next: AccessibilityFilterState) => {
+        setAccessibilityFilters((prev) =>
+          JSON.stringify(prev) === JSON.stringify(next) ? prev : next
+        );
+      };
+
       const prefKey = `@accessmap_saved_preferences_v2_${userId}`;
       let resolvedPrefs: AccessibilityFilterState = DEFAULT_ACCESSIBILITY_FILTERS;
       try {
@@ -244,13 +254,13 @@ export function DiscoveryScreen({
         if (localRaw && active) {
           const parsed = JSON.parse(localRaw) as Partial<AccessibilityFilterState>;
           resolvedPrefs = normalizeAccessibilityFilters(parsed);
-          setAccessibilityFilters(resolvedPrefs);
+          setFiltersIfChanged(resolvedPrefs);
         } else if (active) {
-          setAccessibilityFilters(DEFAULT_ACCESSIBILITY_FILTERS);
+          setFiltersIfChanged(DEFAULT_ACCESSIBILITY_FILTERS);
         }
       } catch {
         if (active) {
-          setAccessibilityFilters(DEFAULT_ACCESSIBILITY_FILTERS);
+          setFiltersIfChanged(DEFAULT_ACCESSIBILITY_FILTERS);
         }
       }
 
@@ -258,7 +268,7 @@ export function DiscoveryScreen({
         const serverPrefs = await fetchUserAccessibilityPreferences();
         if (active && serverPrefs && Object.keys(serverPrefs).length > 0) {
           resolvedPrefs = normalizeAccessibilityFilters(serverPrefs as Partial<AccessibilityFilterState>);
-          setAccessibilityFilters(resolvedPrefs);
+          setFiltersIfChanged(resolvedPrefs);
           void AsyncStorage.setItem(prefKey, JSON.stringify(resolvedPrefs));
         }
       } catch { }
@@ -328,7 +338,7 @@ export function DiscoveryScreen({
 
   const activePlace = osmPlace ?? selectedPlace;
 
-  const filteredPlaces = useMemo(() => {
+  const baseFilteredPlaces = useMemo(() => {
     const categoryFiltered = places.filter((p) => {
       if (selectedCategory !== 'all') {
         const catConfig = FILTER_CATEGORIES.find((c) => c.id === selectedCategory);
@@ -341,12 +351,45 @@ export function DiscoveryScreen({
       return true;
     });
 
-    const sorted = filterAndSortPlacesByAccessibility(categoryFiltered, accessibilityFilters);
-    if (activePlace && !activePlace.id.startsWith('search-') && !sorted.some((p) => p.id === activePlace.id)) {
-      return [activePlace, ...sorted];
+    return filterAndSortPlacesByAccessibility(categoryFiltered, accessibilityFilters);
+  }, [places, selectedCategory, accessibilityFilters]);
+
+  const filteredPlaces = useMemo(() => {
+    if (
+      activePlace &&
+      !activePlace.id.startsWith('search-') &&
+      !activePlace.id.startsWith('osm-') &&
+      !baseFilteredPlaces.some((p) => p.id === activePlace.id)
+    ) {
+      return [activePlace, ...baseFilteredPlaces];
     }
-    return sorted;
-  }, [places, selectedCategory, accessibilityFilters, activePlace]);
+    return baseFilteredPlaces;
+  }, [baseFilteredPlaces, activePlace]);
+
+  const handleMapHeadingChange = useCallback((b: number) => {
+    setMapHeading((prev) => (prev === b ? prev : b));
+  }, []);
+
+  const handleMapSelectPlace = useCallback(
+    (id: string | null, place?: PlaceDto | null) => {
+      setOsmPlace(place ?? null);
+      selectPlace(id);
+    },
+    [selectPlace]
+  );
+
+  const handleMapSelectOsmPlace = useCallback(
+    (p: PlaceDto | null) => {
+      if (p) {
+        selectPlace(null);
+        setOsmPlace(p);
+      } else {
+        setOsmPlace(null);
+        selectPlace(null);
+      }
+    },
+    [selectPlace]
+  );
 
   useFocusEffect(
     useCallback(() => {
@@ -517,9 +560,10 @@ export function DiscoveryScreen({
   useEffect(() => {
     if (location && !hasCenteredUser.current) {
       hasCenteredUser.current = true;
+      focusCoords(location.latitude, location.longitude, 16);
       mapViewRef.current?.flyTo(location.longitude, location.latitude, 16);
     }
-  }, [location]);
+  }, [focusCoords, location]);
 
   useEffect(() => {
     const q = searchQuery.trim();
@@ -592,20 +636,9 @@ export function DiscoveryScreen({
         userLongitude={location?.longitude ?? null}
         initialRegion={initialRegion}
         onRegionDidChange={onRegionDidChange}
-        onHeadingChange={setMapHeading}
-        onSelectPlace={(id, place) => {
-          setOsmPlace(place ?? null);
-          selectPlace(id);
-        }}
-        onSelectOsmPlace={(p) => {
-          if (p) {
-            selectPlace(null);
-            setOsmPlace(p);
-          } else {
-            setOsmPlace(null);
-            selectPlace(null);
-          }
-        }}
+        onHeadingChange={handleMapHeadingChange}
+        onSelectPlace={handleMapSelectPlace}
+        onSelectOsmPlace={handleMapSelectOsmPlace}
         selectedPlaceId={selectedId}
         selectedPlace={activePlace}
         showAccessibilityLayer={showAccessibilityLayer}
@@ -823,7 +856,7 @@ export function DiscoveryScreen({
 
       {/* Map Legend Card */}
       {showLegend && (
-        <View style={styles.legendCard}>
+        <View style={[styles.legendCard, { top: insets.top + 190 }]}>
           <View style={styles.legendHeader}>
             <View style={styles.legendHeaderTitleRow}>
               <Ionicons name="information-circle" size={16} color={Colors.primary} />
@@ -853,13 +886,18 @@ export function DiscoveryScreen({
       )}
 
       {isZoomedOut && (
-        <View style={[styles.zoomHintBanner, hideBottomNav && styles.zoomHintBannerNoNav]}>
+        <View
+          style={[
+            styles.zoomHintBanner,
+            { bottom: activePlace ? bottomNavClearance + 14 : bottomNavClearance + 74 },
+          ]}
+        >
           <Text style={styles.zoomHintText}>🔍 Phóng to khu vực để xem chi tiết tiếp cận</Text>
         </View>
       )}
 
       {!activePlace && (
-        <View style={[styles.fabContainer, hideBottomNav && styles.fabContainerNoNav]}>
+        <View style={[styles.fabContainer, { bottom: bottomNavClearance + 14 }]}>
           <TouchableOpacity
             style={styles.historyBtn}
             onPress={() => setShowHistory(true)}
@@ -935,21 +973,23 @@ export function DiscoveryScreen({
       />
 
       {!hideBottomNav && !activePlace && (
-        <BottomNavBar
-          activeTab="map"
-          onContributePress={() => {
-            if (!user) {
-              setShowLoginModal(true);
-              return;
-            }
-            onNavigateToContribute?.({
-              id: 'new-location',
-              name: 'Địa điểm mới gần bạn',
-              latitude: location?.latitude,
-              longitude: location?.longitude,
-            });
-          }}
-        />
+        <View style={styles.floatingBottomNav}>
+          <BottomNavBar
+            activeTab="map"
+            onContributePress={() => {
+              if (!user) {
+                setShowLoginModal(true);
+                return;
+              }
+              onNavigateToContribute?.({
+                id: 'new-location',
+                name: 'Địa điểm mới gần bạn',
+                latitude: location?.latitude,
+                longitude: location?.longitude,
+              });
+            }}
+          />
+        </View>
       )}
     </View>
   );
@@ -984,7 +1024,7 @@ const styles = StyleSheet.create({
   },
   zoomHintBanner: {
     position: 'absolute',
-    bottom: 96,
+    bottom: 148,
     alignSelf: 'center',
     backgroundColor: 'rgba(26, 26, 46, 0.85)',
     paddingHorizontal: 16,
@@ -996,9 +1036,6 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.25,
     shadowRadius: 3.84,
     elevation: 5,
-  },
-  zoomHintBannerNoNav: {
-    bottom: 74,
   },
   zoomHintText: {
     color: '#ffffff',
@@ -1102,8 +1139,12 @@ const styles = StyleSheet.create({
     gap: 8,
     zIndex: 15,
   },
-  fabContainerNoNav: {
-    bottom: 16,
+  floatingBottomNav: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    zIndex: 20,
   },
   historyBtn: {
     width: 48,

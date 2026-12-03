@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
-import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, StyleSheet, View } from 'react-native';
+import { Text } from '@/shared/ui/AppText';
 import { useRouter } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
 

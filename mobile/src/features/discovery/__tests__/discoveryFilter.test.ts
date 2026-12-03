@@ -46,22 +46,26 @@ function makePlace(overrides: Partial<PlaceDto>): PlaceDto {
 export function runDiscoveryFilterTests() {
   console.log('🧪 [TEST SUITE 4] discoveryFilter.test.ts');
 
-  // Test Case 1: Legacy boolean filter normalization migrates to structured criteria
+  // Test Case 1: Legacy boolean filter normalization migrates to canonical QCVN criteria and clears unsupported fields
   {
     const normalized = normalizeAccessibilityFilters({
       wheelchair: true,
       restroom: true,
+      parking: 'required',
+      targetFloor: '3',
     });
     assert.strictEqual(normalized.ramp, 'required');
-    assert.strictEqual(normalized.stepFree, 'required');
     assert.strictEqual(normalized.wideEntrance, 'preferred');
     assert.strictEqual(normalized.restroomMode, 'required');
+    assert.strictEqual(normalized.stepFree, 'none');
+    assert.strictEqual(normalized.parking, 'none');
+    assert.strictEqual(normalized.targetFloor, '');
     assert.strictEqual(normalized.wheelchair, true);
     assert.strictEqual(normalized.restroom, true);
     console.log('  ✅ Test Case 1: normalizeAccessibilityFilters legacy migration (PASSED)');
   }
 
-  // Test Case 2: Active filter count includes both criteria and targetFloor
+  // Test Case 2: Active filter count reflects the 4 canonical criteria and ignores legacy targetFloor
   {
     const presetFilters = normalizeAccessibilityFilters({
       ...DEFAULT_ACCESSIBILITY_FILTERS,
@@ -69,58 +73,51 @@ export function runDiscoveryFilterTests() {
       ...PRESET_CONFIGS.wheelchair.criteria,
       targetFloor: '3',
     });
-    assert.strictEqual(countActiveAccessibilityFilters(presetFilters), 7);
+    assert.strictEqual(countActiveAccessibilityFilters(presetFilters), 4);
     assert.strictEqual(countActiveAccessibilityFilters(DEFAULT_ACCESSIBILITY_FILTERS), 0);
     console.log('  ✅ Test Case 2: PRESET_CONFIGS & countActiveAccessibilityFilters (PASSED)');
   }
 
-  // Test Case 3: Filter & sort applies wheelchair requirements, floor ceiling, and preferred ranking
+  // Test Case 3: Filter & sort applies wheelchair canonical requirements and preferred ranking
   {
     const idealAllPreferred = makePlace({
       id: 'p-best',
-      has_step_free: true,
       door_width_ok: true,
       has_ramp: true,
       has_elevator: true,
       has_accessible_restroom: true,
-      has_accessible_parking: true,
-      accessibility_score: 0.9,
-      floor_level: 5,
+      accessibility_score: 0.7,
+      floor_level: 1,
     });
     const requiredOnly = makePlace({
       id: 'p-ok',
-      has_step_free: true,
       door_width_ok: true,
       has_ramp: true,
       has_elevator: true,
       has_accessible_restroom: false,
-      has_accessible_parking: false,
       accessibility_score: 0.95,
       floor_level: 3,
     });
-    const lowFloorCap = makePlace({
-      id: 'p-too-low',
-      has_step_free: true,
+    const missingElevator = makePlace({
+      id: 'p-no-elevator',
       door_width_ok: true,
       has_ramp: true,
-      has_elevator: true,
+      has_elevator: false,
       floor_level: 2,
     });
     const missingDoor = makePlace({
       id: 'p-no-door',
-      has_step_free: true,
       door_width_ok: false,
       has_ramp: true,
       has_elevator: true,
     });
 
     const filtered = filterAndSortPlacesByAccessibility(
-      [requiredOnly, missingDoor, lowFloorCap, idealAllPreferred],
+      [requiredOnly, missingDoor, missingElevator, idealAllPreferred],
       {
         ...DEFAULT_ACCESSIBILITY_FILTERS,
         preset: 'wheelchair',
         ...PRESET_CONFIGS.wheelchair.criteria,
-        targetFloor: '3',
       }
     );
 
@@ -172,8 +169,8 @@ export function runDiscoveryFilterTests() {
       criteria.preferredFeatures.map((f) => f.featureType).sort(),
       ['AccessibleRestroom']
     );
-    assert.strictEqual(criteria.travelingAlone, false);
-    assert.strictEqual(criteria.requestedFloor, 3);
+    assert.strictEqual(criteria.travelingAlone, true);
+    assert.strictEqual(criteria.requestedFloor, null);
 
     const emptyCriteria = toBackendDiscoveryCriteria(DEFAULT_ACCESSIBILITY_FILTERS);
     assert.deepStrictEqual(emptyCriteria.requiredFeatures, []);

@@ -93,81 +93,97 @@ export function MainTabContainer({ initialTab = 'map' }: MainTabContainerProps) 
     return 0;
   };
 
+  const showNonMapOverlay = activeTab !== 'map' || (prevTab !== null && prevTab !== 'map');
+
   return (
     <View style={styles.rootContainer}>
-      {/* Main content viewport: keep map mounted and cross-fade tabs cleanly */}
-      <View style={styles.mainViewport}>
-        {/* 1. Map Tab (kept continuously mounted to preserve MapLibre context & tiles) */}
-        <Animated.View
-          style={[
-            styles.screenSlide,
-            activeTab === 'map' && prevTab !== null && styles.screenIncoming,
-            activeTab !== 'map' && prevTab !== 'map'
-              ? styles.screenHidden
-              : { opacity: getTabOpacity('map') },
-          ]}
-          pointerEvents={activeTab === 'map' && !prevTab ? 'auto' : 'none'}
-        >
-          <DiscoveryScreen
-            hideBottomNav={true}
-            onActivePlaceChange={setIsPlaceSelected}
-            onNavigateToContribute={(place) => {
-              startContributionFlow(router, {
-                id: place.id,
-                name: place.name,
-                latitude: place.latitude,
-                longitude: place.longitude,
-              });
-            }}
-          />
-        </Animated.View>
+      {/* 1. Map Tab (permanently full-screen inside rootContainer so MapLibre never resizes on sheet open/close or tab switch) */}
+      <Animated.View
+        style={[
+          styles.mapLayer,
+          activeTab !== 'map' && prevTab !== 'map'
+            ? styles.layerHidden
+            : { opacity: getTabOpacity('map') },
+        ]}
+        pointerEvents={activeTab === 'map' && !prevTab ? 'auto' : 'none'}
+      >
+        <DiscoveryScreen
+          hideBottomNav={true}
+          onActivePlaceChange={setIsPlaceSelected}
+          onNavigateToContribute={(place) => {
+            startContributionFlow(router, {
+              id: place.id,
+              name: place.name,
+              latitude: place.latitude,
+              longitude: place.longitude,
+            });
+          }}
+        />
+      </Animated.View>
 
-        {/* 2. Community Tab */}
-        {(activeTab === 'community' || prevTab === 'community') && (
-          <Animated.View
-            style={[
-              styles.screenSlide,
-              activeTab === 'community' && prevTab !== null
-                ? styles.screenIncoming
-                : styles.screenElevated,
-              { opacity: getTabOpacity('community') },
-            ]}
-            pointerEvents={activeTab === 'community' && !prevTab ? 'auto' : 'none'}
-          >
-            <CommunityScreen hideBottomNav={true} />
-          </Animated.View>
-        )}
+      {/* 2. Non-map Tabs (Community / Profile) sit above an in-flow BottomNavBar */}
+      <View
+        style={[styles.nonMapShell, !showNonMapOverlay && styles.layerHidden]}
+        pointerEvents={showNonMapOverlay ? 'auto' : 'none'}
+      >
+        <View style={styles.nonMapViewport}>
+          {(activeTab === 'community' || prevTab === 'community') && (
+            <Animated.View
+              style={[
+                styles.screenSlide,
+                activeTab === 'community' && prevTab !== null
+                  ? styles.screenIncoming
+                  : styles.screenElevated,
+                { opacity: getTabOpacity('community') },
+              ]}
+              pointerEvents={activeTab === 'community' && !prevTab ? 'auto' : 'none'}
+            >
+              <CommunityScreen hideBottomNav={true} />
+            </Animated.View>
+          )}
 
-        {/* 3. Profile Tab */}
-        {(activeTab === 'profile' || prevTab === 'profile') && (
-          <Animated.View
-            style={[
-              styles.screenSlide,
-              activeTab === 'profile' && prevTab !== null
-                ? styles.screenIncoming
-                : styles.screenElevated,
-              { opacity: getTabOpacity('profile') },
-            ]}
-            pointerEvents={activeTab === 'profile' && !prevTab ? 'auto' : 'none'}
-          >
-            <ProfileScreen
-              hideBottomNav={true}
-              onSelectFavoritePlace={(place: SavedFavoritePlace) => {
-                handleTabPress('map');
-                requestFavoriteMapFocus(place);
-              }}
+          {(activeTab === 'profile' || prevTab === 'profile') && (
+            <Animated.View
+              style={[
+                styles.screenSlide,
+                activeTab === 'profile' && prevTab !== null
+                  ? styles.screenIncoming
+                  : styles.screenElevated,
+                { opacity: getTabOpacity('profile') },
+              ]}
+              pointerEvents={activeTab === 'profile' && !prevTab ? 'auto' : 'none'}
+            >
+              <ProfileScreen
+                hideBottomNav={true}
+                onSelectFavoritePlace={(place: SavedFavoritePlace) => {
+                  handleTabPress('map');
+                  requestFavoriteMapFocus(place);
+                }}
+              />
+            </Animated.View>
+          )}
+        </View>
+
+        {activeTab !== 'map' && (
+          <View style={styles.flowBottomNav}>
+            <BottomNavBar
+              activeTab={activeTab}
+              onTabPress={handleTabPress}
+              onContributePress={handleContributePress}
             />
-          </Animated.View>
+          </View>
         )}
       </View>
 
-      {/* Rock-solid, fixed Bottom Navigation Bar */}
-      {!isPlaceSelected && (
-        <BottomNavBar
-          activeTab={activeTab}
-          onTabPress={handleTabPress}
-          onContributePress={handleContributePress}
-        />
+      {/* 3. Map Bottom Navigation Bar overlaid cleanly without resizing the MapLibre surface */}
+      {activeTab === 'map' && !isPlaceSelected && (
+        <View style={styles.floatingBottomNav}>
+          <BottomNavBar
+            activeTab="map"
+            onTabPress={handleTabPress}
+            onContributePress={handleContributePress}
+          />
+        </View>
       )}
     </View>
   );
@@ -178,7 +194,24 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: '#FFFFFF',
   },
-  mainViewport: {
+  mapLayer: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    zIndex: 1,
+  },
+  nonMapShell: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    zIndex: 2,
+    backgroundColor: '#F8FAFC',
+  },
+  nonMapViewport: {
     flex: 1,
     position: 'relative',
     overflow: 'hidden',
@@ -197,8 +230,18 @@ const styles = StyleSheet.create({
   screenIncoming: {
     zIndex: 6,
   },
-  screenHidden: {
+  layerHidden: {
     opacity: 0,
     zIndex: -10,
+  },
+  flowBottomNav: {
+    zIndex: 20,
+  },
+  floatingBottomNav: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    zIndex: 20,
   },
 });

@@ -42,7 +42,21 @@ export function useUserLocation(): UseUserLocationResult {
           // ignore if already active or dismissed
         }
 
-        // 1. Initial fast fix with Highest GNSS hardware accuracy
+        // 1. Seed immediately from cached OS fix (<30ms) before cold GNSS lock
+        try {
+          const lastKnown = await Location.getLastKnownPositionAsync({ maxAge: 300_000 });
+          if (lastKnown && !cancelled) {
+            setLocation({
+              latitude: lastKnown.coords.latitude,
+              longitude: lastKnown.coords.longitude,
+            });
+            setLoading(false);
+          }
+        } catch {
+          // ignore if cached location unavailable
+        }
+
+        // 2. Refine with Highest GNSS hardware accuracy
         try {
           const pos = await Location.getCurrentPositionAsync({
             accuracy: Location.Accuracy.Highest,
@@ -59,7 +73,7 @@ export function useUserLocation(): UseUserLocationResult {
           // Fallback will still be caught by watchPositionAsync below
         }
 
-        // 2. Active satellite tracking to refine accuracy and remove cellular/Wi-Fi drift
+        // 3. Active satellite tracking to refine accuracy and remove cellular/Wi-Fi drift
         subscription = await Location.watchPositionAsync(
           {
             accuracy: Location.Accuracy.Highest,

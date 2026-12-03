@@ -1,4 +1,4 @@
-import { Platform, StyleSheet, Text, TextInput } from 'react-native';
+import { Platform, StyleSheet, type StyleProp, type TextStyle } from 'react-native';
 
 export const FONT_FAMILIES = {
   regular: 'BeVietnamPro-Regular',
@@ -9,14 +9,13 @@ export const FONT_FAMILIES = {
 
 export const DEFAULT_MAX_FONT_SIZE_MULTIPLIER = 1.25;
 
-let defaultsApplied = false;
-
 /**
  * Maps numeric/keyword React Native fontWeight values to the corresponding
  * static Be Vietnam Pro font face so Android renders weights consistently.
  */
 export function resolveFontFamilyForWeight(weight?: string | number): string {
-  const normalized = typeof weight === 'number' ? String(weight) : String(weight ?? '').trim().toLowerCase();
+  const normalized =
+    typeof weight === 'number' ? String(weight) : String(weight ?? '').trim().toLowerCase();
   if (normalized === '700' || normalized === '800' || normalized === '900' || normalized === 'bold') {
     return FONT_FAMILIES.bold;
   }
@@ -29,53 +28,29 @@ export function resolveFontFamilyForWeight(weight?: string | number): string {
   return FONT_FAMILIES.regular;
 }
 
-function patchTextComponentRender(Component: any) {
-  if (!Component || typeof Component.render !== 'function') return;
-  const originalRender = Component.render;
-
-  Component.render = function patchedRender(props: any, ref: any) {
-    const flat = StyleSheet.flatten(props?.style);
-    if (flat?.fontFamily) {
-      // Preserve explicit custom fontFamily (e.g. @expo/vector-icons glyph fonts)
-      return originalRender.call(
-        this,
-        {
-          ...props,
-          maxFontSizeMultiplier: props?.maxFontSizeMultiplier ?? DEFAULT_MAX_FONT_SIZE_MULTIPLIER,
-        },
-        ref
-      );
-    }
-
-    const mappedFontFamily = resolveFontFamilyForWeight(flat?.fontWeight);
-    const patchedStyle = [
-      props?.style,
-      {
-        fontFamily: mappedFontFamily,
-        ...(Platform.OS === 'android' ? { fontWeight: undefined } : {}),
-      },
-    ];
-
-    return originalRender.call(
-      this,
-      {
-        ...props,
-        style: patchedStyle,
-        maxFontSizeMultiplier: props?.maxFontSizeMultiplier ?? DEFAULT_MAX_FONT_SIZE_MULTIPLIER,
-      },
-      ref
-    );
-  };
-}
-
 /**
- * Applies Be Vietnam Pro typography and safe maxFontSizeMultiplier globally
- * across Text and TextInput once fonts are loaded. Safe under Fast Refresh.
+ * Resolves static Be Vietnam Pro fontFamily from fontWeight while preserving
+ * explicit fontFamily overrides (e.g. monospace/icon fonts) and parent weight
+ * on nested <Text> spans that omit their own fontWeight.
  */
-export function applyGlobalTypographyDefaults(): void {
-  if (defaultsApplied) return;
-  defaultsApplied = true;
+export function resolveTypographyStyle(
+  style: StyleProp<TextStyle>,
+  isNested = false
+): StyleProp<TextStyle> {
+  const flat = StyleSheet.flatten(style) as TextStyle | undefined;
+  if (flat?.fontFamily) {
+    return style;
+  }
+  if (isNested && flat?.fontWeight == null) {
+    return style;
+  }
 
-  patchTextComponentRender(Text);
-  patchTextComponentRender(TextInput);
+  const mappedFontFamily = resolveFontFamilyForWeight(flat?.fontWeight);
+  return [
+    style,
+    {
+      fontFamily: mappedFontFamily,
+      ...(Platform.OS === 'android' ? { fontWeight: 'normal' as const } : {}),
+    },
+  ];
 }

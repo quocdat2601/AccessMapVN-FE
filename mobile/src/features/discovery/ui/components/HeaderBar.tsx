@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { Image, Platform, StatusBar, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Image, Platform, StatusBar, StyleSheet, TouchableOpacity, View } from 'react-native';
+import { Text } from '@/shared/ui/AppText';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -220,9 +221,9 @@ const styles = StyleSheet.create({
     borderColor: '#007D78',
   },
   avatarInner: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
+    width: 32,
+    height: 32,
+    borderRadius: 16,
     backgroundColor: '#F1F5F9',
     alignItems: 'center',
     justifyContent: 'center',
@@ -232,8 +233,12 @@ const styles = StyleSheet.create({
   },
   avatarInitialsText: {
     fontSize: 12,
+    lineHeight: 14,
     fontWeight: '800',
     color: '#007D78',
+    includeFontPadding: false,
+    textAlign: 'center',
+    textAlignVertical: 'center',
   },
   userActiveDot: {
     position: 'absolute',

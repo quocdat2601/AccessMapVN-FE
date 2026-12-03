@@ -7,10 +7,10 @@ import {
   ScrollView,
   StatusBar,
   StyleSheet,
-  Text,
   TouchableOpacity,
   View,
 } from 'react-native';
+import { Text } from '@/shared/ui/AppText';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -186,14 +186,14 @@ function LeaderboardPodium({ top3 }: LeaderboardPodiumProps) {
             <View style={styles.crownFloating}>
               <MaterialCommunityIcons name="crown" size={24} color="#D97706" />
             </View>
-            <View style={styles.avatarWrapper}>
+            <View style={[styles.avatarWrapper, styles.avatarWrapperFirst]}>
               <View style={[styles.avatarCircle, styles.goldAvatar]}>
                 <Text style={[styles.avatarInitials, styles.goldInitials]}>
                   {getInitials(rank1.displayName)}
                 </Text>
               </View>
               <View style={[styles.podiumMedalBadge, styles.goldMedal]}>
-                <MaterialCommunityIcons name="trophy" size={14} color="#B45309" />
+                <MaterialCommunityIcons name="trophy" size={13} color="#B45309" />
                 <Text style={styles.goldMedalText}>1</Text>
               </View>
             </View>
@@ -310,7 +310,9 @@ export function LeaderboardContent({ isGuest, active = true, onStartContribution
         >
           <View style={styles.policyHeaderLeft}>
             <MaterialCommunityIcons name="shield-star-outline" size={18} color="#006874" />
-            <Text style={styles.policyTitle}>Quy tắc cộng điểm uy tín & Kiểm định</Text>
+            <Text style={styles.policyTitle} numberOfLines={2}>
+              Quy tắc cộng điểm uy tín &amp; Kiểm định
+            </Text>
           </View>
           <Ionicons
             name={isPolicyExpanded ? 'chevron-up' : 'chevron-down'}
@@ -339,27 +341,34 @@ export function LeaderboardContent({ isGuest, active = true, onStartContribution
               <Text style={styles.tierPillText}>{myRep.rankBadge}</Text>
             </View>}
           </View>
-          <View style={styles.mySummaryRow}>
-            <View style={styles.myStat}>
-              <Text style={styles.myStatValue}>{myRep.rankLabel === 'Unranked' ? 'Chưa xếp hạng' : myRep.rankLabel}</Text>
-              <Text style={styles.myStatSub}>Xếp hạng</Text>
+          <View style={styles.myStatsGrid}>
+            <View style={styles.myStatsRow}>
+              <View style={styles.myStatTile}>
+                <Text style={styles.myStatValue} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>
+                  {myRep.rankLabel === 'Unranked' ? 'Chưa xếp hạng' : myRep.rankLabel}
+                </Text>
+                <Text style={styles.myStatSub}>Xếp hạng</Text>
+              </View>
+              <View style={styles.myStatTile}>
+                <Text style={[styles.myStatValue, { color: '#006874' }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>
+                  {myRep.reputationPoints}
+                </Text>
+                <Text style={styles.myStatSub}>Danh vọng</Text>
+              </View>
             </View>
-            <View style={styles.myStatDivider} />
-            <View style={styles.myStat}>
-              <Text style={[styles.myStatValue, { color: '#006874' }]}>{myRep.reputationPoints}</Text>
-              <Text style={styles.myStatSub}>Danh vọng</Text>
-            </View>
-            <View style={styles.myStatDivider} />
-            <View style={styles.myStat}>
-              <Text style={styles.myStatValue}>{myRep.accountStandingScore}/100</Text>
-              <Text style={styles.myStatSub}>Uy tín</Text>
-            </View>
-            <View style={styles.myStatDivider} />
-            <View style={styles.myStat}>
-              <Text style={styles.myStatValue}>
-                {formatAccuracy(myRep.contributionAccuracyRate)}
-              </Text>
-              <Text style={styles.myStatSub}>Độ tin cậy</Text>
+            <View style={styles.myStatsRow}>
+              <View style={styles.myStatTile}>
+                <Text style={styles.myStatValue} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>
+                  {myRep.accountStandingScore}/100
+                </Text>
+                <Text style={styles.myStatSub}>Uy tín</Text>
+              </View>
+              <View style={styles.myStatTile}>
+                <Text style={styles.myStatValueCompact} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>
+                  {formatAccuracy(myRep.contributionAccuracyRate)}
+                </Text>
+                <Text style={styles.myStatSub}>Độ tin cậy</Text>
+              </View>
             </View>
           </View>
         </View>
@@ -588,14 +597,22 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: 8,
   },
   policyHeaderLeft: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 7,
     flex: 1,
+    minWidth: 0,
   },
-  policyTitle: { fontSize: 13, fontWeight: '800', color: '#004F58' },
+  policyTitle: {
+    flex: 1,
+    flexShrink: 1,
+    fontSize: 13,
+    fontWeight: '800',
+    color: '#004F58',
+  },
   policyBody: {
     marginTop: 8,
     paddingTop: 8,
@@ -635,10 +652,22 @@ const styles = StyleSheet.create({
     borderRadius: 10,
   },
   tierPillText: { fontSize: 10.5, fontWeight: '700', color: '#006874' },
-  mySummaryRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  myStat: { alignItems: 'center', flex: 1 },
-  myStatDivider: { width: 1, height: 26, backgroundColor: '#E2E8F0' },
-  myStatValue: { fontSize: 18, fontWeight: '800', color: '#0F172A' },
+  myStatsGrid: { gap: 8 },
+  myStatsRow: { flexDirection: 'row', gap: 8 },
+  myStatTile: {
+    flex: 1,
+    minWidth: 0,
+    backgroundColor: '#F8FAFC',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#EEF2F6',
+    paddingVertical: 10,
+    paddingHorizontal: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  myStatValue: { fontSize: 17, fontWeight: '800', color: '#0F172A' },
+  myStatValueCompact: { fontSize: 14, fontWeight: '800', color: '#0F172A' },
   myStatSub: { fontSize: 11, color: '#64748B', marginTop: 2 },
 
   /* Skeleton Shimmer */
@@ -728,8 +757,8 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: '#E2E8F0',
     paddingTop: 16,
-    paddingHorizontal: 12,
-    paddingBottom: 4,
+    paddingHorizontal: 10,
+    paddingBottom: 14,
     shadowColor: '#004F58',
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.06,
@@ -777,19 +806,25 @@ const styles = StyleSheet.create({
     position: 'relative',
     alignItems: 'center',
     justifyContent: 'center',
+    marginBottom: 10,
+  },
+  avatarWrapperFirst: {
+    marginBottom: 12,
   },
   avatarCircle: {
-    width: 50,
-    height: 50,
-    borderRadius: 25,
+    width: 54,
+    height: 54,
+    borderRadius: 27,
     alignItems: 'center',
     justifyContent: 'center',
+    paddingBottom: 4,
     borderWidth: 2,
   },
   goldAvatar: {
-    width: 62,
-    height: 62,
-    borderRadius: 31,
+    width: 64,
+    height: 64,
+    borderRadius: 32,
+    paddingBottom: 4,
     backgroundColor: '#FEF08A',
     borderColor: '#F59E0B',
     borderWidth: 3,
@@ -818,12 +853,12 @@ const styles = StyleSheet.create({
   },
   podiumMedalBadge: {
     position: 'absolute',
-    bottom: -4,
+    bottom: -10,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 2,
-    paddingHorizontal: 6,
-    paddingVertical: 1,
+    paddingHorizontal: 7,
+    paddingVertical: 1.5,
     borderRadius: 10,
     borderWidth: 1,
   },
@@ -897,32 +932,28 @@ const styles = StyleSheet.create({
   stepBase: {
     width: '100%',
     alignItems: 'center',
-    justifyContent: 'flex-start',
-    paddingTop: 8,
-    borderTopLeftRadius: 14,
-    borderTopRightRadius: 14,
+    justifyContent: 'center',
+    paddingVertical: 6,
+    borderRadius: 12,
     marginTop: 10,
   },
   goldStep: {
-    height: 84,
+    height: 92,
     backgroundColor: '#FEF9C3',
     borderWidth: 1.5,
     borderColor: '#FDE047',
-    borderBottomWidth: 0,
   },
   silverStep: {
-    height: 64,
+    height: 72,
     backgroundColor: '#F8FAFC',
     borderWidth: 1,
     borderColor: '#E2E8F0',
-    borderBottomWidth: 0,
   },
   bronzeStep: {
-    height: 50,
+    height: 58,
     backgroundColor: '#FFFBEB',
     borderWidth: 1,
     borderColor: '#FED7AA',
-    borderBottomWidth: 0,
   },
   goldStepNum: { fontSize: 24, fontWeight: '900', color: '#B45309', lineHeight: 28 },
   silverStepNum: { fontSize: 20, fontWeight: '900', color: '#64748B', lineHeight: 24 },

@@ -8,11 +8,11 @@ import {
   Platform,
   ScrollView,
   StyleSheet,
-  Text,
   TouchableOpacity,
   useWindowDimensions,
   View,
 } from 'react-native';
+import { Text } from '@/shared/ui/AppText';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -1000,18 +1000,15 @@ export function LocationDetailSheet({
       void fetchPlaceById(place.id)
         .then((fresh) => {
           if (!active || !fresh) return;
-          setLivePlace((prev) => {
-            const merged: PlaceDto = {
-              ...prev,
-              ...fresh,
-              matching_label: fresh.matching_label ?? prev.matching_label,
-              matching_degraded: fresh.matching_degraded ?? prev.matching_degraded,
-              matched_scope_ids: fresh.matched_scope_ids ?? prev.matched_scope_ids,
-              scope_matching_reasons: fresh.scope_matching_reasons ?? prev.scope_matching_reasons,
-            };
-            onPlaceRefreshedRef.current?.(merged);
-            return merged;
-          });
+          setLivePlace((prev) => ({
+            ...prev,
+            ...fresh,
+            matching_label: fresh.matching_label ?? prev.matching_label,
+            matching_degraded: fresh.matching_degraded ?? prev.matching_degraded,
+            matched_scope_ids: fresh.matched_scope_ids ?? prev.matched_scope_ids,
+            scope_matching_reasons: fresh.scope_matching_reasons ?? prev.scope_matching_reasons,
+          }));
+          onPlaceRefreshedRef.current?.(fresh);
         })
         .catch(() => {});
 

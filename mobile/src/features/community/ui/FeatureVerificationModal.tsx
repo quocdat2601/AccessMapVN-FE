@@ -5,10 +5,10 @@ import {
   Platform,
   ScrollView,
   StyleSheet,
-  Text,
   TouchableOpacity,
   View,
 } from 'react-native';
+import { Text } from '@/shared/ui/AppText';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import type { CommunityFeatureInput } from '../model/types';
 import { FeatureCommunitySection, type SubmittedObservation } from './FeatureCommunitySection';

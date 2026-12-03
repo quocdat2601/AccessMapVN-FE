@@ -1,11 +1,26 @@
 import Constants from 'expo-constants';
-import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
-import { Platform, StyleSheet, Text, View } from 'react-native';
+import {
+  forwardRef,
+  memo,
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import { Platform, StyleSheet, View } from 'react-native';
+import { Text } from '@/shared/ui/AppText';
 import { reverseGeocode, type PlaceDto } from '@/entities/place';
 import type { LocationPoi, MapRegion } from '../../model';
 import { AccessibilityLayer } from './AccessibilityLayer';
 import { MapCanvas } from './MapCanvas';
 import { UserLocationMarker } from './UserLocationMarker';
+
+const EMPTY_PIN_COLLECTION = {
+  type: 'FeatureCollection' as const,
+  features: [] as any[],
+};
 
 function cleanPlaceName(rawName: string): string {
   if (!rawName) return '';
@@ -122,7 +137,7 @@ function extractImmediateAddress(features: any[]): string | null {
   return null;
 }
 
-export const MapView = forwardRef<MapViewHandle, MapViewProps>(function MapView({
+export const MapView = memo(forwardRef<MapViewHandle, MapViewProps>(function MapView({
   places,
   userLatitude,
   userLongitude,
@@ -138,6 +153,14 @@ export const MapView = forwardRef<MapViewHandle, MapViewProps>(function MapView(
   const cameraRef = useRef<any>(null);
   const mapRef = useRef<any>(null);
   const [activeTapPoint, setActiveTapPoint] = useState<{ lng: number; lat: number; name?: string } | null>(null);
+  const [initialViewState] = useState(() => ({
+    center: [initialRegion.longitude, initialRegion.latitude] as [number, number],
+    zoom: initialRegion.zoom,
+  }));
+  const lastBearingRef = useRef<number>(0);
+  const hadSelectedPlaceRef = useRef<boolean>(false);
+  const lastSourcePressAtRef = useRef<number>(0);
+  const tapSeqRef = useRef<number>(0);
 
   const extractBearing = (event: any): number => {
     const raw =
@@ -156,29 +179,69 @@ export const MapView = forwardRef<MapViewHandle, MapViewProps>(function MapView(
     return Math.round(b);
   };
 
-  const handleRegionChange = (event: any) => {
-    const b = extractBearing(event);
-    onHeadingChange?.(b);
-    onRegionDidChange?.(event);
-  };
+  const handleRegionIsChanging = useCallback(
+    (event: any) => {
+      const b = extractBearing(event);
+      if (Math.abs(b - lastBearingRef.current) >= 2) {
+        lastBearingRef.current = b;
+        onHeadingChange?.(b);
+      }
+    },
+    [onHeadingChange]
+  );
 
-  const flyToPlace = (lng: number, lat: number, zoom = 16) => {
-    // Offset south so marker is centered in the visible viewport between search bar and bottom sheet
-    const targetLat = lat - 0.0011;
-    cameraRef.current?.flyTo({ center: [lng, targetLat], zoom, duration: 750 });
-  };
+  const handleRegionDidChange = useCallback(
+    (event: any) => {
+      const b = extractBearing(event);
+      if (Math.abs(b - lastBearingRef.current) >= 1) {
+        lastBearingRef.current = b;
+        onHeadingChange?.(b);
+      }
+      onRegionDidChange?.(event);
+    },
+    [onHeadingChange, onRegionDidChange]
+  );
 
-  const handleClusterPress = (lng: number, lat: number) => {
-    cameraRef.current?.flyTo({ center: [lng, lat], zoom: 16, duration: 600 });
-  };
+  const flyToPlace = useCallback(async (lng: number, lat: number, minZoom = 16) => {
+    let currentZoom = minZoom;
+    try {
+      const z = await mapRef.current?.getZoom();
+      if (typeof z === 'number' && !isNaN(z)) {
+        currentZoom = z;
+      }
+    } catch {}
+
+    const targetZoom = Math.max(currentZoom, minZoom);
+    // Offset south scaled by zoom so marker centers above LocationDetailSheet without zoom-out bounce
+    const latOffset = 0.0011 * Math.pow(2, 16 - targetZoom);
+    const center: [number, number] = [lng, lat - latOffset];
+
+    if (cameraRef.current?.easeTo) {
+      cameraRef.current.easeTo({ center, zoom: targetZoom, duration: 460 });
+    } else {
+      cameraRef.current?.flyTo({ center, zoom: targetZoom, duration: 550 });
+    }
+  }, []);
+
+  const handleClusterPress = useCallback((lng: number, lat: number) => {
+    if (cameraRef.current?.easeTo) {
+      cameraRef.current.easeTo({ center: [lng, lat], zoom: 16, duration: 420 });
+    } else {
+      cameraRef.current?.flyTo({ center: [lng, lat], zoom: 16, duration: 550 });
+    }
+  }, []);
 
   useImperativeHandle(ref, () => ({
     recenter: () => {
       if (userLatitude == null || userLongitude == null) return;
-      cameraRef.current?.flyTo({ center: [userLongitude, userLatitude], zoom: 16, duration: 800 });
+      if (cameraRef.current?.easeTo) {
+        cameraRef.current.easeTo({ center: [userLongitude, userLatitude], zoom: 16, duration: 550 });
+      } else {
+        cameraRef.current?.flyTo({ center: [userLongitude, userLatitude], zoom: 16, duration: 650 });
+      }
     },
     flyTo: (lng: number, lat: number, zoom: number = 16) => {
-      flyToPlace(lng, lat, zoom);
+      void flyToPlace(lng, lat, zoom);
     },
     zoomIn: async () => {
       try {
@@ -226,28 +289,35 @@ export const MapView = forwardRef<MapViewHandle, MapViewProps>(function MapView(
           }
         } catch {}
       } finally {
+        lastBearingRef.current = 0;
         onHeadingChange?.(0);
       }
     },
-  }), [userLatitude, userLongitude, onHeadingChange]);
+  }), [flyToPlace, userLatitude, userLongitude, onHeadingChange]);
 
   const currentResolvingId = useRef<string | null>(null);
 
   useEffect(() => {
-    if (!selectedPlaceId && !selectedPlace) {
-      currentResolvingId.current = null;
+    const hasSelection = Boolean(selectedPlaceId || selectedPlace);
+    if (hasSelection) {
+      hadSelectedPlaceRef.current = true;
+      return;
+    }
+    currentResolvingId.current = null;
+    if (hadSelectedPlaceRef.current) {
+      hadSelectedPlaceRef.current = false;
+      setActiveTapPoint(null);
     }
   }, [selectedPlaceId, selectedPlace]);
 
-  const handleSelectAppPlace = async (placeId: string, immediateAddr?: string | null) => {
+  const handleSelectAppPlace = useCallback(async (placeId: string, immediateAddr?: string | null) => {
     if (currentResolvingId.current === placeId) return;
     const matched = places.find((p) => p.id === placeId);
     if (!matched) return;
 
-    flyToPlace(matched.lng, matched.lat);
+    void flyToPlace(matched.lng, matched.lat);
     currentResolvingId.current = placeId;
     setActiveTapPoint(null);
-    onSelectOsmPlace?.(null);
 
     const initialAddress = matched.address || immediateAddr || null;
     const needsGeocode = !isFullAddress(initialAddress);
@@ -268,7 +338,6 @@ export const MapView = forwardRef<MapViewHandle, MapViewProps>(function MapView(
       const addr = await reverseGeocode(matched.lat, matched.lng);
       if (currentResolvingId.current !== placeId) return;
       const finalAddress = addr || initialAddress;
-      matched.address = finalAddress;
       onSelectPlace?.(placeId, {
         ...matched,
         address: finalAddress,
@@ -287,11 +356,23 @@ export const MapView = forwardRef<MapViewHandle, MapViewProps>(function MapView(
         currentResolvingId.current = null;
       }
     }
-  };
+  }, [flyToPlace, onSelectPlace, places]);
+
+  const handleLayerSelectPlace = useCallback(
+    (placeId: string) => {
+      lastSourcePressAtRef.current = Date.now();
+      tapSeqRef.current += 1;
+      void handleSelectAppPlace(placeId);
+    },
+    [handleSelectAppPlace]
+  );
 
   const handleMapPress = async (event: any) => {
+    if (Date.now() - lastSourcePressAtRef.current < 250) return;
     const nativeEvent = event?.nativeEvent;
     if (!nativeEvent?.point || !mapRef.current) return;
+
+    const tapSeq = ++tapSeqRef.current;
 
     try {
       const point = nativeEvent.point;
@@ -302,8 +383,8 @@ export const MapView = forwardRef<MapViewHandle, MapViewProps>(function MapView(
       if (typeof px === 'number' && typeof py === 'number' && !isNaN(px) && !isNaN(py)) {
         try {
           features = await mapRef.current.queryRenderedFeatures([
-            [px - 32, py - 32],
-            [px + 32, py + 32],
+            [px - 22, py - 22],
+            [px + 22, py + 22],
           ]);
         } catch {
           features = [];
@@ -316,6 +397,10 @@ export const MapView = forwardRef<MapViewHandle, MapViewProps>(function MapView(
         } catch {
           features = [];
         }
+      }
+
+      if (tapSeq !== tapSeqRef.current || Date.now() - lastSourcePressAtRef.current < 250) {
+        return;
       }
 
       if (!features || features.length === 0) {
@@ -331,12 +416,31 @@ export const MapView = forwardRef<MapViewHandle, MapViewProps>(function MapView(
       const safeFeatures = features ?? [];
       const immediateAddress = extractImmediateAddress(safeFeatures);
 
-      // Priority 1: Check if user tapped directly on an AccessMapVN place marker feature
-      const appFeature = safeFeatures.find(
-        (f: any) => f?.properties?.id && places.some((p) => p.id === f.properties.id)
-      );
-      if (appFeature) {
-        await handleSelectAppPlace(appFeature.properties.id, immediateAddress);
+      // Priority 1: Pick the AccessMapVN place marker closest to tapCoords (not arbitrary draw order)
+      const seenMatchedIds = new Set<string>();
+      const matchedPlaces: PlaceDto[] = [];
+      for (const f of safeFeatures) {
+        const fid = f?.properties?.id;
+        if (!fid || seenMatchedIds.has(fid)) continue;
+        const found = places.find((p) => p.id === fid);
+        if (found) {
+          seenMatchedIds.add(fid);
+          matchedPlaces.push(found);
+        }
+      }
+      if (matchedPlaces.length > 0) {
+        let closestMatched = matchedPlaces[0];
+        if (tapCoords) {
+          let bestDist = Infinity;
+          for (const p of matchedPlaces) {
+            const d = getDistanceMeters(p.lat, p.lng, tapCoords[1], tapCoords[0]);
+            if (d < bestDist) {
+              bestDist = d;
+              closestMatched = p;
+            }
+          }
+        }
+        await handleSelectAppPlace(closestMatched.id, immediateAddress);
         return;
       }
 
@@ -357,13 +461,27 @@ export const MapView = forwardRef<MapViewHandle, MapViewProps>(function MapView(
         }
       }
 
-      const namedFeature = safeFeatures.find(
+      const namedFeatures = safeFeatures.filter(
         (f: any) =>
           f?.properties?.name ||
           f?.properties?.name_en ||
           f?.properties?.name_vi ||
           f?.properties?.['name:vi']
       );
+      let namedFeature: any = namedFeatures[0];
+      if (namedFeatures.length > 1 && tapCoords) {
+        let bestNamedDist = Infinity;
+        for (const f of namedFeatures) {
+          const coords = f?.geometry?.type === 'Point' ? f?.geometry?.coordinates : null;
+          if (Array.isArray(coords) && coords.length >= 2) {
+            const d = getDistanceMeters(Number(coords[1]), Number(coords[0]), tapCoords[1], tapCoords[0]);
+            if (d < bestNamedDist) {
+              bestNamedDist = d;
+              namedFeature = f;
+            }
+          }
+        }
+      }
 
       // Priority 3: Check if user specifically tapped on their own location dot (only if NO place was closer)
       const userDistance =
@@ -469,7 +587,7 @@ export const MapView = forwardRef<MapViewHandle, MapViewProps>(function MapView(
         const baseCategory = (props.category || props.class || props.subclass || props.amenity || 'other') as any;
 
         // Show immediate selection pin on map while address resolves
-        flyToPlace(coords[0], coords[1]);
+        void flyToPlace(coords[0], coords[1]);
         setActiveTapPoint({ lng: coords[0], lat: coords[1], name });
 
         const phone = props.phone || props['contact:phone'] || null;
@@ -601,6 +719,44 @@ export const MapView = forwardRef<MapViewHandle, MapViewProps>(function MapView(
     });
   }, [places, selectedPlaceId]);
 
+  const selectedPinData = useMemo(() => {
+    if (selectedPlace) {
+      return {
+        type: 'FeatureCollection' as const,
+        features: [
+          {
+            type: 'Feature' as const,
+            geometry: {
+              type: 'Point' as const,
+              coordinates: [selectedPlace.lng, selectedPlace.lat],
+            },
+            properties: {
+              name: selectedPlace.name || '',
+            },
+          },
+        ],
+      };
+    }
+    if (activeTapPoint) {
+      return {
+        type: 'FeatureCollection' as const,
+        features: [
+          {
+            type: 'Feature' as const,
+            geometry: {
+              type: 'Point' as const,
+              coordinates: [activeTapPoint.lng, activeTapPoint.lat],
+            },
+            properties: {
+              name: activeTapPoint.name || '',
+            },
+          },
+        ],
+      };
+    }
+    return EMPTY_PIN_COLLECTION;
+  }, [selectedPlace, activeTapPoint]);
+
   // When running in Expo Go or Web, render interactive SVG map fallback
   if (!MapLibreGL) {
     return (
@@ -639,16 +795,13 @@ export const MapView = forwardRef<MapViewHandle, MapViewProps>(function MapView(
         attribution={false}
         compass={false}
         touchRotate={true}
-        onRegionDidChange={handleRegionChange}
-        onRegionIsChanging={handleRegionChange}
+        onRegionDidChange={handleRegionDidChange}
+        onRegionIsChanging={handleRegionIsChanging}
         onPress={handleMapPress}
       >
         <MapLibreGL.Camera
           ref={cameraRef}
-          initialViewState={{
-            center: [initialRegion.longitude, initialRegion.latitude],
-            zoom: initialRegion.zoom,
-          }}
+          initialViewState={initialViewState}
         />
 
         {userLatitude != null && userLongitude != null && (
@@ -663,73 +816,60 @@ export const MapView = forwardRef<MapViewHandle, MapViewProps>(function MapView(
           <AccessibilityLayer
             MapLibreGL={MapLibreGL}
             places={places}
-            onSelectPlace={handleSelectAppPlace}
+            onSelectPlace={handleLayerSelectPlace}
             onClusterPress={handleClusterPress}
             selectedPlaceId={selectedPlaceId}
           />
         )}
 
-        {Boolean(selectedPlace || activeTapPoint) && (
-          <MapLibreGL.GeoJSONSource
-            id="selected-place-pin"
-            data={{
-              type: 'Feature',
-              geometry: {
-                type: 'Point',
-                coordinates: selectedPlace
-                  ? [selectedPlace.lng, selectedPlace.lat]
-                  : [activeTapPoint!.lng, activeTapPoint!.lat],
-              },
-              properties: {
-                name: selectedPlace?.name || activeTapPoint?.name || '',
-              },
+        <MapLibreGL.GeoJSONSource
+          id="selected-place-pin"
+          data={selectedPinData}
+        >
+          <MapLibreGL.Layer
+            type="circle"
+            id="selected-place-pulse"
+            paint={{
+              circleRadius: 22,
+              circleColor: selectedAccentColor,
+              circleOpacity: 0.25,
+              circleStrokeWidth: 0,
             }}
-          >
-            <MapLibreGL.Layer
-              type="circle"
-              id="selected-place-pulse"
-              paint={{
-                circleRadius: 22,
-                circleColor: selectedAccentColor,
-                circleOpacity: 0.25,
-                circleStrokeWidth: 0,
-              }}
-            />
-            <MapLibreGL.Layer
-              type="circle"
-              id="selected-place-dot"
-              paint={{
-                circleRadius: 9,
-                circleColor: selectedAccentColor,
-                circleStrokeWidth: 3,
-                circleStrokeColor: '#ffffff',
-              }}
-            />
-            <MapLibreGL.Layer
-              type="symbol"
-              id="selected-place-label"
-              layout={{
-                textField: ['get', 'name'],
-                textSize: 12,
-                textFont: ['Noto Sans Bold'],
-                textOffset: [0, 1.8],
-                textAnchor: 'top',
-                textMaxWidth: 10,
-                textAllowOverlap: true,
-                textIgnorePlacement: true,
-              }}
-              paint={{
-                textColor: '#0f172a',
-                textHaloColor: '#ffffff',
-                textHaloWidth: 2,
-              }}
-            />
-          </MapLibreGL.GeoJSONSource>
-        )}
+          />
+          <MapLibreGL.Layer
+            type="circle"
+            id="selected-place-dot"
+            paint={{
+              circleRadius: 9,
+              circleColor: selectedAccentColor,
+              circleStrokeWidth: 3,
+              circleStrokeColor: '#ffffff',
+            }}
+          />
+          <MapLibreGL.Layer
+            type="symbol"
+            id="selected-place-label"
+            layout={{
+              textField: ['get', 'name'],
+              textSize: 12,
+              textFont: ['Noto Sans Bold'],
+              textOffset: [0, 1.8],
+              textAnchor: 'top',
+              textMaxWidth: 10,
+              textAllowOverlap: true,
+              textIgnorePlacement: true,
+            }}
+            paint={{
+              textColor: '#0f172a',
+              textHaloColor: '#ffffff',
+              textHaloWidth: 2,
+            }}
+          />
+        </MapLibreGL.GeoJSONSource>
       </MapLibreGL.Map>
     </View>
   );
-});
+}));
 
 const styles = StyleSheet.create({
   container: {

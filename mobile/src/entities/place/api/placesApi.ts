@@ -208,7 +208,8 @@ async function collectBBoxItems(
     limit: number,
     cursor?: string
   ) => Promise<{ items: any[]; nextCursor?: string } | null>,
-  maxPages: number = 3
+  maxPages: number = 3,
+  onPageItems?: (items: any[]) => void
 ): Promise<any[] | null> {
   const centerLat = (bbox.north + bbox.south) / 2;
   const centerLng = (bbox.east + bbox.west) / 2;
@@ -225,7 +226,13 @@ async function collectBBoxItems(
     ];
     const quadrantRadius = Math.min(20000, Math.max(500, Math.round((latSpan * 111320) / 3)));
     const settled = await Promise.allSettled(
-      points.map(([lat, lng]) => fetchPage(lat, lng, quadrantRadius, pageLimit, undefined))
+      points.map(async ([lat, lng]) => {
+        const res = await fetchPage(lat, lng, quadrantRadius, pageLimit, undefined);
+        if (res?.items?.length) {
+          onPageItems?.(res.items);
+        }
+        return res;
+      })
     );
     const fulfilled = settled.filter(
       (res): res is PromiseFulfilledResult<{ items: any[]; nextCursor?: string } | null> =>
@@ -269,6 +276,9 @@ async function collectBBoxItems(
 
     hasValidPage = true;
     collected.push(...pageResult.items);
+    if (pageResult.items.length > 0) {
+      onPageItems?.(pageResult.items);
+    }
 
     if (!pageResult.nextCursor || pageResult.items.length < pageLimit) break;
     cursor = pageResult.nextCursor;
@@ -281,13 +291,29 @@ export async function fetchPlacesInBBox(
   bbox: BoundingBox,
   zoomLevel: number = 14,
   categories?: string[],
-  discoveryCriteria?: DiscoveryCriteriaPayload
+  discoveryCriteria?: DiscoveryCriteriaPayload,
+  onBatch?: (places: PlaceDto[]) => void
 ): Promise<PlaceDto[]> {
   const DISCOVERY_PAGE_LIMIT = 50;
   const SEARCH_PAGE_LIMIT = 20;
   const includeUnratedSearch = !(
     discoveryCriteria?.requiredFeatures && discoveryCriteria.requiredFeatures.length > 0
   );
+
+  const emitPageBatch = onBatch
+    ? (rawItems: any[]) => {
+        const batchMap = new Map<string, PlaceDto>();
+        for (const rawItem of rawItems) {
+          const mapped = mapPlaceDto(rawItem, 80);
+          if (mapped.id && !batchMap.has(mapped.id)) {
+            batchMap.set(mapped.id, mapped);
+          }
+        }
+        if (batchMap.size > 0) {
+          onBatch(Array.from(batchMap.values()));
+        }
+      }
+    : undefined;
 
   let items: any[] | null = null;
   try {
@@ -297,11 +323,12 @@ export async function fetchPlacesInBBox(
         DISCOVERY_PAGE_LIMIT,
         (lat, lng, radiusMeters, limit, cursor) =>
           fetchDiscoveryPage(lat, lng, radiusMeters, limit, cursor, discoveryCriteria),
-        3
+        3,
+        emitPageBatch
       ),
     ];
     if (includeUnratedSearch) {
-      requests.push(collectBBoxItems(bbox, SEARCH_PAGE_LIMIT, fetchSearchPage, 2));
+      requests.push(collectBBoxItems(bbox, SEARCH_PAGE_LIMIT, fetchSearchPage, 2, emitPageBatch));
     }
 
     const settled = await Promise.allSettled(requests);

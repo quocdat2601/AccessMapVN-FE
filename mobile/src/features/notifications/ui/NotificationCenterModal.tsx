@@ -6,10 +6,10 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
-  Text,
   TouchableOpacity,
   View,
 } from 'react-native';
+import { Text } from '@/shared/ui/AppText';
 
 import { Colors } from '@/shared/theme';
 import type { MappedNotification, NotificationCategory } from '../model/notificationMapper';

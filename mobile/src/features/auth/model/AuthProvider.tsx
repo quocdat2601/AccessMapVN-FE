@@ -176,9 +176,9 @@ export function mapAuthErrorMessage(
 
     switch (code) {
       case 'INVALID_CREDENTIALS':
-        return 'Email, số điện thoại hoặc mật khẩu không chính xác.';
+        return 'Email hoặc mật khẩu không chính xác.';
       case 'INVALID_LOGIN_REQUEST':
-        return 'Vui lòng nhập email hợp lệ hoặc số điện thoại Việt Nam (+84 / 0...) và mật khẩu hợp lệ.';
+        return 'Vui lòng nhập địa chỉ email và mật khẩu hợp lệ.';
       case 'INVALID_NAME':
         return 'Họ và tên không hợp lệ (2–100 ký tự, chỉ chữ cái và khoảng trắng).';
       case 'INVALID_EMAIL':

@@ -8,11 +8,10 @@ import {
   Platform,
   ScrollView,
   StyleSheet,
-  Text,
-  TextInput,
   TouchableOpacity,
   View,
 } from 'react-native';
+import { Text, TextInput } from '@/shared/ui/AppText';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import Animated, {
@@ -356,16 +355,14 @@ export default function LoginScreen() {
   const handleSignIn = async () => {
     const trimmed = loginIdentifier.trim();
     if (!trimmed) {
-      setFieldError('loginIdentifier', 'Vui lòng nhập email hoặc số điện thoại.');
-      setErrorMessage('Vui lòng nhập email hoặc số điện thoại và mật khẩu.');
+      setFieldError('loginIdentifier', 'Vui lòng nhập địa chỉ email.');
+      setErrorMessage('Vui lòng nhập địa chỉ email và mật khẩu.');
       return;
     }
-    if (!trimmed.includes('@') && !normalizeVietnamPhone(trimmed)) {
-      setFieldError(
-        'loginIdentifier',
-        'Nhập email hợp lệ hoặc số điện thoại Việt Nam (VD: 0912345678).'
-      );
-      setErrorMessage('Định dạng email hoặc số điện thoại chưa đúng.');
+    const emailErr = validateEmailRule(trimmed);
+    if (emailErr) {
+      setFieldError('loginIdentifier', emailErr);
+      setErrorMessage(emailErr);
       return;
     }
     if (!password) {
@@ -378,7 +375,7 @@ export default function LoginScreen() {
     setIsSubmitting(true);
     resetMessages();
     try {
-      await signIn(trimmed, password);
+      await signIn(trimmed.toLowerCase(), password);
       triggerHaptic(30);
       showToast({
         message: 'Đăng nhập thành công! Chào mừng trở lại.',
@@ -1240,26 +1237,25 @@ export default function LoginScreen() {
                 ) : mode === 'signIn' ? (
                   <View style={styles.formCard}>
                     <View style={styles.fieldGroup}>
-                      <Text style={styles.label}>Email hoặc số điện thoại *</Text>
+                      <Text style={styles.label}>Địa chỉ Email *</Text>
                       <View
                         style={[
                           styles.inputShell,
                           fieldErrors.loginIdentifier ? styles.inputShellError : null,
                         ]}
                       >
-                        <Ionicons name="person-circle-outline" size={20} color={branding.colors.mutedText} />
+                        <Ionicons name="mail-outline" size={20} color={branding.colors.mutedText} />
                         <TextInput
-                          accessibilityLabel="Email hoặc số điện thoại"
+                          accessibilityLabel="Địa chỉ Email"
                           autoCapitalize="none"
-                          autoComplete="username"
+                          autoComplete="email"
                           keyboardType="email-address"
+                          multiline={false}
+                          numberOfLines={1}
                           onBlur={() => {
                             const v = loginIdentifier.trim();
-                            if (v && !v.includes('@') && !normalizeVietnamPhone(v)) {
-                              setFieldError(
-                                'loginIdentifier',
-                                'Nhập email hợp lệ hoặc số điện thoại Việt Nam.'
-                              );
+                            if (v) {
+                              setFieldError('loginIdentifier', validateEmailRule(v));
                             }
                           }}
                           onChangeText={(text) => {
@@ -1267,11 +1263,12 @@ export default function LoginScreen() {
                             setFieldError('loginIdentifier', null);
                           }}
                           onSubmitEditing={() => loginPasswordRef.current?.focus()}
-                          placeholder="email@example.com hoặc 0912345678"
+                          placeholder="name@example.com"
                           placeholderTextColor="#8A9695"
                           returnKeyType="next"
                           selectionColor={branding.colors.primary}
                           style={styles.input}
+                          textContentType="emailAddress"
                           value={loginIdentifier}
                         />
                       </View>
@@ -2208,6 +2205,7 @@ const styles = StyleSheet.create({
   input: {
     color: '#0F172A',
     flex: 1,
+    minWidth: 0,
     fontSize: 14,
     paddingLeft: 10,
     paddingVertical: 10,
