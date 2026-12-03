@@ -6,11 +6,10 @@ import {
   ActivityIndicator,
   Alert,
   StyleSheet,
-  Text,
-  TextInput,
   TouchableOpacity,
   View,
 } from 'react-native';
+import { Text, TextInput } from '@/shared/ui/AppText';
 
 import { useAuth } from '@/features/auth';
 import { ApiError, AuthenticationRequiredError } from '@/shared/api/client';

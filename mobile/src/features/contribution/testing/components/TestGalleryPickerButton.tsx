@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, Pressable, StyleSheet, View } from 'react-native';
+import { Text } from '@/shared/ui/AppText';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import type { CapturedContributionMedia } from '@/entities/contribution';
 import { validateCapturedMedia } from '../../lib/verificationEngine';

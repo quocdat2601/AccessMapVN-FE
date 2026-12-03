@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Animated, Easing, StyleSheet, Text, View } from 'react-native';
+import { Animated, Easing, StyleSheet, View } from 'react-native';
+import { Text } from '@/shared/ui/AppText';
 import Svg, { Circle } from 'react-native-svg';
 
 export interface ScoreMeterRingProps {

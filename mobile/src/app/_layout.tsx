@@ -8,7 +8,7 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { AuthProvider } from '@/features/auth';
 import { AccessibilityProvider, useAccessibility } from '@/features/accessibility';
 import { NotificationBootstrap } from '@/features/notifications';
-import { applyGlobalTypographyDefaults, FONT_FAMILIES } from '@/shared/theme';
+import { FONT_FAMILIES } from '@/shared/theme';
 import { ToastProvider } from '@/shared/ui/ToastProvider';
 
 void SplashScreen.preventAutoHideAsync().catch(() => {});
@@ -21,6 +21,7 @@ function RootStackNavigator() {
     <Stack
       screenOptions={{
         headerShown: false,
+        headerTitleStyle: { fontFamily: FONT_FAMILIES.semiBold },
         animation: reduceMotion ? 'none' : 'slide_from_right',
         animationDuration: reduceMotion ? 0 : 240,
       }}
@@ -76,9 +77,6 @@ export default function RootLayout() {
   });
 
   useEffect(() => {
-    if (fontsLoaded) {
-      applyGlobalTypographyDefaults();
-    }
     if (fontsLoaded || fontError) {
       void SplashScreen.hideAsync().catch(() => {});
     }

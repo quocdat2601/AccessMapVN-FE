@@ -10,9 +10,9 @@ import {
   Platform,
   Pressable,
   StyleSheet,
-  Text,
   View,
 } from 'react-native';
+import { Text } from '@/shared/ui/AppText';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { CameraHeader } from '../components/camera/CameraHeader';
 import { CameraStatusOverlay } from '../components/camera/CameraStatusOverlay';

@@ -1,4 +1,5 @@
-import { StyleSheet, Text } from 'react-native';
+import { StyleSheet } from 'react-native';
+import { Text } from '@/shared/ui/AppText';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 export default function HomeScreen() {

@@ -6,9 +6,9 @@ import {
   Image,
   LayoutChangeEvent,
   StyleSheet,
-  Text,
   View,
 } from 'react-native';
+import { AnimatedAppText, Text } from '@/shared/ui/AppText';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -329,7 +329,7 @@ export default function IntroScreen() {
                   />
                 </Animated.View>
               </View>
-              <Animated.Text
+              <AnimatedAppText
                 accessibilityRole="header"
                 style={[
                   styles.brandName,
@@ -338,16 +338,16 @@ export default function IntroScreen() {
               >
                 {brandPrefix}
                 {brandSuffix ? <Text style={styles.brandSuffix}> {brandSuffix}</Text> : null}
-              </Animated.Text>
+              </AnimatedAppText>
             </View>
-            <Animated.Text
+            <AnimatedAppText
               style={[
                 styles.tagline,
                 { opacity: brandOpacity, transform: [{ translateY: brandTranslateY }] },
               ]}
             >
               {branding.tagline}
-            </Animated.Text>
+            </AnimatedAppText>
           </View>
 
           {/* Illustration stage */}
@@ -422,22 +422,22 @@ export default function IntroScreen() {
 
           {/* Copy */}
           <View style={styles.copy}>
-            <Animated.Text
+            <AnimatedAppText
               style={[
                 styles.title,
                 { opacity: titleOpacity, transform: [{ translateY: titleTranslateY }] },
               ]}
             >
               Khám phá những địa điểm{'\n'}thân thiện với bạn
-            </Animated.Text>
-            <Animated.Text
+            </AnimatedAppText>
+            <AnimatedAppText
               style={[
                 styles.body,
                 { opacity: bodyOpacity, transform: [{ translateY: bodyTranslateY }] },
               ]}
             >
               Tìm kiếm, đóng góp và cùng xây dựng{'\n'}một cộng đồng dễ tiếp cận hơn.
-            </Animated.Text>
+            </AnimatedAppText>
 
             <Animated.View
               accessibilityElementsHidden

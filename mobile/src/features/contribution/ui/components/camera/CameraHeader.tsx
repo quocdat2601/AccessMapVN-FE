@@ -1,5 +1,6 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { Pressable, Text, View } from 'react-native';
+import { Pressable, View } from 'react-native';
+import { Text } from '@/shared/ui/AppText';
 import { styles } from './CameraHeader.styles';
 
 interface CameraHeaderProps {

@@ -1,6 +1,7 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useEffect, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
+import { Text } from '@/shared/ui/AppText';
 import type { GpsSnapshot } from '@/entities/contribution';
 import { styles } from './CameraStatusOverlay.styles';
 
