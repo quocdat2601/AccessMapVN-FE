@@ -760,30 +760,53 @@ export function FinalScorecardScreen({
           <>
             {/* Top Hero: Spec-aligned Pre-Submit Readiness */}
             {(() => {
+              const isVideoMedia = media.type === 'video';
+              const isBelowReadinessThreshold =
+                matrixResult.status === 'AwaitingMoreInfo' || overallScore < 60;
               const hasReadinessWarning =
-                Boolean(qualityWarning) || selectedTagKeys.length === 0 || !spatialValid;
+                Boolean(qualityWarning) ||
+                selectedTagKeys.length === 0 ||
+                !spatialValid ||
+                isBelowReadinessThreshold;
+              const showRetakeCta =
+                Boolean(qualityWarning) ||
+                (isBelowReadinessThreshold && selectedTagKeys.length > 0 && spatialValid);
               const readinessBadgeText =
                 selectedTagKeys.length === 0
                   ? 'Chưa chọn đặc điểm'
                   : qualityWarning
-                    ? 'Ảnh cần kiểm tra lại'
+                    ? isVideoMedia
+                      ? 'Video cần kiểm tra lại'
+                      : 'Ảnh cần kiểm tra lại'
                     : !spatialValid
                       ? 'Vị trí GPS bị lệch'
-                      : flow === 'report'
-                        ? 'Sẵn sàng đính kèm báo cáo'
-                        : 'Sẵn sàng gửi kiểm duyệt';
+                      : isBelowReadinessThreshold
+                        ? 'Minh chứng chưa rõ'
+                        : flow === 'report'
+                          ? 'Sẵn sàng đính kèm báo cáo'
+                          : 'Sẵn sàng gửi kiểm duyệt';
               const readinessDesc = qualityWarning
                 ? qualityWarning
                 : selectedTagKeys.length === 0
                   ? 'Bạn chưa chọn đặc điểm tiếp cận nào ở Bước 2. Nên quay lại chọn ít nhất 1 đặc điểm trước khi gửi.'
                   : !spatialValid
-                    ? `Vị trí thiết bị đang cách địa điểm ${spatialDistanceMeters ?? '> 50'}m (vượt bán kính 50m). Nên chọn lại đúng vị trí hoặc chụp gần lối vào hơn trước khi gửi.`
-                    : flow === 'report'
-                      ? 'Minh chứng đã sẵn sàng để đính kèm vào báo cáo sai lệch thông tin tiếp cận.'
-                      : 'Hồ sơ đã sẵn sàng. Điểm tin cậy chính thức sẽ được hệ thống AI máy chủ thẩm định sau khi gửi để kiểm duyệt viên xét duyệt.';
+                    ? `Vị trí thiết bị đang cách địa điểm ${spatialDistanceMeters ?? '> 30'}m (vượt bán kính 30m). Nên chọn lại đúng vị trí hoặc chụp gần lối vào hơn trước khi gửi.`
+                    : isBelowReadinessThreshold
+                      ? statusDescription ||
+                        (isVideoMedia
+                          ? 'Video chưa thể hiện rõ đặc điểm bạn đã chọn. Bạn nên quay lại góc rõ hơn hoặc vẫn có thể gửi để kiểm duyệt viên xem xét.'
+                          : 'Ảnh chưa thể hiện rõ đặc điểm bạn đã chọn. Bạn nên chụp lại góc rõ hơn hoặc vẫn có thể gửi để kiểm duyệt viên xem xét.')
+                      : flow === 'report'
+                        ? 'Minh chứng đã sẵn sàng để đính kèm vào báo cáo sai lệch thông tin tiếp cận.'
+                        : 'Hồ sơ đã sẵn sàng. Điểm tin cậy chính thức sẽ được hệ thống AI máy chủ thẩm định sau khi gửi để kiểm duyệt viên xét duyệt.';
+              const retakeLabel = isVideoMedia ? 'Quay lại video rõ hơn' : 'Chụp lại ảnh rõ hơn';
 
               return (
-                <View style={styles.heroCard}>
+                <View
+                  style={styles.heroCard}
+                  accessibilityRole={hasReadinessWarning ? 'alert' : undefined}
+                  accessibilityLiveRegion={hasReadinessWarning ? 'polite' : undefined}
+                >
                   <View
                     style={[
                       styles.readinessIconWrap,
@@ -831,16 +854,16 @@ export function FinalScorecardScreen({
 
                   <Text style={styles.statusDescription}>{readinessDesc}</Text>
 
-                  {qualityWarning ? (
+                  {showRetakeCta ? (
                     <Pressable
                       style={({ pressed }) => [styles.readinessRetakeBtn, pressed && styles.pressed]}
                       onPress={onRetakeOrReset}
                       hitSlop={8}
                       accessibilityRole="button"
-                      accessibilityLabel="Chụp lại ảnh rõ hơn"
+                      accessibilityLabel={retakeLabel}
                     >
                       <MaterialCommunityIcons name="camera-retake-outline" size={16} color="#92400e" />
-                      <Text style={styles.readinessRetakeText}>Chụp lại ảnh rõ hơn</Text>
+                      <Text style={styles.readinessRetakeText}>{retakeLabel}</Text>
                     </Pressable>
                   ) : null}
                 </View>

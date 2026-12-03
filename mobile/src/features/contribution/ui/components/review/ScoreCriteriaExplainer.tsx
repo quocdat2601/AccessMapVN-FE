@@ -101,7 +101,7 @@ export function ScoreCriteriaExplainer({
                 </Text>
               </View>
               <Text style={styles.pillarDesc}>
-                Tọa độ lúc ghi nhận phải nằm trong bán kính 50m (có bù sai số GPS và công trình lớn) để đảm bảo khảo sát tại chỗ.
+                Tọa độ lúc ghi nhận phải nằm trong bán kính 30m (có bù sai số GPS và công trình lớn) để đảm bảo khảo sát tại chỗ.
               </Text>
             </View>
           </View>

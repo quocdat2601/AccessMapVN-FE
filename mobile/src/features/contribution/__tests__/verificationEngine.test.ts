@@ -83,14 +83,14 @@ export function runVerificationEngineTests() {
     console.log('  ✅ Test Case 3: Overall Score < 60% -> AwaitingMoreInfo (PASSED)');
   }
 
-  // Test Case 4: Khoảng cách GPS > 50m -> Gắn cờ vi phạm ranh giới thực địa (spatialValid = false)
+  // Test Case 4: Khoảng cách GPS > 30m -> Gắn cờ vi phạm ranh giới thực địa (spatialValid = false)
   {
     // Khoảng cách giữa 2 điểm lệch xa ~250m
     const coordUser = { latitude: 10.7736, longitude: 106.7011 };
     const coordPoi = { latitude: 10.7758, longitude: 106.7025 };
 
     const distance = calculateHaversineDistanceMeters(coordUser, coordPoi);
-    assert.ok(distance > 50, `Expected distance > 50m, got ${distance}m`);
+    assert.ok(distance > 30, `Expected distance > 30m, got ${distance}m`);
 
     const input: VerificationMatrixInput = {
       cvConfidence: 0.95,
@@ -102,21 +102,21 @@ export function runVerificationEngineTests() {
 
     const result = evaluateVerificationMatrix(input);
     assert.strictEqual(result.spatialValid, false);
-    assert.ok(result.spatialDistanceMeters! > 50);
-    // Khi vi phạm ranh giới GPS > 50m, theo BR-13 điểm bị giới hạn <= 75% và không đạt Đủ điều kiện gửi duyệt
+    assert.ok(result.spatialDistanceMeters! > 30);
+    // Khi vi phạm ranh giới GPS > 30m, theo BR-13 điểm bị giới hạn <= 75% và không đạt Đủ điều kiện gửi duyệt
     assert.ok(result.overallScore <= 75);
     assert.strictEqual(result.status, 'PendingModeration');
     assert.notStrictEqual(result.statusLabel, 'Đủ điều kiện gửi duyệt');
-    console.log(`  ✅ Test Case 4: Distance ${distance}m > 50m -> spatialValid = false (PASSED)`);
+    console.log(`  ✅ Test Case 4: Distance ${distance}m > 30m -> spatialValid = false (PASSED)`);
   }
 
-  // Test Case 4B: Distance = 55m với sai số GPS accuracy ±15m -> Dung sai hợp lệ (spatialValid = true)
+  // Test Case 4B: Distance ~39m với sai số GPS accuracy ±15m -> Dung sai hợp lệ (spatialValid = true)
   {
     const coordUser = { latitude: 10.7736, longitude: 106.7011, accuracy: 15 };
-    const coordPoi = { latitude: 10.7741, longitude: 106.7011 };
+    const coordPoi = { latitude: 10.77395, longitude: 106.7011 };
 
     const distance = calculateHaversineDistanceMeters(coordUser, coordPoi);
-    assert.ok(distance >= 50 && distance <= 65, `Expected distance ~55m, got ${distance}m`);
+    assert.ok(distance >= 32 && distance <= 45, `Expected distance ~39m, got ${distance}m`);
 
     const input: VerificationMatrixInput = {
       cvConfidence: 0.95,

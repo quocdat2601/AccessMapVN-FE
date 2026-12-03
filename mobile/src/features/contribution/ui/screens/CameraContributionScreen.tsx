@@ -101,6 +101,7 @@ function ActiveCameraContributionScreen() {
   const cameraRef = useRef<any>(null);
   const requestedInitialPermissions = useRef(false);
   const recordingStartedAt = useRef<number | null>(null);
+  const lastBackPressAtRef = useRef(0);
   const mounted = useRef(true);
 
   // Target Location State (shared across Camera, TagReview, and FinalScorecard)
@@ -304,10 +305,17 @@ function ActiveCameraContributionScreen() {
   }, [isRecording]);
 
   const handleBack = useCallback(() => {
+    const now = Date.now();
+    if (now - lastBackPressAtRef.current < 400) return;
+    lastBackPressAtRef.current = now;
     if (isRecording) cameraRef.current?.stopRecording();
-    if (router.canGoBack()) {
-      router.back();
-    } else {
+    try {
+      if (router.canGoBack()) {
+        router.back();
+      } else {
+        router.replace('/map');
+      }
+    } catch {
       router.replace('/map');
     }
   }, [isRecording, router]);
@@ -783,8 +791,15 @@ function CameraFallbackScreen() {
       <Pressable
         style={styles.backBtn}
         onPress={() => {
-          if (router.canGoBack()) router.back();
-          else router.replace('/map');
+          try {
+            if (router.canGoBack()) {
+              router.back();
+            } else {
+              router.replace('/map');
+            }
+          } catch {
+            router.replace('/map');
+          }
         }}
       >
         <Text style={styles.backBtnText}>Quay lại Bản đồ</Text>

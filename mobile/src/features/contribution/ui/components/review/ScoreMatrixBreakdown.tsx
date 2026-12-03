@@ -67,9 +67,9 @@ export function ScoreMatrixBreakdown({
             </Text>
             <Text style={styles.evidenceSub}>
               {computerVision.score >= 80
-                ? `${isVideo ? 'Video' : 'Ảnh'} rõ nét, nhận diện tốt tiện ích đã chọn (${computerVision.score}%)`
+                ? `${isVideo ? 'Video' : 'Ảnh'} rõ nét, nhận diện tốt tiện ích đã chọn`
                 : computerVision.score > 0
-                ? `Nhận diện được đặc trưng tiện ích trong ${isVideo ? 'video' : 'ảnh'} (${computerVision.score}%)`
+                ? `Nhận diện được đặc trưng tiện ích trong ${isVideo ? 'video' : 'ảnh'}`
                 : `Chưa phát hiện rõ tiện ích trong ${isVideo ? 'video' : 'ảnh'}`}
             </Text>
           </View>
@@ -103,10 +103,10 @@ export function ScoreMatrixBreakdown({
                 ? spatialValid
                   ? spatialDistanceMeters === 0
                     ? 'Khớp tọa độ tại chỗ (0m)'
-                    : spatialDistanceMeters <= 50
+                    : spatialDistanceMeters <= 30
                     ? `Khớp với vị trí thực tế (cách ${spatialDistanceMeters}m)`
                     : `Khớp thực địa (cách ${spatialDistanceMeters}m, trong sai số GPS)`
-                  : `Cách địa điểm ${spatialDistanceMeters}m (Vượt quá bán kính 50m)`
+                  : `Cách địa điểm ${spatialDistanceMeters}m (Vượt quá bán kính 30m)`
                 : 'Đã xác thực tọa độ'}
             </Text>
           </View>

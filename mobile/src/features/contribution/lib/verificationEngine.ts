@@ -115,7 +115,7 @@ export function calculateHaversineDistanceMeters(
 
 /**
  * Evaluates the full multi-modal verification matrix combining Computer Vision,
- * NLP context notes, Spatial Proximity Geofence (<= 50m), and QCVN 10:2024/BXD Persona fits.
+ * NLP context notes, Spatial Proximity Geofence (<= 30m), and QCVN 10:2024/BXD Persona fits.
  */
 export function evaluateVerificationMatrix(
   input: VerificationMatrixInput
@@ -156,7 +156,7 @@ export function evaluateVerificationMatrix(
     const accuracyMargin = input.contributorCoords.accuracy
       ? Math.min(30, Math.max(0, Math.round(input.contributorCoords.accuracy)))
       : 0;
-    const allowedRadius = input.allowedRadiusMeters && input.allowedRadiusMeters > 0 ? input.allowedRadiusMeters : 50;
+    const allowedRadius = input.allowedRadiusMeters && input.allowedRadiusMeters > 0 ? input.allowedRadiusMeters : 30;
 
     // Large venues (malls, supermarkets, hospitals, parks, transit stations) suffer from indoor drift
     const isLargeVenue =
@@ -186,7 +186,7 @@ export function evaluateVerificationMatrix(
     cvRawScore * cvWeight + spatialScore * spatialWeight + nlpScore * nlpWeight
   );
 
-  // BR-13 Penalty: If spatial distance exceeds 50m, enforce maximum threshold of 75%
+  // BR-13 Penalty: If spatial distance exceeds 30m, enforce maximum threshold of 75%
   if (!spatialValid) {
     overallScore = Math.min(overallScore, 75);
   }
