@@ -60,7 +60,7 @@ export type CriterionKey =
 
 export const CRITERION_LABELS: Record<CriterionKey, string> = {
   stepFree: 'Lối đi không bậc',
-  wideEntrance: 'Lối vào rộng >90cm',
+  wideEntrance: 'Lối vào rộng (>= 90 cm)',
   ramp: 'Ram dốc',
   elevatorMode: 'Thang máy',
   restroomMode: 'Nhà vệ sinh tiếp cận',
@@ -101,43 +101,43 @@ export const PRESET_CONFIGS: Record<
   wheelchair: {
     label: 'Xe lăn',
     criteria: {
-      stepFree: 'required',
+      stepFree: 'none',
       wideEntrance: 'required',
       ramp: 'required',
       elevatorMode: 'required',
       restroomMode: 'preferred',
-      parking: 'preferred',
+      parking: 'none',
       tactile: 'none',
     },
   },
   limited_mobility: {
     label: 'Hạn chế vận động',
     criteria: {
-      stepFree: 'required',
+      stepFree: 'none',
       wideEntrance: 'preferred',
       ramp: 'required',
       elevatorMode: 'preferred',
       restroomMode: 'preferred',
-      parking: 'preferred',
+      parking: 'none',
       tactile: 'none',
     },
   },
   elderly: {
     label: 'Người cao tuổi',
     criteria: {
-      stepFree: 'preferred',
+      stepFree: 'none',
       wideEntrance: 'none',
       ramp: 'preferred',
       elevatorMode: 'required',
       restroomMode: 'required',
-      parking: 'preferred',
+      parking: 'none',
       tactile: 'none',
     },
   },
   stroller: {
     label: 'Xe đẩy em bé',
     criteria: {
-      stepFree: 'required',
+      stepFree: 'none',
       wideEntrance: 'required',
       ramp: 'required',
       elevatorMode: 'preferred',
@@ -149,19 +149,17 @@ export const PRESET_CONFIGS: Record<
 };
 
 export function syncLegacyFlags(state: AccessibilityFilterState): AccessibilityFilterState {
-  const stepFree = state.stepFree ?? 'none';
   const wideEntrance = state.wideEntrance ?? 'none';
   const ramp = state.ramp ?? 'none';
   const elevatorMode = state.elevatorMode ?? 'none';
   const restroomMode = state.restroomMode ?? 'none';
-  const tactile = state.tactile ?? 'none';
 
   return {
     ...state,
-    wheelchair: ramp === 'required' || stepFree === 'required' || wideEntrance === 'required',
+    wheelchair: ramp === 'required' || wideEntrance === 'required',
     elevator: elevatorMode === 'required',
     restroom: restroomMode === 'required',
-    tactilePaving: tactile === 'required',
+    tactilePaving: false,
   };
 }
 
@@ -172,24 +170,27 @@ export function normalizeAccessibilityFilters(
   const merged: AccessibilityFilterState = {
     ...DEFAULT_ACCESSIBILITY_FILTERS,
     ...raw,
+    stepFree: 'none',
+    parking: 'none',
+    tactile: 'none',
+    tactilePaving: false,
+    companion: 'alone',
+    targetFloor: '',
   };
 
-  // Migrate legacy boolean-only saved filters if advanced fields were not set
+  // Migrate legacy boolean-only saved filters if canonical fields were not set
   if (
-    merged.stepFree === 'none' &&
+    merged.wideEntrance === 'none' &&
     merged.ramp === 'none' &&
     merged.elevatorMode === 'none' &&
-    merged.restroomMode === 'none' &&
-    merged.tactile === 'none'
+    merged.restroomMode === 'none'
   ) {
     if (raw.wheelchair) {
       merged.ramp = 'required';
-      merged.stepFree = 'required';
       merged.wideEntrance = 'preferred';
     }
     if (raw.elevator) merged.elevatorMode = 'required';
     if (raw.restroom) merged.restroomMode = 'required';
-    if (raw.tactilePaving) merged.tactile = 'required';
   }
 
   return syncLegacyFlags(merged);
@@ -199,15 +200,7 @@ export function getSelectedCriteriaList(
   filters: AccessibilityFilterState
 ): { key: CriterionKey; label: string; level: CriterionLevel }[] {
   const normalized = normalizeAccessibilityFilters(filters);
-  const keys: CriterionKey[] = [
-    'stepFree',
-    'wideEntrance',
-    'ramp',
-    'elevatorMode',
-    'restroomMode',
-    'parking',
-    'tactile',
-  ];
+  const keys: CriterionKey[] = ['wideEntrance', 'ramp', 'elevatorMode', 'restroomMode'];
   const result: { key: CriterionKey; label: string; level: CriterionLevel }[] = [];
   for (const key of keys) {
     const level = normalized[key] ?? 'none';
@@ -219,9 +212,7 @@ export function getSelectedCriteriaList(
 }
 
 export function countActiveAccessibilityFilters(filters: AccessibilityFilterState): number {
-  const criteriaCount = getSelectedCriteriaList(filters).length;
-  const hasFloor = Boolean(filters.targetFloor && filters.targetFloor.trim().length > 0);
-  return criteriaCount + (hasFloor ? 1 : 0);
+  return getSelectedCriteriaList(filters).length;
 }
 
 function checkPlaceCriterion(place: PlaceDto, key: CriterionKey): boolean {
@@ -283,9 +274,6 @@ export function toBackendDiscoveryCriteria(
     }
   }
 
-  const parsedFloor = normalized.targetFloor ? parseInt(normalized.targetFloor.trim(), 10) : NaN;
-  const requestedFloor = !Number.isNaN(parsedFloor) && parsedFloor >= 1 ? parsedFloor : null;
-
   return {
     requiredFeatures: Array.from(requiredSet).map((featureType) => ({
       featureType,
@@ -295,8 +283,8 @@ export function toBackendDiscoveryCriteria(
       featureType,
       desiredStatus: 'Available',
     })),
-    travelingAlone: normalized.companion === 'assisted' ? false : true,
-    requestedFloor,
+    travelingAlone: true,
+    requestedFloor: null,
   };
 }
 
@@ -308,7 +296,6 @@ export function filterAndSortPlacesByAccessibility(
   const selected = getSelectedCriteriaList(normalized);
   const requiredCriteria = selected.filter((c) => c.level === 'required');
   const preferredCriteria = selected.filter((c) => c.level === 'preferred');
-  const floorNum = normalized.targetFloor ? parseInt(normalized.targetFloor.trim(), 10) : NaN;
 
   const filtered = places.filter((place) => {
     const hasBackendDecision =
@@ -320,25 +307,11 @@ export function filterAndSortPlacesByAccessibility(
       if (place.matching_label !== 'IndependentAccess') {
         return false;
       }
-      // Also enforce client-only criteria (stepFree, parking, tactile) that backend matching does not evaluate
-      for (const req of requiredCriteria) {
-        if (!BACKEND_DISCOVERY_FEATURE_MAP[req.key] && !checkPlaceCriterion(place, req.key)) {
-          return false;
-        }
-      }
     } else {
       for (const req of requiredCriteria) {
         if (!checkPlaceCriterion(place, req.key)) {
           return false;
         }
-      }
-    }
-
-    if (!isNaN(floorNum) && floorNum >= 2) {
-      const hasElevator = Boolean(place.has_elevator || place.has_accessible_elevator);
-      if (!hasElevator) return false;
-      if (place.floor_level != null && place.floor_level > 1 && place.floor_level < floorNum) {
-        return false;
       }
     }
 

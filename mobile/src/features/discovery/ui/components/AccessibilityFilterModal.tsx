@@ -5,17 +5,15 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
-  Text,
-  TextInput,
   TouchableOpacity,
   useWindowDimensions,
   View,
 } from 'react-native';
+import { Text } from '@/shared/ui/AppText';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   CRITERION_CANONICAL_FEATURE_TYPE,
-  CRITERION_LABELS,
   DEFAULT_ACCESSIBILITY_FILTERS,
   PRESET_CONFIGS,
   countActiveAccessibilityFilters,
@@ -47,6 +45,7 @@ export {
 
 interface AccessibilityFilterModalProps {
   visible: boolean;
+  mode?: 'search' | 'profile';
   currentFilters: AccessibilityFilterState;
   onApply: (filters: AccessibilityFilterState) => void;
   onSaveDefault?: (filters: AccessibilityFilterState) => void;
@@ -64,16 +63,9 @@ interface CriterionItemDef {
 
 const GROUP_1_ITEMS: CriterionItemDef[] = [
   {
-    key: 'stepFree',
-    title: 'Lối đi không bậc',
-    description: 'Hạn chế phải vượt bậc trên lối đi hoặc phạm vi được ghi nhận.',
-    icon: 'walk',
-    iconFamily: 'mci',
-  },
-  {
     key: 'wideEntrance',
     title: 'Lối vào rộng',
-    description: 'Có thông tin đã xác minh về độ rộng cửa/lối vào (>80 cm).',
+    description: 'Có thông tin đã xác minh về độ rộng cửa/lối vào (>= 90 cm).',
     icon: 'door-open',
     iconFamily: 'mci',
   },
@@ -101,23 +93,18 @@ const GROUP_2_ITEMS: CriterionItemDef[] = [
     icon: 'human-male-female',
     iconFamily: 'mci',
   },
-  {
-    key: 'parking',
-    title: 'Chỗ đỗ xe tiếp cận',
-    description: 'Có chỗ đỗ xe tiếp cận rộng rãi được ghi nhận gần lối vào.',
-    icon: 'parking',
-    iconFamily: 'mci',
-  },
 ];
 
 export function AccessibilityFilterModal({
   visible,
+  mode = 'search',
   currentFilters,
   onApply,
   onSaveDefault,
   isSavingDefault = false,
   onClose,
 }: AccessibilityFilterModalProps) {
+  const isProfileMode = mode === 'profile';
   const insets = useSafeAreaInsets();
   const { height: windowHeight } = useWindowDimensions();
   const [draft, setDraft] = useState<AccessibilityFilterState>(() =>
@@ -159,7 +146,7 @@ export function AccessibilityFilterModal({
   };
 
   const handleApply = () => {
-    onApply(syncLegacyFlags({ ...draft, tactile: 'none', tactilePaving: false }));
+    onApply(normalizeAccessibilityFilters(draft));
     onClose();
   };
 
@@ -213,6 +200,8 @@ export function AccessibilityFilterModal({
                   isSelected && seg.id === 'required' && styles.segmentBtnActiveRequired,
                 ]}
                 onPress={() => setCriterionLevel(item.key, seg.id)}
+                accessibilityRole="button"
+                accessibilityState={{ selected: isSelected }}
                 delayPressIn={50}
                 activeOpacity={0.8}
               >
@@ -269,17 +258,19 @@ export function AccessibilityFilterModal({
               >
                 <Ionicons name="arrow-back" size={20} color="#0F172A" />
               </TouchableOpacity>
-              <Text style={styles.headerTitle}>Bộ Lọc Tiếp Cận</Text>
+              <Text style={styles.headerTitle}>
+                {isProfileMode ? 'Hồ Sơ Tiếp Cận' : 'Bộ Lọc Tiếp Cận'}
+              </Text>
             </View>
 
             <View style={styles.headerRight}>
               <TouchableOpacity onPress={handleReset} hitSlop={8}>
                 <Text style={styles.resetHeaderText}>Đặt lại</Text>
               </TouchableOpacity>
-              {onSaveDefault && (
+              {!isProfileMode && onSaveDefault && (
                 <TouchableOpacity
                   style={styles.saveProfileCircleBtn}
-                  onPress={() => onSaveDefault(syncLegacyFlags(draft))}
+                  onPress={() => onSaveDefault(normalizeAccessibilityFilters(draft))}
                   disabled={isSavingDefault}
                   accessibilityLabel="Lưu làm hồ sơ mặc định"
                 >
@@ -313,7 +304,9 @@ export function AccessibilityFilterModal({
                   <Text style={styles.introTitle}>Tìm địa điểm phù hợp với bạn</Text>
                 </View>
                 <Text style={styles.introSubtitle}>
-                  Chọn những điều kiện tiếp cận quan trọng cho lần tìm kiếm này. Bạn có thể thay đổi từng tiêu chí bất cứ lúc nào.
+                  {isProfileMode
+                    ? 'Chọn những điều kiện tiếp cận mặc định cho hồ sơ cá nhân. Bạn có thể thay đổi bất cứ lúc nào.'
+                    : 'Chọn những điều kiện tiếp cận quan trọng cho lần tìm kiếm này. Bạn có thể thay đổi từng tiêu chí bất cứ lúc nào.'}
                 </Text>
 
                 <View style={styles.infoCalloutBox}>
@@ -370,6 +363,8 @@ export function AccessibilityFilterModal({
                       key={item.id}
                       style={[styles.presetCard, isSelected && styles.presetCardActive]}
                       onPress={() => selectPreset(item.id)}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: isSelected }}
                       activeOpacity={0.82}
                     >
                       <View
@@ -402,6 +397,8 @@ export function AccessibilityFilterModal({
                   (draft.preset === 'none' || !draft.preset) && styles.noPresetBannerActive,
                 ]}
                 onPress={() => selectPreset('none')}
+                accessibilityRole="button"
+                accessibilityState={{ selected: draft.preset === 'none' || !draft.preset }}
                 activeOpacity={0.85}
               >
                 <View style={styles.noPresetIconCircle}>
@@ -506,121 +503,61 @@ export function AccessibilityFilterModal({
                   </View>
                   <View style={styles.groupList}>{GROUP_2_ITEMS.map(renderCriterionCard)}</View>
                 </View>
-
-                {/* Bối cảnh di chuyển */}
-                <View style={styles.sectionBlock}>
-                  <Text style={styles.sectionTitle}>Bối cảnh di chuyển</Text>
-                  <Text style={styles.sectionSub}>
-                    Thông tin này chỉ áp dụng cho lần tìm kiếm hiện tại.
-                  </Text>
-                  <View style={styles.companionRow}>
-                    <TouchableOpacity
-                      style={[
-                        styles.companionBtn,
-                        (draft.companion ?? 'alone') === 'alone' && styles.companionBtnActive,
-                      ]}
-                      onPress={() => setDraft((prev) => ({ ...prev, companion: 'alone' }))}
-                      activeOpacity={0.82}
-                    >
-                      <Ionicons
-                        name="person-outline"
-                        size={17}
-                        color={(draft.companion ?? 'alone') === 'alone' ? '#004F58' : '#475569'}
-                      />
-                      <Text
-                        style={[
-                          styles.companionBtnText,
-                          (draft.companion ?? 'alone') === 'alone' && styles.companionBtnTextActive,
-                        ]}
-                      >
-                        Đi một mình
-                      </Text>
-                    </TouchableOpacity>
-
-                    <TouchableOpacity
-                      style={[
-                        styles.companionBtn,
-                        draft.companion === 'assisted' && styles.companionBtnActive,
-                      ]}
-                      onPress={() => setDraft((prev) => ({ ...prev, companion: 'assisted' }))}
-                      activeOpacity={0.82}
-                    >
-                      <Ionicons
-                        name="people-outline"
-                        size={18}
-                        color={draft.companion === 'assisted' ? '#004F58' : '#475569'}
-                      />
-                      <Text
-                        style={[
-                          styles.companionBtnText,
-                          draft.companion === 'assisted' && styles.companionBtnTextActive,
-                        ]}
-                      >
-                        Có người hỗ trợ
-                      </Text>
-                    </TouchableOpacity>
-                  </View>
-                </View>
-
-                {/* Tầng cần đến */}
-                <View style={styles.sectionBlock}>
-                  <Text style={styles.sectionTitle}>Tầng cần đến</Text>
-                  <Text style={styles.sectionSub}>
-                    Lọc địa điểm có lối tiếp cận tương thích với tầng mục tiêu.
-                  </Text>
-                  <Text style={styles.inputLabel}>Tầng cần đến (không bắt buộc)</Text>
-                  <View style={styles.floorInputBox}>
-                    <MaterialCommunityIcons name="stairs" size={18} color="#006874" />
-                    <TextInput
-                      style={styles.floorInput}
-                      value={draft.targetFloor ?? ''}
-                      onChangeText={(txt) =>
-                        setDraft((prev) => ({ ...prev, targetFloor: txt.replace(/[^0-9]/g, '') }))
-                      }
-                      placeholder="Nhập tầng, ví dụ 2"
-                      placeholderTextColor="#94A3B8"
-                      keyboardType="number-pad"
-                      maxLength={2}
-                    />
-                  </View>
-                </View>
               </>
             )}
 
             {/* Summary & Save Default Banner */}
-            <View style={styles.summaryBanner}>
-              <Ionicons name="refresh-circle-outline" size={18} color="#006874" />
-              <Text style={styles.summaryBannerText}>Bộ lọc áp dụng cho lần tìm kiếm này.</Text>
-              <Text style={styles.summaryBannerCount}>{activeCount} tiêu chí đã chọn</Text>
-            </View>
+            {!isProfileMode && (
+              <>
+                <View style={styles.summaryBanner}>
+                  <Ionicons name="refresh-circle-outline" size={18} color="#006874" />
+                  <Text style={styles.summaryBannerText}>Bộ lọc áp dụng cho lần tìm kiếm này.</Text>
+                  <Text style={styles.summaryBannerCount}>{activeCount} tiêu chí đã chọn</Text>
+                </View>
 
-            {onSaveDefault && (
-              <TouchableOpacity
-                style={styles.saveDefaultLinkBtn}
-                onPress={() => onSaveDefault(syncLegacyFlags(draft))}
-                disabled={isSavingDefault}
-                activeOpacity={0.78}
-              >
-                <Ionicons name="bookmark-outline" size={15} color="#006874" />
-                <Text style={styles.saveDefaultLinkText}>
-                  {isSavingDefault
-                    ? 'Đang lưu làm hồ sơ mặc định...'
-                    : 'Lưu bộ tiêu chí này vào Hồ sơ tiếp cận cá nhân'}
-                </Text>
-              </TouchableOpacity>
+                {onSaveDefault && (
+                  <TouchableOpacity
+                    style={styles.saveDefaultLinkBtn}
+                    onPress={() => onSaveDefault(normalizeAccessibilityFilters(draft))}
+                    disabled={isSavingDefault}
+                    activeOpacity={0.78}
+                  >
+                    <Ionicons name="bookmark-outline" size={15} color="#006874" />
+                    <Text style={styles.saveDefaultLinkText}>
+                      {isSavingDefault
+                        ? 'Đang lưu làm hồ sơ mặc định...'
+                        : 'Lưu bộ tiêu chí này vào Hồ sơ tiếp cận cá nhân'}
+                    </Text>
+                  </TouchableOpacity>
+                )}
+              </>
             )}
           </ScrollView>
 
           {/* Sticky Bottom CTA matching Figma */}
           <View style={styles.footerBar}>
             <TouchableOpacity
-              style={styles.applyCtaBtn}
+              style={[styles.applyCtaBtn, isProfileMode && isSavingDefault && { opacity: 0.65 }]}
               onPress={handleApply}
+              disabled={isProfileMode && isSavingDefault}
+              accessibilityRole="button"
               activeOpacity={0.88}
             >
-              <Ionicons name="map-outline" size={18} color="#FFFFFF" />
+              <Ionicons
+                name={isProfileMode ? 'checkmark-circle-outline' : 'map-outline'}
+                size={18}
+                color="#FFFFFF"
+              />
               <Text style={styles.applyCtaText}>
-                {activeCount > 0 ? `Áp dụng bộ lọc (${activeCount})` : 'Áp dụng bộ lọc'}
+                {isProfileMode
+                  ? isSavingDefault
+                    ? 'Đang lưu hồ sơ...'
+                    : activeCount > 0
+                      ? `Lưu hồ sơ tiếp cận (${activeCount})`
+                      : 'Lưu hồ sơ tiếp cận'
+                  : activeCount > 0
+                    ? `Áp dụng bộ lọc (${activeCount})`
+                    : 'Áp dụng bộ lọc'}
               </Text>
             </TouchableOpacity>
           </View>
@@ -1024,60 +961,6 @@ const styles = StyleSheet.create({
   segmentBtnTextActiveRequired: {
     color: '#FFFFFF',
     fontWeight: '800',
-  },
-  companionRow: {
-    flexDirection: 'row',
-    gap: 10,
-    marginTop: 2,
-  },
-  companionBtn: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-    borderRadius: 12,
-    paddingVertical: 11,
-  },
-  companionBtnActive: {
-    backgroundColor: '#E6F8F5',
-    borderColor: '#006874',
-    borderWidth: 1.5,
-  },
-  companionBtnText: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: '#475569',
-  },
-  companionBtnTextActive: {
-    color: '#004F58',
-    fontWeight: '800',
-  },
-  inputLabel: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: '#334155',
-    marginTop: 2,
-  },
-  floorInputBox: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1,
-    borderColor: '#CBD5E1',
-    borderRadius: 12,
-    paddingHorizontal: 12,
-    height: 44,
-  },
-  floorInput: {
-    flex: 1,
-    fontSize: 13.5,
-    color: '#0F172A',
-    paddingVertical: 0,
   },
   summaryBanner: {
     flexDirection: 'row',
