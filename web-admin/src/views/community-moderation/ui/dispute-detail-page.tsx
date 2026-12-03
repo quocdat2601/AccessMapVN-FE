@@ -61,15 +61,35 @@ const QUICK_REASONS: Partial<Record<DisputeDecisionType, string[]>> = {
   ],
 };
 
+const DISPUTE_ACTION_EFFECTS: Partial<Record<DisputeDecisionType, string>> = {
+  CreateAdvisory: "Hiện banner cảnh báo tạm thời ngay trên bản đồ & gửi thông báo tới người dùng.",
+  LinkCorrection: "Gắn hồ sơ ảnh/video đính chính; duyệt xuất bản hồ sơ đó để cập nhật v1 → v2.",
+  RetainBaseline: "Giữ nguyên dữ liệu hiện tại trên bản đồ và khép hồ sơ tranh chấp.",
+  RequestEvidence: "Chuyển sang chờ bổ sung ảnh/video thực địa từ cộng đồng.",
+  ResumeReview: "Mở lại bước xem xét phân xử tranh chấp.",
+  RecordPublication: "Xác nhận phiên bản v2 đã xuất bản và khép hồ sơ tranh chấp.",
+};
+
+const DISPUTE_STEPS = [
+  { key: "open", label: "1. Mở hồ sơ" },
+  { key: "review", label: "2. Đang xem xét" },
+  { key: "correction", label: "3. Chờ duyệt đính chính" },
+  { key: "resolved", label: "4. Hoàn tất phân xử" },
+] as const;
+
+function getDisputeStepIndex(status: DisputeDetail["status"]): number {
+  if (status === "Open") return 0;
+  if (status === "UnderReview" || status === "AwaitingMoreInfo") return 1;
+  if (status === "CorrectionPending") return 2;
+  return 3;
+}
+
 function getAvailableDisputeDecisions(status: DisputeDetail["status"]): DisputeDecisionType[] {
-  if (status === "Open") {
-    return ["StartReview", "RequestEvidence", "RetainBaseline", "LinkCorrection", "CreateAdvisory"];
-  }
-  if (status === "UnderReview") {
-    return ["RequestEvidence", "RetainBaseline", "LinkCorrection", "CreateAdvisory"];
+  if (status === "Open" || status === "UnderReview") {
+    return ["CreateAdvisory", "LinkCorrection", "RetainBaseline", "RequestEvidence"];
   }
   if (status === "AwaitingMoreInfo") {
-    return ["ResumeReview", "RetainBaseline", "LinkCorrection", "CreateAdvisory"];
+    return ["ResumeReview", "CreateAdvisory", "LinkCorrection", "RetainBaseline"];
   }
   if (status === "CorrectionPending") {
     return ["RecordPublication", "ResumeReview"];
@@ -350,6 +370,27 @@ export function DisputeDetailPage({ id }: { id: string }) {
             </div>
           </div>
         </div>
+        <ol className="mt-4 grid gap-2 border-t border-slate-100 pt-4 sm:grid-cols-4">
+          {DISPUTE_STEPS.map((step, idx) => {
+            const currentIdx = getDisputeStepIndex(data.status);
+            const done = idx < currentIdx || (idx === 3 && currentIdx === 3);
+            const active = idx === currentIdx;
+            return (
+              <li
+                key={step.key}
+                className={`rounded-lg border px-3 py-2 text-xs font-semibold ${
+                  active
+                    ? "border-teal-600 bg-teal-50 text-teal-900"
+                    : done
+                      ? "border-emerald-200 bg-emerald-50/60 text-emerald-800"
+                      : "border-slate-200 bg-slate-50 text-slate-500"
+                }`}
+              >
+                {step.label}
+              </li>
+            );
+          })}
+        </ol>
       </header>
 
       {actionFeedback && (
@@ -762,23 +803,34 @@ export function DisputeDetailPage({ id }: { id: string }) {
               </CardHeader>
               <CardContent className="p-5">
                 <form className="space-y-4" onSubmit={submit}>
-                  <div>
-                    <label className="mb-1.5 block text-xs font-bold text-slate-700">
-                      Phương án xử lý
-                    </label>
-                    <select
-                      className={inputClass}
-                      value={decision}
-                      onChange={(event) =>
-                        setSelectedDecision(event.target.value as DisputeDecisionType)
-                      }
-                    >
-                      {availableDecisions.map((value) => (
-                        <option key={value} value={value}>
-                          {disputeDecisionLabels[value]}
-                        </option>
-                      ))}
-                    </select>
+                  <div className="space-y-2">
+                    <span className="block text-xs font-bold text-slate-700">
+                      Chọn phương án xử lý
+                    </span>
+                    {availableDecisions.map((value) => {
+                      const active = decision === value;
+                      return (
+                        <button
+                          key={value}
+                          type="button"
+                          onClick={() => setSelectedDecision(value)}
+                          className={`w-full rounded-xl border p-3 text-left transition ${
+                            active
+                              ? "border-teal-600 bg-teal-50/70 ring-1 ring-teal-600"
+                              : "border-slate-200 bg-white hover:bg-slate-50"
+                          }`}
+                        >
+                          <p className={`text-sm font-bold ${active ? "text-teal-950" : "text-slate-900"}`}>
+                            {disputeDecisionLabels[value]}
+                          </p>
+                          {DISPUTE_ACTION_EFFECTS[value] && (
+                            <p className="mt-0.5 text-xs text-slate-600">
+                              {DISPUTE_ACTION_EFFECTS[value]}
+                            </p>
+                          )}
+                        </button>
+                      );
+                    })}
                   </div>
 
                   {decision === "RecordPublication" && (

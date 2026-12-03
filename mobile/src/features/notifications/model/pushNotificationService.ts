@@ -32,6 +32,25 @@ interface NotificationEndpointResponse {
 
 type InboxListener = (items: MappedNotification[]) => void;
 const inboxListeners = new Set<InboxListener>();
+export type LiveSyncScope = 'location' | 'report' | 'map' | 'all';
+export interface LiveSyncEvent {
+  scope: LiveSyncScope;
+  sourceId?: string;
+  eventType: string;
+}
+type LiveSyncListener = (event: LiveSyncEvent) => void;
+const liveSyncListeners = new Set<LiveSyncListener>();
+
+export function subscribeLiveSync(listener: LiveSyncListener): () => void {
+  liveSyncListeners.add(listener);
+  return () => {
+    liveSyncListeners.delete(listener);
+  };
+}
+
+export function emitLiveSync(event: LiveSyncEvent) {
+  liveSyncListeners.forEach((listener) => listener(event));
+}
 let handlerConfigured = false;
 let wf04InboxOwner: string | null = null;
 let inboxRevision = 0;
@@ -202,6 +221,25 @@ async function presentMappedNotification(rawData: Record<string, unknown>) {
   if (rawData._local === '1' || rawData._local === true) return;
   const mapped = mapBackendNotification(rawData);
   if (!mapped) return;
+
+  if (mapped.category === 'report') {
+    emitLiveSync({
+      scope: 'report',
+      sourceId: mapped.sourceId || undefined,
+      eventType: mapped.eventType,
+    });
+  } else if (mapped.category === 'dispute' || mapped.category === 'submission') {
+    emitLiveSync({
+      scope: 'location',
+      sourceId: mapped.sourceId || undefined,
+      eventType: mapped.eventType,
+    });
+    emitLiveSync({
+      scope: 'map',
+      sourceId: mapped.sourceId || undefined,
+      eventType: mapped.eventType,
+    });
+  }
 
   let owner: string | undefined;
   if (isWf04Notification(mapped)) {

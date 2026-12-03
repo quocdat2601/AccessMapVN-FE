@@ -24,6 +24,9 @@ export function useDisputeDetail(id: string) {
     setError(null);
     setRevision((value) => value + 1);
   }, []);
+  const silentReload = useCallback(() => {
+    setRevision((value) => value + 1);
+  }, []);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -94,6 +97,29 @@ export function useDisputeDetail(id: string) {
     return () => controller.abort();
   }, [id, revision]);
 
+  const disputeStatus = data?.status;
+  useEffect(() => {
+    if (
+      !disputeStatus ||
+      disputeStatus === "ResolvedBaseline" ||
+      disputeStatus === "ResolvedUpdated" ||
+      isMutating
+    ) {
+      return;
+    }
+    const handleVisibility = () => {
+      if (document.visibilityState === "visible") silentReload();
+    };
+    document.addEventListener("visibilitychange", handleVisibility);
+    const timer = setInterval(() => {
+      if (document.visibilityState === "visible") silentReload();
+    }, 15_000);
+    return () => {
+      document.removeEventListener("visibilitychange", handleVisibility);
+      clearInterval(timer);
+    };
+  }, [disputeStatus, isMutating, silentReload]);
+
   const decide = useCallback(
     async (input: DisputeDecisionInput) => {
       if (!etag) {
@@ -104,7 +130,19 @@ export function useDisputeDetail(id: string) {
       setError(null);
       setConflict(false);
       try {
-        const response = await communityModerationRepository.decideDispute(id, input, etag);
+        let currentEtag = etag;
+        if (data?.status === "Open" && input.decision !== "StartReview") {
+          const startRes = await communityModerationRepository.decideDispute(
+            id,
+            {
+              decision: "StartReview",
+              reason: "Tiếp nhận phân xử hồ sơ tranh chấp.",
+            },
+            currentEtag,
+          );
+          currentEtag = startRes.etag ?? formatEtagFromVersion(startRes.data.version) ?? currentEtag;
+        }
+        const response = await communityModerationRepository.decideDispute(id, input, currentEtag);
         setEtag(response.etag ?? formatEtagFromVersion(response.data.version));
         reload();
         return true;
@@ -121,7 +159,7 @@ export function useDisputeDetail(id: string) {
         setIsMutating(false);
       }
     },
-    [etag, id, reload],
+    [data?.status, etag, id, reload],
   );
 
   return { data, etag, error, conflict, isLoading, isMutating, reload, decide };

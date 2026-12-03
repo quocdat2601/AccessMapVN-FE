@@ -46,7 +46,11 @@ export function Sidebar({ collapsed, mobileOpen, onCollapsedChange, onMobileClos
                       ? live && live.pendingReportsTotal > 0
                         ? String(live.pendingReportsTotal)
                         : undefined
-                      : item.badge;
+                      : item.href === "/admin/tranh-chap-tiep-can"
+                        ? live && live.pendingDisputesTotal > 0
+                          ? String(live.pendingDisputesTotal)
+                          : undefined
+                        : item.badge;
                 return (
                   <Link
                     key={item.href}

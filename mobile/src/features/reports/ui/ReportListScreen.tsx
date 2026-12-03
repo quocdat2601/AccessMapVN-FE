@@ -1,8 +1,9 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useFocusEffect, useRouter } from 'expo-router';
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
+  AppState,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -13,6 +14,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useAuth } from '@/features/auth';
+import { subscribeLiveSync } from '@/features/notifications';
 import { fetchMyReports } from '../api/reportsApi';
 import type { ReportReason, ReportStatus, ReportSummary } from '../model/types';
 
@@ -54,17 +56,19 @@ export function ReportListScreen() {
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (silent = false) => {
     if (!user) return;
-    setLoading(true);
+    if (!silent) setLoading(true);
     setErrorMessage(null);
     try {
       const result = await fetchMyReports();
       setReports(result.items);
     } catch (error) {
-      setErrorMessage(error instanceof Error ? error.message : 'Chưa tải được lịch sử báo cáo.');
+      if (!silent) {
+        setErrorMessage(error instanceof Error ? error.message : 'Chưa tải được lịch sử báo cáo.');
+      }
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, [user]);
 
@@ -73,6 +77,23 @@ export function ReportListScreen() {
       void load();
     }, [load])
   );
+
+  useEffect(() => {
+    const unsubSync = subscribeLiveSync((event) => {
+      if (event.scope === 'report' || event.scope === 'all') {
+        void load(true);
+      }
+    });
+    const appStateSub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active') {
+        void load(true);
+      }
+    });
+    return () => {
+      unsubSync();
+      appStateSub.remove();
+    };
+  }, [load]);
 
   if (!user) {
     return (

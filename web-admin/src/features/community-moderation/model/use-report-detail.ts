@@ -23,6 +23,9 @@ export function useReportDetail(id: string) {
     setError(null);
     setRevision((value) => value + 1);
   }, []);
+  const silentReload = useCallback(() => {
+    setRevision((value) => value + 1);
+  }, []);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -41,6 +44,24 @@ export function useReportDetail(id: string) {
       });
     return () => controller.abort();
   }, [id, revision]);
+
+  const reportStatus = data?.status;
+  useEffect(() => {
+    if (!reportStatus || reportStatus === "Resolved" || reportStatus === "Rejected" || isMutating) {
+      return;
+    }
+    const handleVisibility = () => {
+      if (document.visibilityState === "visible") silentReload();
+    };
+    document.addEventListener("visibilitychange", handleVisibility);
+    const timer = setInterval(() => {
+      if (document.visibilityState === "visible") silentReload();
+    }, 15_000);
+    return () => {
+      document.removeEventListener("visibilitychange", handleVisibility);
+      clearInterval(timer);
+    };
+  }, [isMutating, reportStatus, silentReload]);
 
   const mutate = useCallback(
     async (
@@ -131,8 +152,8 @@ export function useReportDetail(id: string) {
     [data, etag, id, reload],
   );
 
-  const openDispute = useCallback(
-    async (reason: string): Promise<string | null> => {
+  const openAndLinkDispute = useCallback(
+    async (reason: string): Promise<{ caseId: string; linked: boolean } | null> => {
       if (!data?.locationFeatureId || !data.observedFeatureVersion) {
         setError("Báo cáo này chưa gắn với tiện ích đã công bố nên chưa thể mở tranh chấp.");
         return null;
@@ -148,7 +169,49 @@ export function useReportDetail(id: string) {
           reportId: data.id,
         });
         const raw = res.data as unknown as { caseId?: string; id?: string };
-        return raw.caseId ?? raw.id ?? null;
+        const caseId = raw.caseId ?? raw.id ?? null;
+        if (!caseId) return null;
+
+        let linked = false;
+        if (etag && (data.status === "Submitted" || data.status === "UnderReview")) {
+          try {
+            let currentVersion = data.version;
+            let currentEtag = etag;
+            if (data.status === "Submitted") {
+              const startRes = await communityModerationRepository.transitionReport(
+                id,
+                {
+                  decision: "StartReview",
+                  expectedVersion: currentVersion,
+                  note: "Tiếp nhận xem xét và mở hồ sơ tranh chấp.",
+                },
+                currentEtag,
+              );
+              currentVersion = startRes.data.version ?? currentVersion + 1;
+              currentEtag = startRes.etag ?? formatEtagFromVersion(currentVersion) ?? currentEtag;
+            }
+            const linkNote =
+              reason.trim().length >= 10
+                ? reason.trim()
+                : `Liên kết báo cáo với hồ sơ tranh chấp ${caseId.slice(0, 8)}.`;
+            const linkRes = await communityModerationRepository.transitionReport(
+              id,
+              {
+                decision: "LinkDispute",
+                expectedVersion: currentVersion,
+                note: linkNote,
+                disputeCaseId: caseId,
+              },
+              currentEtag,
+            );
+            setEtag(linkRes.etag ?? formatEtagFromVersion(linkRes.data.version));
+            linked = true;
+          } catch {
+            // Dispute created even if auto-link was skipped; still return caseId for direct navigation
+          }
+        }
+        silentReload();
+        return { caseId, linked };
       } catch (reasonErr: unknown) {
         setError(reasonErr instanceof Error ? reasonErr.message : "Không thể mở hồ sơ tranh chấp.");
         return null;
@@ -156,7 +219,7 @@ export function useReportDetail(id: string) {
         setIsMutating(false);
       }
     },
-    [data],
+    [data, etag, id, silentReload],
   );
 
   return {
@@ -168,7 +231,7 @@ export function useReportDetail(id: string) {
     isMutating,
     reload,
     transition,
-    openDispute,
+    openAndLinkDispute,
     correctMetadata: (input: MetadataCorrectionInput) => {
       if (!data) return Promise.resolve(false);
       return mutate((currentEtag) =>

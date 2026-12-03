@@ -18,6 +18,7 @@ import {
   type SavedFavoritePlace,
 } from '@/features/auth/model/favoritesStorage';
 import { apiClient } from '@/shared/api/client';
+import { subscribeLiveSync } from '@/features/notifications';
 import { Colors } from '@/shared/theme';
 import { BottomNavBar } from '@/shared/ui/BottomNavBar';
 import { LoginRequiredModal } from '@/shared/ui/LoginRequiredModal';
@@ -27,6 +28,7 @@ import { useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
+  AppState,
   BackHandler,
   Keyboard,
   ScrollView,
@@ -111,7 +113,44 @@ export function DiscoveryScreen({
     selectedId,
     selectPlace,
     refresh,
+    upsertPlace,
   } = useNearbyPlaces(bbox, discoveryCriteria);
+
+  const handlePlaceRefreshed = useCallback(
+    (fresh: PlaceDto) => {
+      upsertPlace(fresh);
+      setOsmPlace((prev) =>
+        prev && prev.id === fresh.id
+          ? {
+              ...prev,
+              ...fresh,
+              matching_label: fresh.matching_label ?? prev.matching_label,
+              matching_degraded: fresh.matching_degraded ?? prev.matching_degraded,
+              matched_scope_ids: fresh.matched_scope_ids ?? prev.matched_scope_ids,
+              scope_matching_reasons: fresh.scope_matching_reasons ?? prev.scope_matching_reasons,
+            }
+          : prev
+      );
+    },
+    [upsertPlace]
+  );
+
+  useEffect(() => {
+    const unsubSync = subscribeLiveSync((event) => {
+      if (event.scope === 'map' || event.scope === 'location' || event.scope === 'all') {
+        refresh();
+      }
+    });
+    const appStateSub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') {
+        refresh();
+      }
+    });
+    return () => {
+      unsubSync();
+      appStateSub.remove();
+    };
+  }, [refresh]);
   const [showAccessibilityModal, setShowAccessibilityModal] = useState<boolean>(false);
   const [showLegend, setShowLegend] = useState<boolean>(false);
   const [mapHeading, setMapHeading] = useState<number>(0);
@@ -824,6 +863,7 @@ export function DiscoveryScreen({
           userLongitude={location?.longitude}
           isFavorite={favoriteIds.includes(activePlace.id)}
           onToggleFavorite={(p) => void handleToggleFavorite(p)}
+          onPlaceRefreshed={handlePlaceRefreshed}
           onClose={() => {
             selectPlace(null);
             setOsmPlace(null);

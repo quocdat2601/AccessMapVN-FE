@@ -53,10 +53,24 @@ export function useModerationQueue<K extends QueueKind>(kind: K, query: AdminQue
   }, [kind, query, revision]);
 
   useEffect(() => {
-    if (kind !== "reports") return;
-    const handleNewReports = () => setRevision((value) => value + 1);
-    window.addEventListener("admin:new-reports", handleNewReports);
-    return () => window.removeEventListener("admin:new-reports", handleNewReports);
+    const refresh = () => setRevision((value) => value + 1);
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "visible") refresh();
+    };
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    if (kind === "reports") {
+      window.addEventListener("admin:new-reports", refresh);
+    } else if (kind === "disputes") {
+      window.addEventListener("admin:new-disputes", refresh);
+    }
+    return () => {
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+      if (kind === "reports") {
+        window.removeEventListener("admin:new-reports", refresh);
+      } else if (kind === "disputes") {
+        window.removeEventListener("admin:new-disputes", refresh);
+      }
+    };
   }, [kind]);
 
   const reload = useCallback(() => {

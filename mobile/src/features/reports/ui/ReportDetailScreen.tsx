@@ -1,12 +1,14 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
-import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useCallback, useEffect, useState } from 'react';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  AppState,
   KeyboardAvoidingView,
   Platform,
+  RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
@@ -17,6 +19,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useAuth } from '@/features/auth';
+import { subscribeLiveSync } from '@/features/notifications';
 import { ApiError } from '@/shared/api/client';
 import { addReportEvidence, createReportEvidenceSubmission, fetchMyReport } from '../api/reportsApi';
 import type { ReportDetail, ReportStatus } from '../model/types';
@@ -42,30 +45,80 @@ export function ReportDetailScreen() {
   const { user } = useAuth();
   const [report, setReport] = useState<ReportDetail | null>(null);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [evidenceText, setEvidenceText] = useState('');
   const [evidenceAsset, setEvidenceAsset] = useState<ImagePicker.ImagePickerAsset | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const reportRef = useRef<ReportDetail | null>(null);
+  reportRef.current = report;
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (mode: 'initial' | 'silent' | 'pull' = 'initial') => {
     if (!user || !reportId) {
       setLoading(false);
+      setRefreshing(false);
       return;
     }
-    setLoading(true);
-    setErrorMessage(null);
+    if (mode === 'initial') setLoading(true);
+    else if (mode === 'pull') setRefreshing(true);
+    if (mode !== 'silent') setErrorMessage(null);
     try {
-      setReport(await fetchMyReport(reportId));
+      const fresh = await fetchMyReport(reportId);
+      setReport(fresh);
+      setErrorMessage(null);
     } catch (error) {
-      setErrorMessage(error instanceof Error ? error.message : 'Chưa tải được báo cáo.');
+      if (mode !== 'silent') {
+        setErrorMessage(error instanceof Error ? error.message : 'Chưa tải được báo cáo.');
+      }
     } finally {
-      setLoading(false);
+      if (mode === 'initial') setLoading(false);
+      else if (mode === 'pull') setRefreshing(false);
     }
   }, [reportId, user]);
 
   useEffect(() => {
-    void load();
+    void load('initial');
   }, [load]);
+
+  useFocusEffect(
+    useCallback(() => {
+      if (reportRef.current) {
+        void load('silent');
+      }
+    }, [load])
+  );
+
+  useEffect(() => {
+    const unsubSync = subscribeLiveSync((event) => {
+      if (
+        (event.scope === 'report' || event.scope === 'all') &&
+        (!event.sourceId || event.sourceId === reportId)
+      ) {
+        void load('silent');
+      }
+    });
+    const appStateSub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active') {
+        void load('silent');
+      }
+    });
+    return () => {
+      unsubSync();
+      appStateSub.remove();
+    };
+  }, [load, reportId]);
+
+  const reportStatus = report?.status;
+  useEffect(() => {
+    if (!reportStatus || reportStatus === 'Resolved' || reportStatus === 'Rejected') return;
+    // ponytail: 10s scoped polling while an open report detail screen is active; upgrade to SSE/WebSocket when backend adds push channel
+    const timer = setInterval(() => {
+      if (AppState.currentState === 'active') {
+        void load('silent');
+      }
+    }, 10_000);
+    return () => clearInterval(timer);
+  }, [load, reportStatus]);
 
   const submitEvidence = async () => {
     if (!report || !user || (evidenceText.trim().length < 3 && !evidenceAsset)) return;
@@ -102,7 +155,7 @@ export function ReportDetailScreen() {
     } catch (error) {
       if (error instanceof ApiError && error.status === 409) {
         setErrorMessage('Báo cáo vừa được cập nhật. Dữ liệu mới đã được tải lại.');
-        await load();
+        await load('silent');
       } else {
         setErrorMessage(error instanceof Error ? error.message : 'Chưa bổ sung được thông tin.');
       }
@@ -160,7 +213,12 @@ export function ReportDetailScreen() {
         <View style={styles.centered}><ActivityIndicator color="#006874" size="large" /></View>
       ) : (
         <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
-        <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
+        <ScrollView
+          contentContainerStyle={styles.content}
+          keyboardShouldPersistTaps="handled"
+          automaticallyAdjustKeyboardInsets
+          refreshControl={<RefreshControl onRefresh={() => void load('pull')} refreshing={refreshing} tintColor="#006874" />}
+        >
           {errorMessage ? <Text style={styles.errorText}>{errorMessage}</Text> : null}
           {report ? (
             <>

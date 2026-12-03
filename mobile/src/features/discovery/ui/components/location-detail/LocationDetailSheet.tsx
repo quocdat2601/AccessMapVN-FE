@@ -1,7 +1,8 @@
 /* eslint-disable react-hooks/immutability -- Reanimated SharedValues are intentionally mutated in gesture worklets. */
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
+  AppState,
   BackHandler,
   Linking,
   Platform,
@@ -26,6 +27,7 @@ import Animated, {
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Colors } from '@/shared/theme';
 import {
+  fetchPlaceById,
   fetchPlaceEvidence,
   fetchPlaceSurroundings,
   type DiscoveryMatchingLabel,
@@ -33,6 +35,7 @@ import {
 } from '@/entities/place';
 import { apiClient, resolveServiceUrl } from '@/shared/api/client';
 import { useAuth } from '@/features/auth';
+import { subscribeLiveSync } from '@/features/notifications';
 import { LoginRequiredModal } from '@/shared/ui/LoginRequiredModal';
 
 const reviewsCacheByPlaceId = new Map<string, CommunityReview[]>();
@@ -80,6 +83,7 @@ interface LocationDetailSheetProps {
   userLongitude?: number | null;
   isFavorite?: boolean;
   onToggleFavorite?: (place: PlaceDto) => void;
+  onPlaceRefreshed?: (fresh: PlaceDto) => void;
   onClose: () => void;
   onContribute?: (place: PlaceDto) => void;
   onReportIssue?: (place: PlaceDto) => void;
@@ -305,6 +309,7 @@ export function LocationDetailSheet({
   userLongitude,
   isFavorite = false,
   onToggleFavorite,
+  onPlaceRefreshed,
   onClose,
   onContribute,
   onReportIssue,
@@ -338,6 +343,46 @@ export function LocationDetailSheet({
   >({});
   const [surroundings, setSurroundings] = useState<PlaceSurroundingsDto | null>(null);
   const [reasonsExpanded, setReasonsExpanded] = useState(false);
+  const [livePlace, setLivePlace] = useState<PlaceDto>(place);
+  const [liveRefreshTick, setLiveRefreshTick] = useState(0);
+  const onPlaceRefreshedRef = useRef(onPlaceRefreshed);
+  onPlaceRefreshedRef.current = onPlaceRefreshed;
+
+  useEffect(() => {
+    setLivePlace(place);
+  }, [place]);
+
+  useEffect(() => {
+    setReasonsExpanded(false);
+  }, [place.id]);
+
+  useEffect(() => {
+    const bumpRefresh = () => setLiveRefreshTick((tick) => tick + 1);
+    const unsubSync = subscribeLiveSync((event) => {
+      if (event.scope === 'location' || event.scope === 'map' || event.scope === 'all') {
+        bumpRefresh();
+      }
+    });
+    const appStateSub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active') {
+        bumpRefresh();
+      }
+    });
+    // ponytail: 10s scoped polling while detail sheet is open; upgrade to SSE/WebSocket when backend adds push channel
+    const pollTimer = setInterval(() => {
+      if (AppState.currentState === 'active') {
+        bumpRefresh();
+      }
+    }, 10_000);
+
+    return () => {
+      unsubSync();
+      appStateSub.remove();
+      clearInterval(pollTimer);
+    };
+  }, [place.id]);
+
+  const resolvedPlace = livePlace.id === place.id ? livePlace : place;
 
   const myCommentsStorageKey = `@accessmap_my_comments_${place.id}`;
 
@@ -351,28 +396,28 @@ export function LocationDetailSheet({
   }, [place.id]);
 
   const isUnrated =
-    place.accessibility_score == null ||
-    Number(place.accessibility_score) < 0 ||
-    isNaN(Number(place.accessibility_score));
+    resolvedPlace.accessibility_score == null ||
+    Number(resolvedPlace.accessibility_score) < 0 ||
+    isNaN(Number(resolvedPlace.accessibility_score));
 
   const [currentTimestamp] = useState(() => Date.now());
   const isRecentVerified = useMemo(() => {
-    if (!place.last_verified_at) return false;
-    const verifiedTime = new Date(place.last_verified_at).getTime();
+    if (!resolvedPlace.last_verified_at) return false;
+    const verifiedTime = new Date(resolvedPlace.last_verified_at).getTime();
     if (isNaN(verifiedTime)) return false;
     const diffDays = (currentTimestamp - verifiedTime) / (1000 * 60 * 60 * 24);
     // Tolerate negative diff due to server UTC timestamp vs local time
     return diffDays >= -2 && diffDays <= 180;
-  }, [place.last_verified_at, currentTimestamp]);
+  }, [resolvedPlace.last_verified_at, currentTimestamp]);
 
-  const rawScore = Number(place.accessibility_score);
-  const isDemo2 = place.id === '70000000-0000-0000-0000-000000000002';
-  const isDemo1 = place.id === '70000000-0000-0000-0000-000000000001';
+  const rawScore = Number(resolvedPlace.accessibility_score);
+  const isDemo2 = resolvedPlace.id === '70000000-0000-0000-0000-000000000002';
+  const isDemo1 = resolvedPlace.id === '70000000-0000-0000-0000-000000000001';
   // A location is only fully verified (WF-02) if explicitly audited/certified compliant.
   // Community submissions (WF-01) represent preliminary surveys without physical dimension audits.
   const isFullyVerified = isDemo2 || Boolean(
-    (place as any).audit_status === 'verified_compliant' ||
-    (place as any).is_fully_verified === true
+    (resolvedPlace as any).audit_status === 'verified_compliant' ||
+    (resolvedPlace as any).is_fully_verified === true
   );
 
   const normalizedScore = Math.round(
@@ -386,23 +431,23 @@ export function LocationDetailSheet({
   const trustPercent = isUnrated ? 0 : normalizedScore;
 
   const distanceStr = useMemo(
-    () => calculateDistance(userLatitude, userLongitude, place.lat, place.lng),
-    [userLatitude, userLongitude, place.lat, place.lng]
+    () => calculateDistance(userLatitude, userLongitude, resolvedPlace.lat, resolvedPlace.lng),
+    [userLatitude, userLongitude, resolvedPlace.lat, resolvedPlace.lng]
   );
 
-  const localizedCategory = useMemo(() => formatCategory(place.category), [place.category]);
+  const localizedCategory = useMemo(() => formatCategory(resolvedPlace.category), [resolvedPlace.category]);
 
   const features = useMemo<AccessibilityDetailFeature[]>(() => {
-    const values = place.legacy_feature_values;
+    const values = resolvedPlace.legacy_feature_values;
     if (!values) return [];
 
     const definitions: (Omit<AccessibilityDetailFeature, 'publishedStatus' | 'status'> & {
       value: boolean | null;
     })[] = [
-      { id: 'ramp', featureType: 'Ramp', icon: 'slope-uphill', label: 'Ram dốc lối vào', description: 'Tiếp cận lối vào bằng ram dốc', value: values.ramp ?? (place.has_ramp ? true : null) },
+      { id: 'ramp', featureType: 'Ramp', icon: 'slope-uphill', label: 'Ram dốc lối vào', description: 'Tiếp cận lối vào bằng ram dốc', value: values.ramp ?? (resolvedPlace.has_ramp ? true : null) },
       { id: 'door', featureType: 'EntranceDoor', icon: 'door', label: 'Cửa ra vào tiếp cận', description: 'Độ rộng và ngưỡng cửa phù hợp', value: values.entranceDoor },
-      { id: 'elevator', featureType: 'Elevator', icon: 'elevator-passenger', label: 'Thang máy tiếp cận', description: 'Thang máy dành cho lộ trình tiếp cận', value: values.elevator ?? (place.has_accessible_elevator ? true : null) },
-      { id: 'toilet', featureType: 'AccessibleRestroom', icon: 'toilet', label: 'Nhà vệ sinh tiếp cận', description: 'Không gian và tay vịn hỗ trợ', value: values.accessibleRestroom ?? (place.has_accessible_restroom ? true : null) },
+      { id: 'elevator', featureType: 'Elevator', icon: 'elevator-passenger', label: 'Thang máy tiếp cận', description: 'Thang máy dành cho lộ trình tiếp cận', value: values.elevator ?? (resolvedPlace.has_accessible_elevator ? true : null) },
+      { id: 'toilet', featureType: 'AccessibleRestroom', icon: 'toilet', label: 'Nhà vệ sinh tiếp cận', description: 'Không gian và tay vịn hỗ trợ', value: values.accessibleRestroom ?? (resolvedPlace.has_accessible_restroom ? true : null) },
     ];
 
     // WF-02 reads its truth from published LocationFeature rows.
@@ -413,11 +458,11 @@ export function LocationDetailSheet({
       let specLabel: string | undefined;
 
       if (definition.id === 'door') {
-        if (value === true || place.door_width_ok === true) {
+        if (value === true || resolvedPlace.door_width_ok === true) {
           verificationLevel = isFullyVerified ? 'verified_compliant' : 'unverified_presence';
           status = isFullyVerified ? 'Đạt chuẩn' : 'Có cửa vào';
           specLabel = isFullyVerified ? 'Thông thủy ≥ 90cm' : 'Khảo sát cộng đồng';
-        } else if (isFullyVerified && (value === false || place.door_width_ok === false)) {
+        } else if (isFullyVerified && (value === false || resolvedPlace.door_width_ok === false)) {
           verificationLevel = 'not_available';
           status = 'Không có';
           specLabel = 'Không có cửa riêng';
@@ -425,7 +470,7 @@ export function LocationDetailSheet({
           verificationLevel = 'unknown';
           status = 'Chưa rõ';
         }
-      } else if (value === true || (definition.id === 'ramp' && place.has_ramp)) {
+      } else if (value === true || (definition.id === 'ramp' && resolvedPlace.has_ramp)) {
         verificationLevel = isFullyVerified ? 'verified_compliant' : 'unverified_presence';
         status = isFullyVerified ? 'Đạt chuẩn' : 'Có ram dốc';
         specLabel = isFullyVerified
@@ -491,7 +536,7 @@ export function LocationDetailSheet({
         featureVersion: liveState.featureVersion,
       };
     });
-  }, [place, isFullyVerified, liveFeatureStates]);
+  }, [resolvedPlace, isFullyVerified, liveFeatureStates]);
 
   const mergedAdvisories = useMemo(() => {
     const entries: Array<{ key: string; title?: string; reason: string; endsAt?: string | null }> = [];
@@ -511,8 +556,8 @@ export function LocationDetailSheet({
       });
     }
 
-    for (let i = 0; i < (place.advisories ?? []).length; i++) {
-      const adv = place.advisories![i];
+    for (let i = 0; i < (resolvedPlace.advisories ?? []).length; i++) {
+      const adv = resolvedPlace.advisories![i];
       const reason = adv?.reason?.trim();
       if (!reason) continue;
       const dedupeKey = `${reason}|${adv.endsAt ?? ''}`;
@@ -526,7 +571,7 @@ export function LocationDetailSheet({
     }
 
     return entries;
-  }, [features, place.advisories]);
+  }, [features, resolvedPlace.advisories]);
 
   const matchingBadgeMeta = useMemo(() => {
     const map: Record<
@@ -562,8 +607,8 @@ export function LocationDetailSheet({
         icon: 'help-circle-outline',
       },
     };
-    return place.matching_label ? map[place.matching_label] ?? null : null;
-  }, [place.matching_label]);
+    return resolvedPlace.matching_label ? map[resolvedPlace.matching_label] ?? null : null;
+  }, [resolvedPlace.matching_label]);
 
   const hasPublishedAccessibilityInfo =
     !isUnrated && features.some((feature) => feature.publishedStatus !== 'Unknown');
@@ -579,8 +624,8 @@ export function LocationDetailSheet({
   }, [hasDemoCommunityContent, features.length, verifiableFeatures]);
 
   const displayAccessibilityNote = useMemo(() => {
-    if (place.accessibility_note && place.accessibility_note !== 'Chưa có dữ liệu khảo sát tiếp cận') {
-      return place.accessibility_note;
+    if (resolvedPlace.accessibility_note && resolvedPlace.accessibility_note !== 'Chưa có dữ liệu khảo sát tiếp cận') {
+      return resolvedPlace.accessibility_note;
     }
     if (isFullyVerified && publishedFeaturesCount > 0) {
       return `Đã xác minh đặc tính kỹ thuật đối chiếu QCVN 10:2024/BXD.`;
@@ -588,8 +633,8 @@ export function LocationDetailSheet({
     if (publishedFeaturesCount > 0) {
       return `Khảo sát sơ bộ: Chưa đo đạc độ dốc ram & chiều rộng cửa. Người dùng xe lăn nên có người trợ giúp.`;
     }
-    return place.accessibility_note;
-  }, [place.accessibility_note, isFullyVerified, publishedFeaturesCount]);
+    return resolvedPlace.accessibility_note;
+  }, [resolvedPlace.accessibility_note, isFullyVerified, publishedFeaturesCount]);
 
   const handleRequestReportFromFeature = useCallback(
     (feature: CommunityFeatureInput, editingData?: SubmittedObservation['reportData']) => {
@@ -698,7 +743,7 @@ export function LocationDetailSheet({
     return () => {
       isMounted = false;
     };
-  }, [place.id, verificationRefreshKey]);
+  }, [place.id, verificationRefreshKey, liveRefreshTick]);
 
   const [evidenceList, setEvidenceList] = useState<EvidenceItem[]>(
     () => evidenceCacheByPlaceId.get(place.id) ?? []
@@ -804,7 +849,7 @@ export function LocationDetailSheet({
           setEvidenceList(cached);
           setLoadedEvidencePlaceId(place.id);
           setIsLoadingEvidence(false);
-        } else {
+        } else if (liveRefreshTick === 0) {
           setIsLoadingEvidence(true);
         }
       }
@@ -872,7 +917,7 @@ export function LocationDetailSheet({
           setCommunityReviews(cached);
           setLoadedCommentsPlaceId(place.id);
           setIsLoadingComments(false);
-        } else {
+        } else if (liveRefreshTick === 0) {
           setIsLoadingComments(true);
         }
       }
@@ -925,7 +970,7 @@ export function LocationDetailSheet({
     return () => {
       isMounted = false;
     };
-  }, [isDemo1, isDemo2, myCommentsStorageKey, place.id]);
+  }, [isDemo1, isDemo2, liveRefreshTick, myCommentsStorageKey, place.id]);
 
   const [timelineItems, setTimelineItems] = useState<
     Array<{ entryId: string; entryType: string; summary: string; effectiveAt: string }>
@@ -945,29 +990,46 @@ export function LocationDetailSheet({
           setTimelineItems([]);
         }
       } catch {
-        if (active) setTimelineItems([]);
+        if (active && liveRefreshTick === 0) setTimelineItems([]);
       }
     }
     void loadTimeline();
 
     const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(place.id);
     if (isUuid) {
+      void fetchPlaceById(place.id)
+        .then((fresh) => {
+          if (!active || !fresh) return;
+          setLivePlace((prev) => {
+            const merged: PlaceDto = {
+              ...prev,
+              ...fresh,
+              matching_label: fresh.matching_label ?? prev.matching_label,
+              matching_degraded: fresh.matching_degraded ?? prev.matching_degraded,
+              matched_scope_ids: fresh.matched_scope_ids ?? prev.matched_scope_ids,
+              scope_matching_reasons: fresh.scope_matching_reasons ?? prev.scope_matching_reasons,
+            };
+            onPlaceRefreshedRef.current?.(merged);
+            return merged;
+          });
+        })
+        .catch(() => {});
+
       void fetchPlaceSurroundings(place.id)
         .then((res) => {
           if (active) setSurroundings(res);
         })
         .catch(() => {
-          if (active) setSurroundings(null);
+          if (active && liveRefreshTick === 0) setSurroundings(null);
         });
     } else {
       setSurroundings(null);
     }
-    setReasonsExpanded(false);
 
     return () => {
       active = false;
     };
-  }, [place.id]);
+  }, [liveRefreshTick, place.id]);
 
   // Slide up from bottom and reset subview when place changes
   useEffect(() => {
@@ -1072,13 +1134,13 @@ export function LocationDetailSheet({
       );
 
   const handleOpenDirections = useCallback(async () => {
-    if (place.lat == null || place.lng == null) {
+    if (resolvedPlace.lat == null || resolvedPlace.lng == null) {
       Alert.alert('Không có tọa độ', 'Địa điểm này chưa có thông tin tọa độ để chỉ đường.');
       return;
     }
-    const lat = place.lat;
-    const lng = place.lng;
-    const label = encodeURIComponent(place.name || 'Địa điểm');
+    const lat = resolvedPlace.lat;
+    const lng = resolvedPlace.lng;
+    const label = encodeURIComponent(resolvedPlace.name || 'Địa điểm');
 
     const scheme = Platform.select({
       ios: `maps:0,0?q=${label}@${lat},${lng}`,
@@ -1100,7 +1162,7 @@ export function LocationDetailSheet({
         Alert.alert('Lỗi', 'Không thể mở ứng dụng bản đồ chỉ đường.');
       });
     }
-  }, [place.lat, place.lng, place.name]);
+  }, [resolvedPlace.lat, resolvedPlace.lng, resolvedPlace.name]);
 
   const dismissSheet = useCallback(() => {
     translateY.value = withTiming(sheetHeight, { duration: 220 }, (finished) => {
@@ -1225,18 +1287,18 @@ export function LocationDetailSheet({
             showsVerticalScrollIndicator={false}
           >
             <LocationHeader
-              name={place.name}
+              name={resolvedPlace.name}
               category={localizedCategory}
-              brand={place.brand}
+              brand={resolvedPlace.brand}
               distanceStr={distanceStr}
               standardLabel={undefined}
-              address={place.address}
-              isAddressLoading={place.isAddressLoading}
-              openingHours={place.opening_hours}
-              phone={place.phone}
-              website={place.website}
+              address={resolvedPlace.address}
+              isAddressLoading={resolvedPlace.isAddressLoading}
+              openingHours={resolvedPlace.opening_hours}
+              phone={resolvedPlace.phone}
+              website={resolvedPlace.website}
               isFavorite={isFavorite}
-              onToggleFavorite={onToggleFavorite ? () => onToggleFavorite(place) : undefined}
+              onToggleFavorite={onToggleFavorite ? () => onToggleFavorite(resolvedPlace) : undefined}
               onOpenDirections={handleOpenDirections}
               onClose={dismissSheet}
             />
@@ -1266,7 +1328,7 @@ export function LocationDetailSheet({
                       {matchingBadgeMeta.label}
                     </Text>
                   </View>
-                  {Array.isArray(place.scope_matching_reasons) && place.scope_matching_reasons.length > 0 ? (
+                  {Array.isArray(resolvedPlace.scope_matching_reasons) && resolvedPlace.scope_matching_reasons.length > 0 ? (
                     <TouchableOpacity
                       onPress={() => setReasonsExpanded((v) => !v)}
                       activeOpacity={0.75}
@@ -1279,15 +1341,15 @@ export function LocationDetailSheet({
                   ) : null}
                 </View>
 
-                {place.matching_degraded ? (
+                {resolvedPlace.matching_degraded ? (
                   <Text style={{ fontSize: 11.5, color: '#92400E', lineHeight: 16 }}>
                     Dữ liệu phạm vi chưa đầy đủ, kết quả có thể cần kiểm chứng thêm tại chỗ.
                   </Text>
                 ) : null}
 
-                {reasonsExpanded && Array.isArray(place.scope_matching_reasons) ? (
+                {reasonsExpanded && Array.isArray(resolvedPlace.scope_matching_reasons) ? (
                   <View style={{ marginTop: 4, gap: 6, borderTopWidth: 1, borderTopColor: matchingBadgeMeta.border, paddingTop: 8 }}>
-                    {place.scope_matching_reasons.map((scopeItem, idx) => (
+                    {resolvedPlace.scope_matching_reasons.map((scopeItem, idx) => (
                       <View key={`${scopeItem.scopeId}-${idx}`} style={{ gap: 2 }}>
                         <Text style={{ fontSize: 12, fontWeight: '700', color: '#0f172a' }}>
                           {(scopeItem.scopeLabel || 'Khu vực chung')} · {scopeItem.outcome}
@@ -1352,10 +1414,10 @@ export function LocationDetailSheet({
               trustPercent={trustPercent}
               features={features}
               note={displayAccessibilityNote}
-              hasRamp={Boolean(place.has_ramp)}
-              doorWidthOk={Boolean(place.door_width_ok)}
-              hasTactile={Boolean(place.has_tactile_paving)}
-              lastVerifiedAt={place.last_verified_at}
+              hasRamp={Boolean(resolvedPlace.has_ramp)}
+              doorWidthOk={Boolean(resolvedPlace.door_width_ok)}
+              hasTactile={Boolean(resolvedPlace.has_tactile_paving)}
+              lastVerifiedAt={resolvedPlace.last_verified_at}
               isFullyVerified={isFullyVerified}
               onHelpConfirmPress={() => {
                 if (!user) {
@@ -1509,15 +1571,15 @@ export function LocationDetailSheet({
               ]}
             >
               <ContributionCTA
-                locationId={place.id}
-                locationName={place.name}
+                locationId={resolvedPlace.id}
+                locationName={resolvedPlace.name}
                 onPress={() => {
                   if (!user) {
                     setLoginModalFeature('đóng góp dữ liệu tiếp cận');
                     setShowLoginModal(true);
                     return;
                   }
-                  onContribute?.(place);
+                  onContribute?.(resolvedPlace);
                 }}
                 showReportIssue={!isUnrated}
                 onReportIssue={() => {
@@ -1526,7 +1588,7 @@ export function LocationDetailSheet({
                     setShowLoginModal(true);
                     return;
                   }
-                  onReportIssue?.(place);
+                  onReportIssue?.(resolvedPlace);
                   setReportOpenedFromVerification(false);
                   setReportInitialFeature(undefined);
                   setReportInitialData(undefined);
@@ -1543,8 +1605,8 @@ export function LocationDetailSheet({
           pointerEvents={activeSubview === 'comments' ? 'auto' : 'none'}
         >
           <CommunityCommentsView
-            locationId={place.id}
-            locationName={place.name}
+            locationId={resolvedPlace.id}
+            locationName={resolvedPlace.name}
             locationCategory={localizedCategory}
             reviews={activeReviews}
             isLoading={effectiveCommentsLoading}
@@ -1565,10 +1627,10 @@ export function LocationDetailSheet({
 
       <ReportFormModal
         features={features}
-        locationId={place.id}
-        locationName={place.name}
-        locationLatitude={place.lat}
-        locationLongitude={place.lng}
+        locationId={resolvedPlace.id}
+        locationName={resolvedPlace.name}
+        locationLatitude={resolvedPlace.lat}
+        locationLongitude={resolvedPlace.lng}
         initialFeatureType={reportInitialFeature}
         initialFormData={reportInitialData}
         onClose={() => {
@@ -1582,8 +1644,8 @@ export function LocationDetailSheet({
       />
       <FeatureVerificationModal
         visible={showVerificationModal}
-        locationId={place.id}
-        locationName={place.name}
+        locationId={resolvedPlace.id}
+        locationName={resolvedPlace.name}
         features={verifiableFeatures}
         isFullyVerified={isFullyVerified}
         onRequestReport={handleRequestReportFromFeature}

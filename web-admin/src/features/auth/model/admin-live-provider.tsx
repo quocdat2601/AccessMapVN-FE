@@ -6,13 +6,16 @@ import { BellRing, X, ArrowUpRight } from "lucide-react";
 import { contributionRepository, type ContributionRecord } from "@/entities/contribution";
 import {
   communityModerationRepository,
+  disputeStatusLabels,
+  featureLabels,
   reportReasonLabels,
+  type DisputeQueueItem,
   type ReportQueueItem,
 } from "@/entities/community-moderation";
 
 export interface AdminNotificationItem {
   id: string;
-  kind: "submission" | "report";
+  kind: "submission" | "report" | "dispute";
   submissionId: string;
   title: string;
   description: string;
@@ -27,6 +30,7 @@ interface AdminLiveContextValue {
   unreadCount: number;
   pendingTotal: number;
   pendingReportsTotal: number;
+  pendingDisputesTotal: number;
   liveVersion: number;
   markAsRead: (id: string) => void;
   markAllAsRead: () => void;
@@ -84,17 +88,37 @@ function toReportNotificationItem(item: ReportQueueItem, isNewArrival: boolean):
   };
 }
 
+function toDisputeNotificationItem(item: DisputeQueueItem, isNewArrival: boolean): AdminNotificationItem {
+  const placeName = item.locationName || item.locationId || "Địa điểm";
+  const featureLabel = featureLabels[item.featureType] ?? item.featureType;
+  const statusLabel = disputeStatusLabels[item.status] ?? item.status;
+  return {
+    id: `disp-${item.id}`,
+    kind: "dispute",
+    submissionId: item.id,
+    title: isNewArrival ? `Tranh chấp mới: ${placeName}` : `Tranh chấp mở: ${placeName}`,
+    description: `${featureLabel} · ${statusLabel}`,
+    href: `/admin/tranh-chap-tiep-can/${item.id}`,
+    createdAt: item.openedAt || new Date().toISOString(),
+    read: !isNewArrival,
+    isNewArrival,
+  };
+}
+
 export function AdminLiveProvider({ children }: { children: React.ReactNode }) {
   const [notifications, setNotifications] = useState<AdminNotificationItem[]>([]);
   const [pendingTotal, setPendingTotal] = useState(0);
   const [pendingReportsTotal, setPendingReportsTotal] = useState(0);
+  const [pendingDisputesTotal, setPendingDisputesTotal] = useState(0);
   const [liveVersion, setLiveVersion] = useState(0);
   const [toasts, setToasts] = useState<AdminNotificationItem[]>([]);
 
   const knownPendingIdsRef = useRef<Set<string> | null>(null);
   const knownReportIdsRef = useRef<Set<string> | null>(null);
+  const knownDisputeIdsRef = useRef<Set<string> | null>(null);
   const latestSubNotifsRef = useRef<AdminNotificationItem[]>([]);
   const latestRepNotifsRef = useRef<AdminNotificationItem[]>([]);
+  const latestDisputeNotifsRef = useRef<AdminNotificationItem[]>([]);
   const readIdsRef = useRef<Set<string>>(new Set());
   const toastTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
 
@@ -123,13 +147,17 @@ export function AdminLiveProvider({ children }: { children: React.ReactNode }) {
   const pollPendingSubmissions = useCallback(
     async (signal?: AbortSignal) => {
       try {
-        const [subsResult, reportsResult] = await Promise.allSettled([
+        const [subsResult, reportsResult, disputesResult] = await Promise.allSettled([
           contributionRepository.getQueue(
             { status: "pending", sort: "newest", page: 1, pageSize: 20 },
             signal,
           ),
           communityModerationRepository.getReports(
             { status: "Submitted", page: 1, pageSize: 20 },
+            signal,
+          ),
+          communityModerationRepository.getDisputes(
+            { status: "Open", page: 1, pageSize: 20 },
             signal,
           ),
         ]);
@@ -210,11 +238,51 @@ export function AdminLiveProvider({ children }: { children: React.ReactNode }) {
           }
         }
 
+        if (disputesResult.status === "fulfilled") {
+          const dispRes = disputesResult.value;
+          const dispItems = dispRes.items ?? [];
+          setPendingDisputesTotal(dispRes.total ?? dispItems.length);
+
+          const currentDispIds = new Set(dispItems.map((item) => item.id));
+          if (knownDisputeIdsRef.current === null) {
+            knownDisputeIdsRef.current = currentDispIds;
+            latestDisputeNotifsRef.current = dispItems.slice(0, MAX_NOTIFICATIONS).map((item) => ({
+              ...toDisputeNotificationItem(item, false),
+              read: readIdsRef.current.has(`disp-${item.id}`),
+            }));
+          } else {
+            const newDisputes = dispItems.filter((item) => !knownDisputeIdsRef.current!.has(item.id));
+            knownDisputeIdsRef.current = currentDispIds;
+
+            if (newDisputes.length > 0) {
+              bumped = true;
+              window.dispatchEvent(new CustomEvent("admin:new-disputes", { detail: { count: newDisputes.length } }));
+              newDisputes.forEach((item) => pushToast(toDisputeNotificationItem(item, true)));
+            }
+
+            const prevDispMap = new Map(latestDisputeNotifsRef.current.map((n) => [n.id, n]));
+            latestDisputeNotifsRef.current = dispItems.slice(0, MAX_NOTIFICATIONS).map((item) => {
+              const id = `disp-${item.id}`;
+              const isNew = newDisputes.some((n) => n.id === item.id);
+              const old = prevDispMap.get(id);
+              const isRead = isNew ? false : readIdsRef.current.has(id) || Boolean(old?.read);
+              return {
+                ...toDisputeNotificationItem(item, isNew || Boolean(old?.isNewArrival)),
+                read: isRead,
+              };
+            });
+          }
+        }
+
         if (bumped) {
           setLiveVersion((v) => v + 1);
         }
 
-        const combined = [...latestSubNotifsRef.current, ...latestRepNotifsRef.current]
+        const combined = [
+          ...latestSubNotifsRef.current,
+          ...latestRepNotifsRef.current,
+          ...latestDisputeNotifsRef.current,
+        ]
           .sort((a, b) => (Date.parse(b.createdAt) || 0) - (Date.parse(a.createdAt) || 0))
           .slice(0, MAX_NOTIFICATIONS);
         setNotifications(combined);
@@ -273,6 +341,7 @@ export function AdminLiveProvider({ children }: { children: React.ReactNode }) {
         unreadCount,
         pendingTotal,
         pendingReportsTotal,
+        pendingDisputesTotal,
         liveVersion,
         markAsRead,
         markAllAsRead,

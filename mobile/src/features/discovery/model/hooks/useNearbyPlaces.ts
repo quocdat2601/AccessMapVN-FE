@@ -125,6 +125,22 @@ export function useNearbyPlaces(
     }
   }, [bbox, discoveryCriteria, fetchPlaces]);
 
+  const upsertPlace = useCallback((updated: PlaceDto) => {
+    const existing = cacheRef.current.get(updated.id);
+    const merged: PlaceDto = existing
+      ? {
+          ...existing,
+          ...updated,
+          matching_label: updated.matching_label ?? existing.matching_label,
+          matching_degraded: updated.matching_degraded ?? existing.matching_degraded,
+          matched_scope_ids: updated.matched_scope_ids ?? existing.matched_scope_ids,
+          scope_matching_reasons: updated.scope_matching_reasons ?? existing.scope_matching_reasons,
+        }
+      : updated;
+    cacheRef.current.set(updated.id, merged);
+    setPlaces(Array.from(cacheRef.current.values()));
+  }, []);
+
   return {
     places,
     selectedPlace,
@@ -133,5 +149,6 @@ export function useNearbyPlaces(
     loading,
     error,
     refresh,
+    upsertPlace,
   };
 }

@@ -115,24 +115,14 @@ export function ReportDetailPage({ id }: { id: string }) {
       note.trim().length >= 10
         ? note.trim()
         : `Mở tranh chấp từ báo cáo sai lệch: ${detail.data.description.slice(0, 120)}`;
-    const caseId = await detail.openDispute(disputeReason);
-    if (caseId) {
-      setCreatedDisputeId(caseId);
-      setActionFeedback("Đã tạo/mở hồ sơ tranh chấp thành công.");
-    }
-  }
-
-  async function handleLinkCreatedDispute() {
-    if (!detail.data || !createdDisputeId || note.trim().length < 10) return;
-    setActionFeedback(null);
-    const ok = await detail.transition({
-      decision: "LinkDispute",
-      expectedVersion: detail.data.version,
-      note: note.trim(),
-      disputeCaseId: createdDisputeId,
-    });
-    if (ok) {
-      setActionFeedback("Đã liên kết báo cáo với hồ sơ tranh chấp.");
+    const result = await detail.openAndLinkDispute(disputeReason);
+    if (result?.caseId) {
+      setCreatedDisputeId(result.caseId);
+      setActionFeedback(
+        result.linked
+          ? "Đã tạo và liên kết hồ sơ tranh chấp thành công."
+          : "Đã tạo hồ sơ tranh chấp thành công.",
+      );
     }
   }
 
@@ -300,7 +290,9 @@ export function ReportDetailPage({ id }: { id: string }) {
                 )}
               </div>
 
-              {data.currentMedia && data.currentMedia.length > 0 && (
+              {(!data.evidence || data.evidence.length === 0) &&
+                data.currentMedia &&
+                data.currentMedia.length > 0 && (
                 <div>
                   <p className="mb-2 flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-slate-500">
                     <Camera className="size-3.5 text-teal-700" />
@@ -403,8 +395,6 @@ export function ReportDetailPage({ id }: { id: string }) {
                     typeof rawAi === "number"
                       ? Math.round(rawAi <= 1 ? rawAi * 100 : rawAi)
                       : null;
-                  const visionScore = aiScore !== null ? Math.min(99, aiScore + 2) : null;
-                  const nlpScore = aiScore !== null ? Math.max(65, aiScore - 3) : null;
                   const gpsMeters =
                     typeof item.gpsDistanceMeters === "number"
                       ? Math.round(item.gpsDistanceMeters)
@@ -495,27 +485,21 @@ export function ReportDetailPage({ id }: { id: string }) {
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <span className="flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wide text-teal-900">
                             <Bot className="size-4 text-teal-700" />
-                            Thông số kiểm định AI (Vision · NLP · GPS)
+                            Thông số kiểm định AI (Tổng hợp &amp; GPS)
                           </span>
                           <span className="rounded bg-teal-700 px-2 py-0.5 text-[11px] font-bold text-white">
-                            {aiScore !== null ? `Độ tin cậy ${aiScore}/100` : "Đang chờ AI xử lý"}
+                            {aiScore !== null ? `Độ tin cậy ${aiScore}/100` : "Chưa có điểm AI"}
                           </span>
                         </div>
-                        <div className="mt-2.5 grid grid-cols-3 gap-2 text-center text-xs">
+                        <div className="mt-2.5 grid grid-cols-2 gap-2 text-center text-xs">
                           <div className="rounded-lg border border-teal-100 bg-white p-2">
-                            <p className="text-[11px] text-slate-500">Computer Vision</p>
+                            <p className="text-[11px] text-slate-500">Độ tin cậy AI tổng hợp</p>
                             <p className="font-extrabold text-teal-800">
-                              {visionScore !== null ? `${visionScore}%` : "Chưa có"}
+                              {aiScore !== null ? `${aiScore}/100` : "Chưa có"}
                             </p>
                           </div>
                           <div className="rounded-lg border border-teal-100 bg-white p-2">
-                            <p className="text-[11px] text-slate-500">NLP Mô tả</p>
-                            <p className="font-extrabold text-teal-800">
-                              {nlpScore !== null ? `${nlpScore}%` : "Chưa có"}
-                            </p>
-                          </div>
-                          <div className="rounded-lg border border-teal-100 bg-white p-2">
-                            <p className="text-[11px] text-slate-500">GPS Proximity</p>
+                            <p className="text-[11px] text-slate-500">Khoảng cách GPS thực địa</p>
                             <p className="font-extrabold text-teal-800">
                               {gpsMeters !== null
                                 ? `${gpsMeters}m ${gpsMeters <= 50 ? "(Đạt)" : "(Cảnh báo)"}`
@@ -584,27 +568,6 @@ export function ReportDetailPage({ id }: { id: string }) {
             </div>
           )}
 
-          {data.linkedSubmissionId && (
-            <Card className="border-teal-200 bg-teal-50/40">
-              <CardHeader className="pb-2">
-                <CardTitle className="text-sm font-bold text-teal-950">
-                  Hồ sơ minh chứng đính kèm
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-2 text-xs text-teal-900">
-                <p>
-                  Để cập nhật trực tiếp trạng thái tiện ích lên bản đồ từ ảnh/video này, hãy mở hồ sơ đóng góp đính kèm và bấm duyệt.
-                </p>
-                <Link
-                  href={`/admin/ho-so-dong-gop/${data.linkedSubmissionId}`}
-                  className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-teal-700 px-3 py-2 font-semibold text-white transition hover:bg-teal-800"
-                >
-                  <ExternalLink className="size-3.5" /> Mở hồ sơ minh chứng & Cập nhật bản đồ
-                </Link>
-              </CardContent>
-            </Card>
-          )}
-
           {data.status === "Resolved" || data.status === "Rejected" ? (
             <Card className="border-slate-200">
               <CardHeader>
@@ -612,7 +575,7 @@ export function ReportDetailPage({ id }: { id: string }) {
                   {data.status === "Resolved" ? "Báo cáo đã hoàn tất xử lý" : "Báo cáo đã bị từ chối"}
                 </CardTitle>
               </CardHeader>
-              <CardContent className="space-y-2.5 text-sm">
+              <CardContent className="space-y-3 text-sm">
                 <div className="rounded-lg bg-slate-50 p-3">
                   <p className="text-xs font-bold uppercase tracking-wide text-slate-500">Trạng thái cuối</p>
                   <p className="mt-1 font-bold text-slate-900">{reportStatusLabels[data.status]}</p>
@@ -622,201 +585,217 @@ export function ReportDetailPage({ id }: { id: string }) {
                     Ghi chú xử lý: “{data.publicResolutionNote}”
                   </p>
                 )}
+                {data.linkedSubmissionId && (
+                  <Link
+                    href={`/admin/ho-so-dong-gop/${data.linkedSubmissionId}`}
+                    className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-teal-200 bg-teal-50 px-3 py-2 text-xs font-semibold text-teal-800 transition hover:bg-teal-100"
+                  >
+                    <ExternalLink className="size-3.5" /> Xem hồ sơ minh chứng đính kèm
+                  </Link>
+                )}
+                {(createdDisputeId || data.linkedDisputeCaseId) && (
+                  <Link
+                    href={`/admin/tranh-chap-tiep-can/${createdDisputeId || data.linkedDisputeCaseId}`}
+                    className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900 transition hover:bg-amber-100"
+                  >
+                    <ExternalLink className="size-3.5" /> Xem hồ sơ tranh chấp liên quan
+                  </Link>
+                )}
               </CardContent>
             </Card>
           ) : (
-            <Card variant="action">
-              <CardHeader className="border-b border-slate-100 bg-slate-50/70 pb-3">
-                <CardTitle className="flex items-center gap-2 text-base font-extrabold text-slate-950">
-                  <ShieldCheck className="size-5 shrink-0 text-emerald-700" />
-                  Xử lý báo cáo
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="pt-4">
-                <form className="space-y-3" onSubmit={transition}>
-                  <div className="space-y-2">
-                    <span className="block text-xs font-bold text-slate-700">Chọn hướng xử lý</span>
-                    {[
-                      ...(availableDecisions.includes("ResumeReview")
-                        ? [
-                            {
-                              decision: "ResumeReview" as ReportDecision,
-                              title: "Tiếp tục xem xét",
-                              description: "Mở lại bước xem xét để hoàn tất hoặc từ chối.",
-                            },
-                          ]
-                        : []),
-                      ...PRIMARY_REPORT_ACTIONS.filter((a) => availableDecisions.includes(a.decision)),
-                    ].map((opt) => {
-                      const active = decision === opt.decision;
-                      return (
-                        <button
-                          key={opt.decision}
-                          type="button"
-                          onClick={() => setSelectedDecision(opt.decision)}
-                          className={`w-full rounded-xl border p-3 text-left transition ${
-                            active
-                              ? "border-teal-600 bg-teal-50/70 ring-1 ring-teal-600"
-                              : "border-slate-200 bg-white hover:bg-slate-50"
-                          }`}
+            <>
+              <Card variant="action">
+                <CardHeader className="border-b border-slate-100 bg-slate-50/70 pb-3">
+                  <CardTitle className="flex items-center gap-2 text-base font-extrabold text-slate-950">
+                    <ShieldCheck className="size-5 shrink-0 text-emerald-700" />
+                    Xử lý báo cáo
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className="pt-4">
+                  <form className="space-y-3" onSubmit={transition}>
+                    <div className="space-y-2">
+                      <span className="block text-xs font-bold text-slate-700">Chọn hướng xử lý</span>
+                      {[
+                        ...(availableDecisions.includes("ResumeReview")
+                          ? [
+                              {
+                                decision: "ResumeReview" as ReportDecision,
+                                title: "Tiếp tục xem xét",
+                                description: "Mở lại bước xem xét để hoàn tất hoặc từ chối.",
+                              },
+                            ]
+                          : []),
+                        ...PRIMARY_REPORT_ACTIONS.filter((a) => availableDecisions.includes(a.decision)),
+                      ].map((opt) => {
+                        const active = decision === opt.decision;
+                        return (
+                          <button
+                            key={opt.decision}
+                            type="button"
+                            onClick={() => setSelectedDecision(opt.decision)}
+                            className={`w-full rounded-xl border p-3 text-left transition ${
+                              active
+                                ? "border-teal-600 bg-teal-50/70 ring-1 ring-teal-600"
+                                : "border-slate-200 bg-white hover:bg-slate-50"
+                            }`}
+                          >
+                            <p className={`text-sm font-bold ${active ? "text-teal-950" : "text-slate-900"}`}>
+                              {opt.title}
+                            </p>
+                            <p className="mt-0.5 text-xs text-slate-600">{opt.description}</p>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {decision === "Resolve" && (
+                      <div>
+                        <label htmlFor="report-finding-type" className="mb-1 block text-xs font-bold text-slate-700">
+                          Kết luận nguyên nhân
+                        </label>
+                        <select
+                          id="report-finding-type"
+                          className={inputClass}
+                          value={findingType}
+                          onChange={(e) => setFindingType(e.target.value as ReportFindingType)}
                         >
-                          <p className={`text-sm font-bold ${active ? "text-teal-950" : "text-slate-900"}`}>
-                            {opt.title}
-                          </p>
-                          <p className="mt-0.5 text-xs text-slate-600">{opt.description}</p>
-                        </button>
-                      );
-                    })}
-                  </div>
+                          <option value="ChangedSinceObservation">Thực tế mới thay đổi</option>
+                          <option value="IncorrectAtObservation">Dữ liệu gốc ban đầu bị sai</option>
+                          <option value="Other">Vấn đề khác</option>
+                        </select>
+                      </div>
+                    )}
 
-                  {decision === "Resolve" && (
                     <div>
-                      <label htmlFor="report-finding-type" className="mb-1 block text-xs font-bold text-slate-700">
-                        Kết luận nguyên nhân
-                      </label>
-                      <select
-                        id="report-finding-type"
-                        className={inputClass}
-                        value={findingType}
-                        onChange={(e) => setFindingType(e.target.value as ReportFindingType)}
-                      >
-                        <option value="ChangedSinceObservation">Thực tế mới thay đổi</option>
-                        <option value="IncorrectAtObservation">Dữ liệu gốc ban đầu bị sai</option>
-                        <option value="Other">Vấn đề khác</option>
-                      </select>
+                      <div className="mb-1 flex items-center justify-between">
+                        <label htmlFor="report-decision-note" className="text-xs font-bold text-slate-700">
+                          Ghi chú / Lý do xử lý <span className="text-red-600">*</span>
+                        </label>
+                        <span className="text-[11px] text-slate-500">
+                          {note.trim().length}/10+ ký tự
+                        </span>
+                      </div>
+                      <textarea
+                        id="report-decision-note"
+                        required
+                        minLength={10}
+                        className="min-h-24 w-full rounded-lg border border-slate-200 p-3 text-sm outline-none focus:border-teal-500 focus:ring-2 focus:ring-teal-100"
+                        placeholder="Nhập lý do xử lý (tối thiểu 10 ký tự)..."
+                        value={note}
+                        onChange={(event) => setNote(event.target.value)}
+                      />
                     </div>
-                  )}
 
-                  <div>
-                    <div className="mb-1 flex items-center justify-between">
-                      <label htmlFor="report-decision-note" className="text-xs font-bold text-slate-700">
-                        Ghi chú / Lý do xử lý <span className="text-red-600">*</span>
-                      </label>
-                      <span className="text-[11px] text-slate-500">
-                        {note.trim().length}/10+ ký tự
-                      </span>
-                    </div>
-                    <textarea
-                      id="report-decision-note"
-                      required
-                      minLength={10}
-                      className="min-h-24 w-full rounded-lg border border-slate-200 p-3 text-sm outline-none focus:border-teal-500 focus:ring-2 focus:ring-teal-100"
-                      placeholder="Nhập lý do xử lý (tối thiểu 10 ký tự)..."
-                      value={note}
-                      onChange={(event) => setNote(event.target.value)}
-                    />
-                  </div>
-
-                  <Button
-                    className="w-full"
-                    disabled={detail.isMutating || note.trim().length < 10}
-                    type="submit"
-                  >
-                    <ShieldCheck className="size-4" />{" "}
-                    {detail.isMutating ? "Đang lưu..." : "Xác nhận & Lưu trạng thái"}
-                  </Button>
-                </form>
-              </CardContent>
-            </Card>
-          )}
-
-          {data.locationFeatureId && data.observedFeatureVersion && data.status !== "Rejected" && (
-            <Card className="border-slate-200">
-              <CardHeader className="pb-2">
-                <CardTitle className="flex items-center gap-2 text-sm font-bold text-slate-900">
-                  <Scale className="size-4 text-amber-600" />
-                  Mở tranh chấp / Cảnh báo tạm thời
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-2.5 text-xs text-slate-600">
-                <p>
-                  Muốn phát hành cảnh báo tạm thời hoặc đối chiếu nhiều phản ánh? Mở hồ sơ tranh chấp cho tiện ích này.
-                </p>
-                <Button
-                  type="button"
-                  variant="outline"
-                  className="w-full"
-                  disabled={detail.isMutating}
-                  onClick={() => void handleOpenDispute()}
-                >
-                  <Scale className="size-3.5" /> Mở hồ sơ tranh chấp cho tiện ích này
-                </Button>
-                {createdDisputeId && (
-                  <Link
-                    href={`/admin/tranh-chap-tiep-can/${createdDisputeId}`}
-                    className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-amber-600 px-3 py-2 font-semibold text-white hover:bg-amber-700"
-                  >
-                    <ExternalLink className="size-3.5" /> Đi tới hồ sơ tranh chấp vừa mở
-                  </Link>
-                )}
-                {createdDisputeId && detail.data?.status === "UnderReview" && (
-                  <div className="space-y-1.5 border-t border-slate-100 pt-2">
                     <Button
-                      type="button"
-                      variant="outline"
                       className="w-full"
                       disabled={detail.isMutating || note.trim().length < 10}
-                      onClick={() => void handleLinkCreatedDispute()}
+                      type="submit"
                     >
-                      Liên kết báo cáo với hồ sơ tranh chấp vừa mở
+                      <ShieldCheck className="size-4" />{" "}
+                      {detail.isMutating ? "Đang lưu..." : "Xác nhận & Lưu trạng thái"}
                     </Button>
-                    {note.trim().length < 10 && (
-                      <p className="text-[11px] text-slate-500">
-                        Nhập ghi chú tối thiểu 10 ký tự ở ô «Ghi chú / Lý do xử lý» để liên kết.
-                      </p>
-                    )}
-                  </div>
-                )}
-              </CardContent>
-            </Card>
-          )}
+                  </form>
+                </CardContent>
+              </Card>
 
-          {data.reason === "WrongAddressOrPin" && (
-            <Card>
-              <CardHeader>
-                <CardTitle>Sửa thông tin vị trí (Metadata)</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <form className="space-y-3" onSubmit={correctMetadata}>
-                  <input
-                    aria-label="Địa chỉ mới"
-                    className={inputClass}
-                    placeholder={data.currentAddress || "Địa chỉ mới"}
-                    value={address}
-                    onChange={(event) => setAddress(event.target.value)}
-                  />
-                  <div className="grid grid-cols-2 gap-2">
-                    <input
-                      aria-label="Vĩ độ mới"
-                      className={inputClass}
-                      inputMode="decimal"
-                      placeholder="Vĩ độ (Latitude)"
-                      value={latitude}
-                      onChange={(event) => setLatitude(event.target.value)}
-                    />
-                    <input
-                      aria-label="Kinh độ mới"
-                      className={inputClass}
-                      inputMode="decimal"
-                      placeholder="Kinh độ (Longitude)"
-                      value={longitude}
-                      onChange={(event) => setLongitude(event.target.value)}
-                    />
-                  </div>
-                  <Button
-                    variant="outline"
-                    className="w-full"
-                    disabled={!data.locationMetadataVersion || note.trim().length < 10}
-                    type="submit"
-                  >
-                    <MapPin className="size-4" /> Áp dụng cập nhật vị trí
-                  </Button>
-                  <p className="text-xs text-slate-500">
-                    Phiên bản metadata hiện tại: {data.locationMetadataVersion ?? "không có"}
-                  </p>
-                </form>
-              </CardContent>
-            </Card>
+              {(data.linkedSubmissionId ||
+                (data.locationFeatureId && data.observedFeatureVersion) ||
+                createdDisputeId ||
+                data.linkedDisputeCaseId) && (
+                <Card className="border-teal-200 bg-teal-50/35">
+                  <CardHeader className="pb-2">
+                    <CardTitle className="flex items-center gap-2 text-sm font-bold text-teal-950">
+                      <Scale className="size-4 text-teal-700" />
+                      Cập nhật bản đồ &amp; Tranh chấp
+                    </CardTitle>
+                  </CardHeader>
+                  <CardContent className="space-y-2.5 text-xs text-slate-700">
+                    <p className="leading-5 text-slate-600">
+                      Xác nhận báo cáo chỉ ghi nhận &amp; cộng điểm. Để đổi trạng thái/ảnh trên bản đồ, hãy duyệt hồ sơ đính kèm hoặc mở tranh chấp để phát hành cảnh báo.
+                    </p>
+                    {data.linkedSubmissionId && (
+                      <Link
+                        href={`/admin/ho-so-dong-gop/${data.linkedSubmissionId}`}
+                        className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-teal-700 px-3 py-2 font-semibold text-white transition hover:bg-teal-800"
+                      >
+                        <ExternalLink className="size-3.5" /> Mở hồ sơ đính kèm để cập nhật bản đồ
+                      </Link>
+                    )}
+                    {data.locationFeatureId &&
+                      data.observedFeatureVersion &&
+                      data.status !== "LinkedToDispute" &&
+                      !createdDisputeId && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          className="w-full bg-white"
+                          disabled={detail.isMutating}
+                          onClick={() => void handleOpenDispute()}
+                        >
+                          <Scale className="size-3.5" /> Mở &amp; liên kết hồ sơ tranh chấp
+                        </Button>
+                      )}
+                    {(createdDisputeId || data.linkedDisputeCaseId) && (
+                      <Link
+                        href={`/admin/tranh-chap-tiep-can/${createdDisputeId || data.linkedDisputeCaseId}`}
+                        className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-amber-600 px-3 py-2 font-semibold text-white hover:bg-amber-700"
+                      >
+                        <ExternalLink className="size-3.5" /> Đi tới hồ sơ tranh chấp
+                      </Link>
+                    )}
+                  </CardContent>
+                </Card>
+              )}
+
+              {data.reason === "WrongAddressOrPin" && (
+                <Card>
+                  <CardHeader>
+                    <CardTitle>Sửa thông tin vị trí (Metadata)</CardTitle>
+                  </CardHeader>
+                  <CardContent>
+                    <form className="space-y-3" onSubmit={correctMetadata}>
+                      <input
+                        aria-label="Địa chỉ mới"
+                        className={inputClass}
+                        placeholder={data.currentAddress || "Địa chỉ mới"}
+                        value={address}
+                        onChange={(event) => setAddress(event.target.value)}
+                      />
+                      <div className="grid grid-cols-2 gap-2">
+                        <input
+                          aria-label="Vĩ độ mới"
+                          className={inputClass}
+                          inputMode="decimal"
+                          placeholder="Vĩ độ (Latitude)"
+                          value={latitude}
+                          onChange={(event) => setLatitude(event.target.value)}
+                        />
+                        <input
+                          aria-label="Kinh độ mới"
+                          className={inputClass}
+                          inputMode="decimal"
+                          placeholder="Kinh độ (Longitude)"
+                          value={longitude}
+                          onChange={(event) => setLongitude(event.target.value)}
+                        />
+                      </div>
+                      <Button
+                        variant="outline"
+                        className="w-full"
+                        disabled={!data.locationMetadataVersion || note.trim().length < 10}
+                        type="submit"
+                      >
+                        <MapPin className="size-4" /> Áp dụng cập nhật vị trí
+                      </Button>
+                      <p className="text-xs text-slate-500">
+                        Phiên bản metadata hiện tại: {data.locationMetadataVersion ?? "không có"}
+                      </p>
+                    </form>
+                  </CardContent>
+                </Card>
+              )}
+            </>
           )}
         </div>
       </div>
