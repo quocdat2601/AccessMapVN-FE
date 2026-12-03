@@ -6,140 +6,205 @@ import {
   type PlaceDto,
 } from '@/entities/place';
 
+const warmPlacesByCriteria = new Map<string, PlaceDto[]>();
+
+function mergePlaceDto(existing: PlaceDto | undefined, updated: PlaceDto): PlaceDto {
+  if (!existing) return updated;
+  return {
+    ...existing,
+    ...updated,
+    matching_label: updated.matching_label ?? existing.matching_label,
+    matching_degraded: updated.matching_degraded ?? existing.matching_degraded,
+    matched_scope_ids: updated.matched_scope_ids ?? existing.matched_scope_ids,
+    scope_matching_reasons: updated.scope_matching_reasons ?? existing.scope_matching_reasons,
+  };
+}
+
 export function useNearbyPlaces(
   bbox: BoundingBox | null,
   discoveryCriteria?: DiscoveryCriteriaPayload
 ) {
-  const [places, setPlaces] = useState<PlaceDto[]>([]);
+  const criteriaKey = useMemo(() => JSON.stringify(discoveryCriteria ?? null), [discoveryCriteria]);
+  const [places, setPlaces] = useState<PlaceDto[]>(() => warmPlacesByCriteria.get(criteriaKey) ?? []);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const cacheRef = useRef<Map<string, PlaceDto>>(new Map());
+  const cacheRef = useRef<Map<string, PlaceDto> | null>(null);
   const lastFetchedBox = useRef<BoundingBox | null>(null);
   const lastFetchCappedRef = useRef<boolean>(false);
-  const criteriaKey = useMemo(() => JSON.stringify(discoveryCriteria ?? null), [discoveryCriteria]);
   const lastCriteriaKeyRef = useRef<string>(criteriaKey);
+  const criteriaRef = useRef<DiscoveryCriteriaPayload | undefined>(discoveryCriteria);
+  const fetchSeqRef = useRef<number>(0);
+
+  const ensureCache = useCallback((key: string): Map<string, PlaceDto> => {
+    if (!cacheRef.current) {
+      const initial = warmPlacesByCriteria.get(key) ?? [];
+      cacheRef.current = new Map(initial.map((p) => [p.id, p]));
+    }
+    return cacheRef.current;
+  }, []);
 
   const selectedPlace = places.find((p) => p.id === selectedId) ?? null;
 
-  const fetchPlaces = useCallback(async (box: BoundingBox, criteria?: DiscoveryCriteriaPayload) => {
-    const latSpan = Math.abs(box.north - box.south);
-    const lngSpan = Math.abs(box.east - box.west);
-    const prevBox = lastFetchedBox.current;
+  const fetchPlaces = useCallback(
+    async (
+      box: BoundingBox,
+      criteria: DiscoveryCriteriaPayload | undefined,
+      key: string,
+      clearBeforeMerge: boolean
+    ) => {
+      const latSpan = Math.abs(box.north - box.south);
+      const lngSpan = Math.abs(box.east - box.west);
+      const prevBox = lastFetchedBox.current;
 
-    if (prevBox) {
-      if (!lastFetchCappedRef.current) {
-        // Sparse area: all venues inside prevBox were returned, skip if still inside
-        if (
-          box.north <= prevBox.north &&
-          box.south >= prevBox.south &&
-          box.east <= prevBox.east &&
-          box.west >= prevBox.west
-        ) {
-          return;
-        }
-      } else {
-        // Dense area hit result cap: refetch whenever user pans significantly or zooms in
-        const prevLatSpan = Math.abs(prevBox.north - prevBox.south);
-        const prevLngSpan = Math.abs(prevBox.east - prevBox.west);
-        const newCenterLat = (box.north + box.south) / 2;
-        const newCenterLng = (box.east + box.west) / 2;
-        const prevCenterLat = (prevBox.north + prevBox.south) / 2;
-        const prevCenterLng = (prevBox.east + prevBox.west) / 2;
+      if (prevBox && !clearBeforeMerge) {
+        if (!lastFetchCappedRef.current) {
+          // Sparse area: all venues inside prevBox were returned, skip if still inside
+          if (
+            box.north <= prevBox.north &&
+            box.south >= prevBox.south &&
+            box.east <= prevBox.east &&
+            box.west >= prevBox.west
+          ) {
+            return;
+          }
+        } else {
+          // Dense area hit result cap: refetch whenever user pans significantly or zooms in
+          const prevLatSpan = Math.abs(prevBox.north - prevBox.south);
+          const prevLngSpan = Math.abs(prevBox.east - prevBox.west);
+          const newCenterLat = (box.north + box.south) / 2;
+          const newCenterLng = (box.east + box.west) / 2;
+          const prevCenterLat = (prevBox.north + prevBox.south) / 2;
+          const prevCenterLng = (prevBox.east + prevBox.west) / 2;
 
-        const barelyMoved =
-          Math.abs(newCenterLat - prevCenterLat) < latSpan * 0.15 &&
-          Math.abs(newCenterLng - prevCenterLng) < lngSpan * 0.15;
-        const notZoomedIn = latSpan >= prevLatSpan * 0.7 && lngSpan >= prevLngSpan * 0.7;
+          const barelyMoved =
+            Math.abs(newCenterLat - prevCenterLat) < latSpan * 0.15 &&
+            Math.abs(newCenterLng - prevCenterLng) < lngSpan * 0.15;
+          const notZoomedIn = latSpan >= prevLatSpan * 0.7 && lngSpan >= prevLngSpan * 0.7;
 
-        if (barelyMoved && notZoomedIn) {
-          return;
-        }
-      }
-    }
-
-    const requestBox: BoundingBox =
-      latSpan > 0.018
-        ? box
-        : {
-            north: box.north + latSpan * 0.25,
-            south: box.south - latSpan * 0.25,
-            east: box.east + lngSpan * 0.25,
-            west: box.west - lngSpan * 0.25,
-          };
-
-    setLoading(true);
-    setError(null);
-    try {
-      const data = await fetchPlacesInBBox(requestBox, 14, undefined, criteria);
-      const isCapped = data.length >= 20;
-      lastFetchCappedRef.current = isCapped;
-      lastFetchedBox.current = isCapped ? box : requestBox;
-
-      // Accumulative merge: keep existing loaded places so they never disappear or flash while panning
-      data.forEach((p) => cacheRef.current.set(p.id, p));
-
-      // LRU eviction if cache exceeds 1200 venues
-      if (cacheRef.current.size > 1200) {
-        const excess = cacheRef.current.size - 1000;
-        const keys = cacheRef.current.keys();
-        for (let i = 0; i < excess; i++) {
-          const k = keys.next().value;
-          if (k) cacheRef.current.delete(k);
+          if (barelyMoved && notZoomedIn) {
+            return;
+          }
         }
       }
 
-      setPlaces(Array.from(cacheRef.current.values()));
-    } catch {
-      // Keep existing cached places and retry on next region change
-      setError('Không thể tải địa điểm gần đây');
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+      const requestBox: BoundingBox =
+        latSpan > 0.018
+          ? box
+          : {
+              north: box.north + latSpan * 0.25,
+              south: box.south - latSpan * 0.25,
+              east: box.east + lngSpan * 0.25,
+              west: box.west - lngSpan * 0.25,
+            };
+
+      const seq = ++fetchSeqRef.current;
+      let clearedForCriteria = !clearBeforeMerge;
+      const cache = ensureCache(key);
+
+      setLoading(true);
+      setError(null);
+      try {
+        const data = await fetchPlacesInBBox(requestBox, 14, undefined, criteria, (batch) => {
+          if (seq !== fetchSeqRef.current) return;
+          if (!clearedForCriteria) {
+            cache.clear();
+            clearedForCriteria = true;
+          }
+          for (const p of batch) {
+            cache.set(p.id, mergePlaceDto(cache.get(p.id), p));
+          }
+          const nextPlaces = Array.from(cache.values());
+          warmPlacesByCriteria.set(key, nextPlaces);
+          setPlaces(nextPlaces);
+        });
+
+        if (seq !== fetchSeqRef.current) return;
+
+        const isCapped = data.length >= 20;
+        lastFetchCappedRef.current = isCapped;
+        lastFetchedBox.current = isCapped ? box : requestBox;
+
+        if (!clearedForCriteria) {
+          cache.clear();
+        }
+        // Accumulative merge: keep existing loaded places so they never disappear or flash while panning
+        data.forEach((p) => cache.set(p.id, mergePlaceDto(cache.get(p.id), p)));
+
+        // LRU eviction if cache exceeds 1200 venues
+        if (cache.size > 1200) {
+          const excess = cache.size - 1000;
+          const keys = cache.keys();
+          for (let i = 0; i < excess; i++) {
+            const k = keys.next().value;
+            if (k) cache.delete(k);
+          }
+        }
+
+        const nextPlaces = Array.from(cache.values());
+        warmPlacesByCriteria.set(key, nextPlaces);
+        setPlaces(nextPlaces);
+      } catch {
+        if (seq === fetchSeqRef.current) {
+          // Keep existing cached places and retry on next region change
+          setError('Không thể tải địa điểm gần đây');
+        }
+      } finally {
+        if (seq === fetchSeqRef.current) {
+          setLoading(false);
+        }
+      }
+    },
+    [ensureCache]
+  );
 
   useEffect(() => {
-    if (lastCriteriaKeyRef.current !== criteriaKey) {
+    criteriaRef.current = discoveryCriteria;
+    const clearBeforeMerge = lastCriteriaKeyRef.current !== criteriaKey;
+    if (clearBeforeMerge) {
       lastCriteriaKeyRef.current = criteriaKey;
-      cacheRef.current.clear();
       lastFetchedBox.current = null;
       lastFetchCappedRef.current = false;
+      const warmHit = warmPlacesByCriteria.get(criteriaKey);
+      if (warmHit && warmHit.length > 0) {
+        const cache = ensureCache(criteriaKey);
+        cache.clear();
+        warmHit.forEach((p) => cache.set(p.id, p));
+        setPlaces(warmHit);
+      }
     }
 
     if (bbox) {
-      fetchPlaces(bbox, discoveryCriteria);
+      void fetchPlaces(bbox, discoveryCriteria, criteriaKey, clearBeforeMerge);
     } else {
-      // Keep previously cached places before first bbox settles
-      setPlaces(Array.from(cacheRef.current.values()));
+      const cache = ensureCache(criteriaKey);
+      setPlaces(Array.from(cache.values()));
       lastFetchedBox.current = null;
       lastFetchCappedRef.current = false;
     }
-  }, [bbox, criteriaKey, discoveryCriteria, fetchPlaces]);
+  }, [bbox, criteriaKey, discoveryCriteria, ensureCache, fetchPlaces]);
 
   const refresh = useCallback(() => {
     lastFetchedBox.current = null;
     lastFetchCappedRef.current = false;
     if (bbox) {
-      fetchPlaces(bbox, discoveryCriteria);
+      void fetchPlaces(bbox, criteriaRef.current, lastCriteriaKeyRef.current, false);
     }
-  }, [bbox, discoveryCriteria, fetchPlaces]);
+  }, [bbox, fetchPlaces]);
 
-  const upsertPlace = useCallback((updated: PlaceDto) => {
-    const existing = cacheRef.current.get(updated.id);
-    const merged: PlaceDto = existing
-      ? {
-          ...existing,
-          ...updated,
-          matching_label: updated.matching_label ?? existing.matching_label,
-          matching_degraded: updated.matching_degraded ?? existing.matching_degraded,
-          matched_scope_ids: updated.matched_scope_ids ?? existing.matched_scope_ids,
-          scope_matching_reasons: updated.scope_matching_reasons ?? existing.scope_matching_reasons,
-        }
-      : updated;
-    cacheRef.current.set(updated.id, merged);
-    setPlaces(Array.from(cacheRef.current.values()));
-  }, []);
+  const upsertPlace = useCallback(
+    (updated: PlaceDto) => {
+      const key = lastCriteriaKeyRef.current;
+      const cache = ensureCache(key);
+      const merged = mergePlaceDto(cache.get(updated.id), updated);
+      cache.set(updated.id, merged);
+      const nextPlaces = Array.from(cache.values());
+      warmPlacesByCriteria.set(key, nextPlaces);
+      setPlaces(nextPlaces);
+    },
+    [ensureCache]
+  );
 
   return {
     places,

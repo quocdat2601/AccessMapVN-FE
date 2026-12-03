@@ -119,7 +119,7 @@ export function getAccessibilityColor(normalizedScore: number): string {
   return '#ef4444'; // Đỏ: Khó tiếp cận / có chướng ngại
 }
 
-export function AccessibilityLayer({
+export const AccessibilityLayer = React.memo(function AccessibilityLayer({
   MapLibreGL,
   places,
   onSelectPlace,
@@ -156,11 +156,12 @@ export function AccessibilityLayer({
           reportCount,
           hasConflictPin: reportCount > 0,
           badgeText,
-          isSelected: p.id === selectedPlaceId,
         },
       };
     }),
-  }), [places, selectedPlaceId]);
+  }), [places]);
+
+  const activeSelectedId = selectedPlaceId ?? '';
 
   if (!MapLibreGL) return null;
 
@@ -169,14 +170,37 @@ export function AccessibilityLayer({
       id="accessibility-places"
       data={geojson}
       cluster={false}
-      hitbox={{ top: 38, bottom: 38, left: 38, right: 38 }}
+      hitbox={{ top: 22, bottom: 22, left: 22, right: 22 }}
       onPress={(e: any) => {
         const features = e?.nativeEvent?.features ?? e?.features;
-        const feature = features?.[0];
-        if (!feature) return;
+        if (!Array.isArray(features) || features.length === 0) return;
 
-        if (feature?.properties?.id) {
-          onSelectPlace?.(feature.properties.id as string);
+        const lngLat = e?.nativeEvent?.lngLat ?? e?.lngLat;
+        const tapLng = Array.isArray(lngLat) ? Number(lngLat[0]) : NaN;
+        const tapLat = Array.isArray(lngLat) ? Number(lngLat[1]) : NaN;
+        const hasTapCoords = Number.isFinite(tapLng) && Number.isFinite(tapLat);
+
+        let pickedFeature: any = null;
+        let bestDistSq = Infinity;
+        for (const f of features) {
+          const id = f?.properties?.id;
+          if (!id) continue;
+          if (!pickedFeature) pickedFeature = f;
+          const coords = f?.geometry?.coordinates;
+          if (hasTapCoords && Array.isArray(coords) && coords.length >= 2) {
+            const dLng = Number(coords[0]) - tapLng;
+            const dLat = Number(coords[1]) - tapLat;
+            const distSq = dLng * dLng + dLat * dLat;
+            if (Number.isFinite(distSq) && distSq < bestDistSq) {
+              bestDistSq = distSq;
+              pickedFeature = f;
+            }
+          }
+        }
+
+        if (pickedFeature?.properties?.id) {
+          e?.stopPropagation?.();
+          onSelectPlace?.(pickedFeature.properties.id as string);
         }
       }}
     >
@@ -185,7 +209,7 @@ export function AccessibilityLayer({
         type="circle"
         id="places-unrated-dot"
         minZoomLevel={13}
-        filter={['all', ['==', ['get', 'isRated'], false], ['!=', ['get', 'isSelected'], true]]}
+        filter={['all', ['==', ['get', 'isRated'], false], ['!=', ['get', 'id'], activeSelectedId]]}
         paint={{
           circleRadius: [
             'interpolate',
@@ -207,7 +231,7 @@ export function AccessibilityLayer({
         type="circle"
         id="places-unrated-center"
         minZoomLevel={13}
-        filter={['all', ['==', ['get', 'isRated'], false], ['!=', ['get', 'isSelected'], true]]}
+        filter={['all', ['==', ['get', 'isRated'], false], ['!=', ['get', 'id'], activeSelectedId]]}
         paint={{
           circleRadius: [
             'interpolate',
@@ -227,7 +251,7 @@ export function AccessibilityLayer({
         type="symbol"
         id="places-unrated-symbols"
         minZoomLevel={15}
-        filter={['all', ['==', ['get', 'isRated'], false], ['!=', ['get', 'isSelected'], true]]}
+        filter={['all', ['==', ['get', 'isRated'], false], ['!=', ['get', 'id'], activeSelectedId]]}
         layout={{
           textField: ['get', 'name'],
           textSize: 10.5,
@@ -251,7 +275,7 @@ export function AccessibilityLayer({
         type="circle"
         id="places-rated-badge"
         minZoomLevel={11}
-        filter={['all', ['==', ['get', 'isRated'], true], ['!=', ['get', 'isSelected'], true]]}
+        filter={['all', ['==', ['get', 'isRated'], true], ['!=', ['get', 'id'], activeSelectedId]]}
         paint={{
           circleRadius: [
             'interpolate',
@@ -280,7 +304,7 @@ export function AccessibilityLayer({
         type="circle"
         id="places-rated-center"
         minZoomLevel={11}
-        filter={['all', ['==', ['get', 'isRated'], true], ['!=', ['get', 'isSelected'], true]]}
+        filter={['all', ['==', ['get', 'isRated'], true], ['!=', ['get', 'id'], activeSelectedId]]}
         paint={{
           circleRadius: [
             'interpolate',
@@ -300,7 +324,7 @@ export function AccessibilityLayer({
         type="circle"
         id="places-selected-badge"
         minZoomLevel={11}
-        filter={['==', ['get', 'isSelected'], true]}
+        filter={['==', ['get', 'id'], activeSelectedId]}
         paint={{
           circleRadius: [
             'interpolate',
@@ -322,7 +346,7 @@ export function AccessibilityLayer({
         type="symbol"
         id="places-rated-label"
         minZoomLevel={14}
-        filter={['all', ['==', ['get', 'isRated'], true], ['!=', ['get', 'isSelected'], true]]}
+        filter={['all', ['==', ['get', 'isRated'], true], ['!=', ['get', 'id'], activeSelectedId]]}
         layout={{
           textField: ['get', 'name'],
           textSize: 11,
@@ -363,4 +387,4 @@ export function AccessibilityLayer({
       />
     </MapLibreGL.GeoJSONSource>
   );
-}
+});
