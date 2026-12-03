@@ -2,7 +2,7 @@
 
 import Image from "next/image";
 import { useState } from "react";
-import { Bot, Camera, CheckCircle2, Expand, MapPinCheck, Play, ScanSearch, ShieldCheck, ZoomIn, ZoomOut } from "lucide-react";
+import { AlertTriangle, Bot, Camera, CheckCircle2, Expand, MapPinCheck, Play, ScanSearch, ShieldCheck, ZoomIn, ZoomOut } from "lucide-react";
 import type { ContributionEvidence, UserClaim, VisualSuggestion } from "@/entities/contribution";
 import { getApiBaseUrl } from "@/shared/config/runtime";
 import { Badge } from "@/shared/ui/badge";
@@ -216,7 +216,7 @@ function MediaStage({
           preload="auto"
           controls
           playsInline
-          className={cn("block h-auto w-auto max-w-full", maxHeightClass)}
+          className={cn("block h-auto w-auto max-w-full object-contain", maxHeightClass)}
           onLoadedMetadata={(e) => {
             const v = e.currentTarget;
             if (v.videoWidth && v.videoHeight) onMeasure(v.videoWidth, v.videoHeight);
@@ -230,7 +230,7 @@ function MediaStage({
             alt={active.title}
             width={dims?.w ?? 1280}
             height={dims?.h ?? 720}
-            className={cn("block h-auto w-auto max-w-full", maxHeightClass)}
+            className={cn("block h-auto w-auto max-w-full object-contain", maxHeightClass)}
             unoptimized
             priority
             onLoad={(e) => {
@@ -253,7 +253,15 @@ function MediaStage({
   );
 }
 
-export function EvidenceViewer({ evidence, userClaims }: { evidence: ContributionEvidence[]; userClaims?: UserClaim[] }) {
+export function EvidenceViewer({
+  evidence,
+  userClaims,
+  locationWarning,
+}: {
+  evidence: ContributionEvidence[];
+  userClaims?: UserClaim[];
+  locationWarning?: string | null;
+}) {
   const [activeId, setActiveId] = useState(evidence[0]?.id);
   const [zoomed, setZoomed] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
@@ -282,13 +290,13 @@ export function EvidenceViewer({ evidence, userClaims }: { evidence: Contributio
 
   return (
     <Card className="overflow-hidden">
-      <div className="flex flex-col gap-3 border-b border-slate-100 p-4 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex flex-col gap-2.5 border-b border-slate-100 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h2 className="flex items-center gap-2 text-base font-bold text-slate-950">
             <Camera className="size-4 text-teal-700" />
             Thẩm định bằng chứng thực địa
           </h2>
-          <p className="mt-1 text-xs text-slate-500">
+          <p className="mt-0.5 text-xs text-slate-500">
             {evidence.length} tệp đính kèm · Phân biệt bằng chứng gốc và phân tích AI hỗ trợ
           </p>
         </div>
@@ -331,10 +339,19 @@ export function EvidenceViewer({ evidence, userClaims }: { evidence: Contributio
         </div>
       </div>
 
+      {locationWarning && (
+        <div className="flex items-center gap-2 border-b border-amber-200/80 bg-amber-50/90 px-3 py-1.5 text-xs text-amber-900">
+          <AlertTriangle className="size-3.5 shrink-0 text-amber-600" />
+          <p className="min-w-0 leading-snug">
+            <strong className="font-semibold">Lưu ý toàn vẹn vị trí:</strong> {locationWarning}
+          </p>
+        </div>
+      )}
+
       <div className="p-3 sm:p-4">
         {/* Main media stage with exact natural-aspect wrapper */}
         <div className="overflow-hidden rounded-xl bg-slate-950">
-          <div className="relative flex h-[400px] sm:h-[440px] w-full items-center justify-center overflow-hidden">
+          <div className="relative flex min-h-[320px] max-h-[460px] xl:max-h-[500px] w-full items-center justify-center overflow-hidden">
             <MediaStage
               active={active}
               activeImageUrl={activeImageUrl}
@@ -345,7 +362,7 @@ export function EvidenceViewer({ evidence, userClaims }: { evidence: Contributio
               dims={activeDims}
               showBBoxes={showBBoxes}
               activeBBoxes={activeBBoxes}
-              maxHeightClass="max-h-[400px] sm:max-h-[440px]"
+              maxHeightClass="max-h-[460px] xl:max-h-[500px]"
               zoomed={zoomed}
               onMeasure={(w, h) => setImgDims((prev) => ({ ...prev, [active.id]: { w, h } }))}
               onMediaError={() => setFailedImages((prev) => ({ ...prev, [active.id]: true }))}

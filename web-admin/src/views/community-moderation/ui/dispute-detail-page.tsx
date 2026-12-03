@@ -24,12 +24,14 @@ import {
   ArrowRight,
   Bot,
   Camera,
+  Check,
   CheckCircle2,
   Clock,
   ExternalLink,
   Eye,
   FileWarning,
   GitCompareArrows,
+  HelpCircle,
   MapPin,
   Scale,
   ShieldAlert,
@@ -62,12 +64,12 @@ const QUICK_REASONS: Partial<Record<DisputeDecisionType, string[]>> = {
 };
 
 const DISPUTE_ACTION_EFFECTS: Partial<Record<DisputeDecisionType, string>> = {
-  CreateAdvisory: "Hiện banner cảnh báo tạm thời ngay trên bản đồ & gửi thông báo tới người dùng.",
-  LinkCorrection: "Gắn hồ sơ ảnh/video đính chính; duyệt xuất bản hồ sơ đó để cập nhật v1 → v2.",
-  RetainBaseline: "Giữ nguyên dữ liệu hiện tại trên bản đồ và khép hồ sơ tranh chấp.",
-  RequestEvidence: "Chuyển sang chờ bổ sung ảnh/video thực địa từ cộng đồng.",
+  CreateAdvisory: "Hiện banner cảnh báo tạm trên bản đồ & gửi thông báo.",
+  LinkCorrection: "Gắn hồ sơ đính chính; duyệt xuất bản để lên phiên bản mới.",
+  RetainBaseline: "Giữ dữ liệu gốc trên bản đồ và khép tranh chấp.",
+  RequestEvidence: "Chờ cộng đồng bổ sung ảnh/video thực địa.",
   ResumeReview: "Mở lại bước xem xét phân xử tranh chấp.",
-  RecordPublication: "Xác nhận phiên bản v2 đã xuất bản và khép hồ sơ tranh chấp.",
+  RecordPublication: "Xác nhận phiên bản mới đã xuất bản và khép hồ sơ.",
 };
 
 const DISPUTE_STEPS = [
@@ -130,6 +132,7 @@ export function DisputeDetailPage({ id }: { id: string }) {
   const [startsAt, setStartsAt] = useState("");
   const [endsAt, setEndsAt] = useState("");
   const [actionFeedback, setActionFeedback] = useState<string | null>(null);
+  const [showGuide, setShowGuide] = useState(false);
 
   const data = detail.data;
 
@@ -165,7 +168,7 @@ export function DisputeDetailPage({ id }: { id: string }) {
       const reputationLabel =
         vote.voterReputationTier ||
         (typeof vote.voterReputationScore === "number"
-          ? `Uy tín: ${vote.voterReputationScore} điểm (Verified)`
+          ? `Danh vọng: ${vote.voterReputationScore} EXP`
           : "Thành viên cộng đồng");
       const mediaUrl = vote.evidenceMediaUrls?.[0] || evidenceItem?.mediaUrl || null;
 
@@ -211,7 +214,7 @@ export function DisputeDetailPage({ id }: { id: string }) {
           baselineStatus,
           proposedStatus: proposed,
           comment: rep.description,
-          contradictionReason: `Báo cáo sai lệch (${reportReasonLabels[rep.reason] ?? rep.reason}) mâu thuẫn trực tiếp với bản công bố v${data.featureVersion}.`,
+          contradictionReason: `Báo cáo sai lệch (${reportReasonLabels[rep.reason] ?? rep.reason}) mâu thuẫn trực tiếp với bản công bố #${data.featureVersion}.`,
           imageUrl: mediaUrl,
           isVideo: isVideoMediaUrl(mediaUrl),
           aiOverallScore: null,
@@ -308,9 +311,9 @@ export function DisputeDetailPage({ id }: { id: string }) {
   }
 
   return (
-    <div className="mx-auto w-full max-w-[1440px] space-y-5 p-4 sm:p-6">
+    <div className="mx-auto w-full max-w-[1440px] space-y-3.5 p-4 sm:px-6 sm:py-4">
       {/* Breadcrumb & Top Action */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-2.5">
         <Link
           href="/admin/tranh-chap-tiep-can"
           className="inline-flex items-center gap-2 text-sm font-semibold text-teal-700 hover:text-teal-800"
@@ -322,37 +325,37 @@ export function DisputeDetailPage({ id }: { id: string }) {
             Mã hồ sơ: {data.id}
           </span>
           <span className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 font-semibold text-teal-700">
-            Phiên bản tiện ích v{data.featureVersion}
+            Phiên bản #{data.featureVersion}
           </span>
         </div>
       </div>
 
       {/* Header */}
-      <header className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
-        <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
+      <header className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
+        <div className="flex flex-col justify-between gap-3 lg:flex-row lg:items-center">
           <div>
             <div className="flex flex-wrap items-center gap-2">
               <Badge variant="amber">
-                Tiện ích: {featureLabels[data.featureType] ?? data.featureType} (v{data.featureVersion})
+                Tiện ích: {featureLabels[data.featureType] ?? data.featureType} (Bản #{data.featureVersion})
               </Badge>
               <Badge variant="blue">{disputeStatusLabels[data.status] ?? data.status}</Badge>
               <Badge variant="red">
                 {comparisonItems.length} báo cáo / quan sát mâu thuẫn
               </Badge>
             </div>
-            <h1 className="mt-2 text-2xl font-extrabold tracking-tight text-slate-950">
+            <h1 className="mt-1.5 text-xl font-extrabold tracking-tight text-slate-950 sm:text-2xl">
               {data.locationName || data.locationId}
             </h1>
             {data.locationAddress && (
-              <p className="mt-1 flex items-center gap-1.5 text-sm text-slate-600">
-                <MapPin className="size-4 text-teal-700" />
+              <p className="mt-0.5 flex items-center gap-1.5 text-xs text-slate-600 sm:text-sm">
+                <MapPin className="size-3.5 shrink-0 text-teal-700" />
                 {data.locationAddress}
               </p>
             )}
           </div>
 
-          <div className="flex flex-wrap gap-3 rounded-xl border border-slate-100 bg-slate-50 p-3 text-xs">
-            <div className="px-2">
+          <div className="flex flex-wrap gap-3 rounded-xl border border-slate-100 bg-slate-50 px-3 py-2.5 text-xs">
+            <div className="px-1.5">
               <p className="text-slate-500">Thời điểm phát sinh</p>
               <p className="mt-0.5 font-bold text-slate-900">{formatAdminDate(data.openedAt)}</p>
             </div>
@@ -362,7 +365,7 @@ export function DisputeDetailPage({ id }: { id: string }) {
                 {avgAiConfidence != null ? `${avgAiConfidence}%` : "Chưa có dữ liệu"}
               </p>
             </div>
-            <div className="border-l border-slate-200 px-2">
+            <div className="border-l border-slate-200 px-1.5">
               <p className="text-slate-500">Mức đồng thuận gốc</p>
               <p className="mt-0.5 font-bold text-rose-600">
                 {data.weightedAgreement != null ? `${Math.round(data.weightedAgreement * 100)}%` : "0%"} (Xung đột)
@@ -370,23 +373,28 @@ export function DisputeDetailPage({ id }: { id: string }) {
             </div>
           </div>
         </div>
-        <ol className="mt-4 grid gap-2 border-t border-slate-100 pt-4 sm:grid-cols-4">
+        <ol className="mt-3 grid gap-2 border-t border-slate-100 pt-3 sm:grid-cols-4">
           {DISPUTE_STEPS.map((step, idx) => {
             const currentIdx = getDisputeStepIndex(data.status);
             const done = idx < currentIdx || (idx === 3 && currentIdx === 3);
-            const active = idx === currentIdx;
+            const active = idx === currentIdx && !(idx === 3 && currentIdx === 3);
             return (
               <li
                 key={step.key}
-                className={`rounded-lg border px-3 py-2 text-xs font-semibold ${
+                className={`flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs transition ${
                   active
-                    ? "border-teal-600 bg-teal-50 text-teal-900"
+                    ? "border-emerald-600 bg-emerald-50 font-semibold text-emerald-900 ring-1 ring-emerald-600/20"
                     : done
-                      ? "border-emerald-200 bg-emerald-50/60 text-emerald-800"
-                      : "border-slate-200 bg-slate-50 text-slate-500"
+                      ? "border-emerald-200 bg-emerald-50/50 font-medium text-emerald-800"
+                      : "border-slate-200 bg-slate-50 font-medium text-slate-500"
                 }`}
               >
-                {step.label}
+                {done ? (
+                  <Check className="size-3.5 shrink-0 text-emerald-600" />
+                ) : active ? (
+                  <span className="size-2 shrink-0 rounded-full bg-emerald-600" />
+                ) : null}
+                <span>{step.label}</span>
               </li>
             );
           })}
@@ -394,58 +402,61 @@ export function DisputeDetailPage({ id }: { id: string }) {
       </header>
 
       {actionFeedback && (
-        <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3.5 text-sm font-medium text-emerald-800">
+        <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm font-medium text-emerald-800">
           {actionFeedback}
         </div>
       )}
       {detail.error && (
-        <div className="rounded-xl border border-red-200 bg-red-50 p-3.5 text-sm font-medium text-red-700">
+        <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm font-medium text-red-700">
           {detail.error}
         </div>
       )}
       {detail.conflict && (
-        <div className="rounded-xl border border-amber-200 bg-amber-50 p-3.5 text-sm font-medium text-amber-800">
+        <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm font-medium text-amber-800">
           Phiên bản ETag đã thay đổi bởi quản trị viên khác; biểu mẫu vừa tải lại dữ liệu mới nhất.
         </div>
       )}
 
-      {/* Section 1: Contradiction Matrix (Why It Contradicts) */}
+      {/* Section 1: Contradiction Matrix (Compact) */}
       <Card className="overflow-hidden border-slate-200">
-        <CardHeader className="border-b border-slate-100 bg-slate-50/70">
+        <CardHeader className="border-b border-slate-100 bg-slate-50/70 px-4 py-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <CardTitle className="flex items-center gap-2 text-base font-extrabold text-slate-900">
-              <GitCompareArrows className="size-5 text-teal-700" />
+            <CardTitle className="flex items-center gap-2 text-sm font-extrabold text-slate-900">
+              <GitCompareArrows className="size-4 text-teal-700" />
               Phân tích nguyên nhân mâu thuẫn & Đối chiếu trạng thái
             </CardTitle>
-            <span className="text-xs font-semibold text-slate-500">
-              Quy tắc kích hoạt: ≥ 2 quan sát thực địa độc lập ngược với dữ liệu đang công bố
+            <span className="text-[11px] font-medium text-slate-500">
+              Kích hoạt khi ≥ 2 quan sát thực địa ngược dữ liệu gốc
             </span>
           </div>
         </CardHeader>
-        <CardContent className="p-5">
-          <div className="grid gap-4 lg:grid-cols-3">
+        <CardContent className="p-3">
+          <div className="grid gap-3 lg:grid-cols-3">
             {/* Column 1: Published Baseline */}
-            <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-4">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                  1. Dữ liệu đang công bố (Baseline)
-                </span>
-                <Badge variant="neutral">Phiên bản v{data.featureVersion}</Badge>
+            <div className="flex flex-col justify-between rounded-xl border border-slate-200 bg-slate-50/60 p-3">
+              <div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                    1. Dữ liệu gốc (Baseline)
+                  </span>
+                  <Badge variant="neutral">Bản #{data.featureVersion}</Badge>
+                </div>
+                <p className="mt-1.5 text-base font-extrabold text-slate-900">
+                  {publishedStatusLabels[baselineStatus] ?? baselineStatus}
+                </p>
+                {data.baselineReason && (
+                  <p className="mt-1 line-clamp-2 text-xs leading-4 text-slate-600">
+                    {data.baselineReason}
+                  </p>
+                )}
               </div>
-              <p className="mt-3 text-lg font-extrabold text-slate-900">
-                {publishedStatusLabels[baselineStatus] ?? baselineStatus}
-              </p>
-              <p className="mt-1.5 text-xs leading-5 text-slate-600">
-                {data.baselineReason ||
-                  `Trạng thái gốc của hạng mục ${featureLabels[data.featureType]?.toLowerCase()} được ghi nhận từ lần thẩm định trước.`}
-              </p>
-              <div className="mt-3 flex flex-wrap gap-2 border-t border-slate-200/80 pt-3 text-[11px] text-slate-500">
+              <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200/80 pt-2 text-[11px] text-slate-500">
                 <span className="inline-flex items-center gap-1">
-                  <Clock className="size-3.5" />
-                  Xác minh lúc: {formatAdminDate(data.baselineVerifiedAt ?? data.openedAt)}
+                  <Clock className="size-3" />
+                  {formatAdminDate(data.baselineVerifiedAt ?? data.openedAt)}
                 </span>
                 {data.freshnessFactor != null && (
-                  <span className="rounded bg-white px-2 py-0.5 font-semibold text-slate-700">
+                  <span className="rounded bg-white px-1.5 py-0.5 font-semibold text-slate-700">
                     Độ mới: {Math.round(data.freshnessFactor * 100)}%
                   </span>
                 )}
@@ -453,61 +464,46 @@ export function DisputeDetailPage({ id }: { id: string }) {
             </div>
 
             {/* Column 2: Why It Contradicts */}
-            <div className="rounded-xl border border-amber-200 border-l-4 border-l-amber-500 bg-amber-50/70 p-4">
-              <div className="flex items-center justify-between">
-                <span className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-amber-900">
-                  <AlertTriangle className="size-4 text-amber-600" />
-                  2. Lý do phát sinh tranh chấp
-                </span>
-                <Badge variant="amber">Mâu thuẫn trực tiếp</Badge>
+            <div className="flex flex-col justify-between rounded-xl border border-amber-200 border-l-4 border-l-amber-500 bg-amber-50/70 p-3">
+              <div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="flex items-center gap-1 text-[11px] font-bold uppercase tracking-wider text-amber-900">
+                    <AlertTriangle className="size-3.5 text-amber-600" />
+                    2. Lý do tranh chấp
+                  </span>
+                  <Badge variant="amber">Mâu thuẫn</Badge>
+                </div>
+                <p className="mt-1.5 line-clamp-2 text-xs font-bold leading-4 text-amber-950">
+                  {data.openReason}
+                </p>
               </div>
-              <p className="mt-3 text-sm font-bold leading-5 text-amber-950">
-                {data.openReason}
+              <p className="mt-2 border-t border-amber-200/70 pt-2 text-[11px] leading-4 text-amber-900">
+                <strong>{comparisonItems.length} quan sát độc lập</strong> báo{" "}
+                <span className="font-semibold underline">{publishedStatusLabels[dominantProposedStatus]}</span>{" "}
+                (ngược với <span className="underline">{publishedStatusLabels[baselineStatus]}</span>).
               </p>
-              <ul className="mt-2.5 space-y-1.5 text-xs leading-5 text-amber-900">
-                <li>
-                  • <strong>Xung đột trạng thái:</strong> Bản đồ báo{" "}
-                  <span className="underline">{publishedStatusLabels[baselineStatus]}</span> nhưng{" "}
-                  <strong>{comparisonItems.length} người dùng độc lập</strong> tại hiện trường đều báo{" "}
-                  <span className="underline">{publishedStatusLabels[dominantProposedStatus]}</span>.
-                </li>
-                <li>
-                  • <strong>Kiểm định AI:</strong>{" "}
-                  {avgAiConfidence != null ? (
-                    <>
-                      Độ tin cậy AI trung bình đạt <strong>{avgAiConfidence}%</strong>.
-                    </>
-                  ) : (
-                    "Chưa có điểm AI tổng hợp cho các quan sát liên kết."
-                  )}
-                </li>
-              </ul>
             </div>
 
             {/* Column 3: Proposed Community Consensus */}
-            <div className="rounded-xl border border-emerald-200 border-l-4 border-l-emerald-600 bg-emerald-50/60 p-4">
-              <div className="flex items-center justify-between">
-                <span className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-teal-900">
-                  <Sparkles className="size-4 text-teal-700" />
-                  3. Đề xuất từ Báo cáo & AI
-                </span>
-                <Badge variant="teal">Đồng thuận mới (100%)</Badge>
+            <div className="flex flex-col justify-between rounded-xl border border-emerald-200 border-l-4 border-l-emerald-600 bg-emerald-50/60 p-3">
+              <div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="flex items-center gap-1 text-[11px] font-bold uppercase tracking-wider text-teal-900">
+                    <Sparkles className="size-3.5 text-teal-700" />
+                    3. Đề xuất từ Báo cáo & AI
+                  </span>
+                  <Badge variant="teal">Đồng thuận mới</Badge>
+                </div>
+                <p className="mt-1.5 text-base font-extrabold text-teal-900">
+                  {publishedStatusLabels[dominantProposedStatus] ?? dominantProposedStatus}
+                </p>
               </div>
-              <p className="mt-3 flex items-center gap-2 text-lg font-extrabold text-teal-900">
-                {publishedStatusLabels[dominantProposedStatus] ?? dominantProposedStatus}
-              </p>
-              <p className="mt-1.5 text-xs leading-5 text-teal-800">
-                Các báo cáo khảo sát độc lập ghi nhận tiện ích đang ở trạng thái{" "}
-                <strong>{publishedStatusLabels[dominantProposedStatus]}</strong>.
-              </p>
-              <div className="mt-3 flex items-center justify-between border-t border-teal-200/70 pt-3 text-[11px] font-semibold text-teal-800">
-                <span>
-                  Độ tin cậy AI: {avgAiConfidence != null ? `${avgAiConfidence}/100` : "—"}
-                </span>
+              <div className="mt-2.5 flex items-center justify-between gap-2 border-t border-teal-200/70 pt-2 text-[11px] font-semibold text-teal-800">
+                <span>AI TB: {avgAiConfidence != null ? `${avgAiConfidence}/100` : "—"}</span>
                 <span>
                   {gpsDistances.length > 0
-                    ? `Khoảng cách GPS: ${Math.min(...gpsDistances)}m – ${Math.max(...gpsDistances)}m`
-                    : "Chưa có dữ liệu GPS"}
+                    ? `GPS: ${Math.min(...gpsDistances)}m – ${Math.max(...gpsDistances)}m`
+                    : "Chưa có GPS"}
                 </span>
               </div>
             </div>
@@ -515,7 +511,7 @@ export function DisputeDetailPage({ id }: { id: string }) {
         </CardContent>
       </Card>
 
-      <div className="grid gap-5 xl:grid-cols-[1.35fr_.65fr]">
+      <div className="grid items-start gap-4 xl:grid-cols-[1.35fr_.65fr]">
         {/* Left Column: Detailed Report Comparison & Audit History */}
         <div className="space-y-5">
           <div className="flex items-center justify-between">
@@ -543,146 +539,144 @@ export function DisputeDetailPage({ id }: { id: string }) {
               </CardContent>
             </Card>
           ) : (
-            <div className="grid gap-4 md:grid-cols-2">
+            <div className="grid items-stretch gap-4 md:grid-cols-2">
             {comparisonItems.map((item, index) => (
               <Card
                 key={item.id}
-                className="flex flex-col justify-between overflow-hidden border-slate-200 shadow-xs"
+                className="flex h-full flex-col overflow-hidden border-slate-200 shadow-xs"
               >
-                <div>
-                  {/* Card Header: Reporter & Timestamp */}
-                  <div className="border-b border-slate-100 bg-slate-50/80 px-4 py-3">
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2">
-                        <span className="grid size-7 place-items-center rounded-full bg-teal-700 text-xs font-extrabold text-white">
-                          #{index + 1}
-                        </span>
-                        <div>
-                          <p className="text-sm font-extrabold text-slate-900">
-                            {item.authorName}
-                          </p>
-                          <p className="flex items-center gap-1 text-[11px] text-slate-500">
-                            <UserCheck className="size-3 text-teal-700" />
-                            {item.reputationTier} · {formatAdminDate(item.createdAt)}
-                          </p>
-                        </div>
-                      </div>
-                      <Badge variant={item.aiOverallScore != null ? "teal" : "neutral"}>
-                        {item.aiOverallScore != null ? `AI: ${item.aiOverallScore}%` : "Chưa có điểm AI"}
-                      </Badge>
-                    </div>
-
-                    {/* Status Comparison Pill */}
-                    <div className="mt-3 flex flex-wrap items-center gap-1.5 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-xs">
-                      <span className="font-semibold text-slate-600">
-                        Công bố: {publishedStatusLabels[item.baselineStatus]}
+                {/* Card Header: Reporter & Timestamp */}
+                <div className="border-b border-slate-100 bg-slate-50/80 px-4 py-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <span className="grid size-7 shrink-0 place-items-center rounded-full bg-teal-700 text-xs font-extrabold text-white">
+                        #{index + 1}
                       </span>
-                      <ArrowRight className="size-3.5 text-amber-700" />
-                      <span className="font-extrabold text-teal-800">
-                        Báo cáo: {publishedStatusLabels[item.proposedStatus]}
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* Evidence Media */}
-                  <div className="relative bg-slate-950/5">
-                    {item.imageUrl ? (
-                      item.isVideo ? (
-                        <video
-                          controls
-                          playsInline
-                          preload="metadata"
-                          src={item.imageUrl}
-                          className="h-52 w-full bg-black object-contain"
-                        />
-                      ) : (
-                        <img
-                          src={item.imageUrl}
-                          alt={`Minh chứng báo cáo #${index + 1}`}
-                          className="h-52 w-full object-cover"
-                        />
-                      )
-                    ) : (
-                      <div className="flex h-36 flex-col items-center justify-center gap-1.5 text-slate-400">
-                        <Camera className="size-6" />
-                        <span className="text-xs">Không có ảnh/video minh chứng đính kèm</span>
-                      </div>
-                    )}
-                    {item.imageUrl && (
-                      <div className="flex items-center justify-between gap-2 border-t border-slate-100 bg-slate-50 px-3 py-2">
-                        <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-700">
-                          {item.isVideo ? (
-                            <Video className="size-3.5 text-teal-700" />
-                          ) : (
-                            <Camera className="size-3.5 text-teal-700" />
-                          )}
-                          {item.gpsDistanceMeters != null
-                            ? `Thực địa · Cách tâm ${item.gpsDistanceMeters}m`
-                            : "Minh chứng thực địa"}
-                        </span>
-                        <a
-                          href={item.imageUrl}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-1 text-[11px] font-bold text-teal-800 hover:bg-slate-50"
-                        >
-                          <ExternalLink className="size-3" /> Mở tệp gốc
-                        </a>
-                      </div>
-                    )}
-                  </div>
-
-                  {/* User Observation & Why it contradicts */}
-                  <div className="space-y-3 p-4">
-                    <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3">
-                      <p className="text-[11px] font-bold uppercase tracking-wide text-slate-500">
-                        Nội dung người dùng báo cáo
-                      </p>
-                      <p className="mt-1 text-sm font-medium leading-relaxed text-slate-900">
-                        “{item.comment}”
-                      </p>
-                      <p className="mt-2 text-xs text-amber-800">
-                        <strong>Điểm mâu thuẫn:</strong> {item.contradictionReason}
-                      </p>
-                    </div>
-
-                    {/* AI Verification Matrix Box */}
-                    <div className="rounded-xl border border-teal-200 bg-teal-50/50 p-3">
-                      <div className="flex items-center justify-between">
-                        <span className="flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wide text-teal-900">
-                          <Bot className="size-4 text-teal-700" />
-                          Kiểm định AI & Đánh giá tự động
-                        </span>
-                        {item.aiOverallScore != null && (
-                          <span className="rounded bg-teal-700 px-1.5 py-0.5 text-[10px] font-bold text-white">
-                            Độ tin cậy {item.aiOverallScore}/100
-                          </span>
-                        )}
-                      </div>
-
-                      {item.aiOverallScore != null || item.gpsDistanceMeters != null || item.aiVisionSummary ? (
-                        <div className="mt-2 space-y-1.5 text-xs leading-5 text-slate-700">
-                          <div className="flex flex-wrap gap-2 text-[11px]">
-                            <span className="rounded-md border border-teal-100 bg-white px-2 py-1 font-semibold text-teal-800">
-                              AI: {item.aiOverallScore != null ? `${item.aiOverallScore}%` : "Chưa có"}
-                            </span>
-                            <span className="rounded-md border border-teal-100 bg-white px-2 py-1 font-semibold text-teal-800">
-                              GPS: {item.gpsDistanceMeters != null ? `${item.gpsDistanceMeters}m` : "Chưa có"}
-                            </span>
-                          </div>
-                          {item.aiVisionSummary && (
-                            <p>
-                              <strong className="text-teal-900">• Tóm tắt AI / Minh chứng:</strong>{" "}
-                              {item.aiVisionSummary}
-                            </p>
-                          )}
-                        </div>
-                      ) : (
-                        <p className="mt-2 text-xs text-slate-500">
-                          Chưa có phân tích AI đính kèm cho quan sát này.
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-extrabold text-slate-900">
+                          {item.authorName}
                         </p>
+                        <p className="flex items-center gap-1 text-[11px] text-slate-500">
+                          <UserCheck className="size-3 shrink-0 text-teal-700" />
+                          <span className="truncate">{item.reputationTier} · {formatAdminDate(item.createdAt)}</span>
+                        </p>
+                      </div>
+                    </div>
+                    <Badge variant={item.aiOverallScore != null ? "teal" : "neutral"} className="shrink-0">
+                      {item.aiOverallScore != null ? `AI: ${item.aiOverallScore}%` : "Chưa có điểm AI"}
+                    </Badge>
+                  </div>
+
+                  {/* Status Comparison Pill */}
+                  <div className="mt-2.5 flex flex-wrap items-center gap-1.5 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-xs">
+                    <span className="font-semibold text-slate-600">
+                      Công bố: {publishedStatusLabels[item.baselineStatus]}
+                    </span>
+                    <ArrowRight className="size-3.5 text-amber-700" />
+                    <span className="font-extrabold text-teal-800">
+                      Báo cáo: {publishedStatusLabels[item.proposedStatus]}
+                    </span>
+                  </div>
+                </div>
+
+                {/* Evidence Media */}
+                <div className="relative bg-slate-950/5">
+                  {item.imageUrl ? (
+                    item.isVideo ? (
+                      <video
+                        controls
+                        playsInline
+                        preload="metadata"
+                        src={item.imageUrl}
+                        className="h-52 w-full bg-black object-contain"
+                      />
+                    ) : (
+                      <img
+                        src={item.imageUrl}
+                        alt={`Minh chứng báo cáo #${index + 1}`}
+                        className="h-52 w-full object-cover"
+                      />
+                    )
+                  ) : (
+                    <div className="flex h-36 flex-col items-center justify-center gap-1.5 text-slate-400">
+                      <Camera className="size-6" />
+                      <span className="text-xs">Không có ảnh/video minh chứng đính kèm</span>
+                    </div>
+                  )}
+                  {item.imageUrl && (
+                    <div className="flex items-center justify-between gap-2 border-t border-slate-100 bg-slate-50 px-3 py-2">
+                      <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-700">
+                        {item.isVideo ? (
+                          <Video className="size-3.5 text-teal-700" />
+                        ) : (
+                          <Camera className="size-3.5 text-teal-700" />
+                        )}
+                        {item.gpsDistanceMeters != null
+                          ? `Thực địa · Cách tâm ${item.gpsDistanceMeters}m`
+                          : "Minh chứng thực địa"}
+                      </span>
+                      <a
+                        href={item.imageUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-1 text-[11px] font-bold text-teal-800 hover:bg-slate-50"
+                      >
+                        <ExternalLink className="size-3" /> Mở tệp gốc
+                      </a>
+                    </div>
+                  )}
+                </div>
+
+                {/* User Observation & AI Box (flex-1 + mt-auto keeps AI boxes aligned across columns) */}
+                <div className="flex flex-1 flex-col gap-3 p-3.5">
+                  <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3">
+                    <p className="text-[11px] font-bold uppercase tracking-wide text-slate-500">
+                      Nội dung người dùng báo cáo
+                    </p>
+                    <p className="mt-1 text-sm font-medium leading-relaxed text-slate-900">
+                      “{item.comment}”
+                    </p>
+                    <p className="mt-2 text-xs text-amber-800">
+                      <strong>Điểm mâu thuẫn:</strong> {item.contradictionReason}
+                    </p>
+                  </div>
+
+                  {/* AI Verification Matrix Box */}
+                  <div className="mt-auto rounded-xl border border-teal-200 bg-teal-50/50 p-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wide text-teal-900">
+                        <Bot className="size-4 shrink-0 text-teal-700" />
+                        Kiểm định AI & Đánh giá tự động
+                      </span>
+                      {item.aiOverallScore != null && (
+                        <span className="shrink-0 rounded bg-teal-700 px-1.5 py-0.5 text-[10px] font-bold text-white">
+                          Độ tin cậy {item.aiOverallScore}/100
+                        </span>
                       )}
                     </div>
+
+                    {item.aiOverallScore != null || item.gpsDistanceMeters != null || item.aiVisionSummary ? (
+                      <div className="mt-2 space-y-1.5 text-xs leading-5 text-slate-700">
+                        <div className="flex flex-wrap gap-2 text-[11px]">
+                          <span className="rounded-md border border-teal-100 bg-white px-2 py-1 font-semibold text-teal-800">
+                            AI: {item.aiOverallScore != null ? `${item.aiOverallScore}%` : "Chưa có"}
+                          </span>
+                          <span className="rounded-md border border-teal-100 bg-white px-2 py-1 font-semibold text-teal-800">
+                            GPS: {item.gpsDistanceMeters != null ? `${item.gpsDistanceMeters}m` : "Chưa có"}
+                          </span>
+                        </div>
+                        {item.aiVisionSummary && (
+                          <p>
+                            <strong className="text-teal-900">• Tóm tắt AI / Minh chứng:</strong>{" "}
+                            {item.aiVisionSummary}
+                          </p>
+                        )}
+                      </div>
+                    ) : (
+                      <p className="mt-2 text-xs text-slate-500">
+                        Chưa có phân tích AI đính kèm cho quan sát này.
+                      </p>
+                    )}
                   </div>
                 </div>
 
@@ -743,7 +737,7 @@ export function DisputeDetailPage({ id }: { id: string }) {
                         {disputeDecisionLabels[item.decisionType] ?? item.decisionType}
                       </strong>
                       <span className="text-xs text-slate-500">
-                        {formatAdminDate(item.decidedAt)} · Phiên bản v{item.caseVersion}
+                        {formatAdminDate(item.decidedAt)} · Phiên bản #{item.caseVersion}
                       </span>
                     </div>
                     <p className="mt-1.5 text-slate-700">{item.reason}</p>
@@ -780,7 +774,7 @@ export function DisputeDetailPage({ id }: { id: string }) {
                     {disputeStatusLabels[data.status] ?? data.status}
                   </p>
                   <p className="mt-1 text-xs text-slate-600">
-                    Trạng thái đang công bố: <strong>{publishedStatusLabels[baselineStatus]}</strong> (v{data.featureVersion})
+                    Trạng thái đang công bố: <strong>{publishedStatusLabels[baselineStatus]}</strong> (Bản #{data.featureVersion})
                   </p>
                 </div>
                 {(data.decisions ?? []).length > 0 && (
@@ -792,49 +786,86 @@ export function DisputeDetailPage({ id }: { id: string }) {
             </Card>
           ) : (
             <Card variant="action" className="sticky top-20">
-              <CardHeader className="flex-col items-start gap-1.5 border-b border-slate-100 bg-slate-50/70 pb-3">
-                <CardTitle className="flex items-center gap-2 text-base font-extrabold text-slate-950">
-                  <ShieldCheck className="size-5 shrink-0 text-emerald-700" />
-                  Ra quyết định phân xử tranh chấp
-                </CardTitle>
-                <p className="text-xs leading-relaxed text-slate-500">
-                  Chọn phương án giải quyết dựa trên kết quả đối chiếu các báo cáo và minh chứng thực địa.
+              <CardHeader className="relative flex-col items-start gap-1 border-b border-slate-100 bg-slate-50/70 px-4 py-3">
+                <div className="flex w-full items-center justify-between gap-2">
+                  <CardTitle className="flex items-center gap-2 text-base font-extrabold text-slate-950">
+                    <ShieldCheck className="size-5 shrink-0 text-emerald-700" />
+                    Ra quyết định phân xử tranh chấp
+                  </CardTitle>
+                  <button
+                    type="button"
+                    onClick={() => setShowGuide((prev) => !prev)}
+                    aria-label="Hướng dẫn quy trình phân xử"
+                    title="Hướng dẫn quy trình phân xử"
+                    className={`inline-grid size-7 shrink-0 place-items-center rounded-full border transition ${
+                      showGuide
+                        ? "border-emerald-600 bg-emerald-50 text-emerald-700"
+                        : "border-slate-200 bg-white text-slate-500 hover:border-slate-300 hover:text-slate-700"
+                    }`}
+                  >
+                    <HelpCircle className="size-4" />
+                  </button>
+                </div>
+                <p className="text-xs leading-snug text-slate-500">
+                  Chọn phương án giải quyết dựa trên minh chứng thực địa.
                 </p>
+
+                {showGuide && (
+                  <div className="mt-2 w-full rounded-xl border border-slate-200 bg-white p-3 text-xs leading-5 text-slate-600 shadow-sm">
+                    <p className="font-bold text-slate-800">Hướng dẫn quy trình phân xử:</p>
+                    <ul className="mt-1 space-y-1">
+                      <li>
+                        • <strong>Liên kết hồ sơ đính chính:</strong> Chọn hồ sơ ảnh/video thực địa; bản đồ chỉ chuyển sang phiên bản dữ liệu mới khi hồ sơ đó được duyệt xuất bản.
+                      </li>
+                      <li>
+                        • <strong>Ghi nhận bản đã công bố:</strong> Dùng sau khi hồ sơ đính chính đã xuất bản để khép tranh chấp.
+                      </li>
+                      <li>
+                        • <strong>Giữ dữ liệu gốc:</strong> Bác bỏ các phản ánh nếu minh chứng chưa thuyết phục.
+                      </li>
+                      <li>
+                        • <strong>Tạo cảnh báo tạm thời:</strong> Hiện cảnh báo trên ứng dụng khi tiện ích đang bảo trì hoặc bị cản trở tạm thời.
+                      </li>
+                    </ul>
+                  </div>
+                )}
               </CardHeader>
-              <CardContent className="p-5">
-                <form className="space-y-4" onSubmit={submit}>
+              <CardContent className="p-4">
+                <form className="space-y-3.5" onSubmit={submit}>
                   <div className="space-y-2">
                     <span className="block text-xs font-bold text-slate-700">
                       Chọn phương án xử lý
                     </span>
-                    {availableDecisions.map((value) => {
-                      const active = decision === value;
-                      return (
-                        <button
-                          key={value}
-                          type="button"
-                          onClick={() => setSelectedDecision(value)}
-                          className={`w-full rounded-xl border p-3 text-left transition ${
-                            active
-                              ? "border-teal-600 bg-teal-50/70 ring-1 ring-teal-600"
-                              : "border-slate-200 bg-white hover:bg-slate-50"
-                          }`}
-                        >
-                          <p className={`text-sm font-bold ${active ? "text-teal-950" : "text-slate-900"}`}>
-                            {disputeDecisionLabels[value]}
-                          </p>
-                          {DISPUTE_ACTION_EFFECTS[value] && (
-                            <p className="mt-0.5 text-xs text-slate-600">
-                              {DISPUTE_ACTION_EFFECTS[value]}
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                      {availableDecisions.map((value) => {
+                        const active = decision === value;
+                        return (
+                          <button
+                            key={value}
+                            type="button"
+                            onClick={() => setSelectedDecision(value)}
+                            className={`flex flex-col justify-between rounded-xl border p-2.5 text-left transition ${
+                              active
+                                ? "border-[#047857] bg-emerald-50/70 ring-1 ring-[#047857]"
+                                : "border-slate-200 bg-white hover:bg-slate-50"
+                            }`}
+                          >
+                            <p className={`text-xs font-bold leading-snug ${active ? "text-emerald-950" : "text-slate-900"}`}>
+                              {disputeDecisionLabels[value]}
                             </p>
-                          )}
-                        </button>
-                      );
-                    })}
+                            {DISPUTE_ACTION_EFFECTS[value] && (
+                              <p className="mt-1 line-clamp-2 text-[11px] leading-4 text-slate-500">
+                                {DISPUTE_ACTION_EFFECTS[value]}
+                              </p>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
 
                   {decision === "RecordPublication" && (
-                    <div className="rounded-lg border border-teal-100 bg-teal-50/50 p-3 text-xs text-teal-900">
+                    <div className="rounded-lg border border-teal-100 bg-teal-50/50 p-2.5 text-xs text-teal-900">
                       Hồ sơ đóng góp đã được duyệt và công bố. Bấm xác nhận để ghi nhận hoàn tất tranh chấp.
                     </div>
                   )}
@@ -865,7 +896,7 @@ export function DisputeDetailPage({ id }: { id: string }) {
                     <textarea
                       required
                       minLength={3}
-                      className="min-h-28 w-full rounded-lg border border-slate-200 p-3 text-sm outline-none focus:border-teal-500 focus:ring-2 focus:ring-teal-100"
+                      className="min-h-24 w-full rounded-lg border border-slate-200 p-3 text-sm outline-none focus:border-teal-500 focus:ring-2 focus:ring-teal-100"
                       placeholder="Nhập lý do chi tiết sau khi đối chiếu hình ảnh và thông tin thực tế..."
                       value={reason}
                       onChange={(event) => setReason(event.target.value)}
@@ -914,7 +945,7 @@ export function DisputeDetailPage({ id }: { id: string }) {
                     <div className="grid gap-3 sm:grid-cols-2">
                       <div>
                         <label className="mb-1 block text-xs font-bold text-slate-700">
-                          Bắt đầu (để trống = Ngay lập tức)
+                          Bắt đầu
                         </label>
                         <input
                           type="datetime-local"
@@ -922,10 +953,11 @@ export function DisputeDetailPage({ id }: { id: string }) {
                           value={startsAt}
                           onChange={(event) => setStartsAt(event.target.value)}
                         />
+                        <p className="mt-1 text-[11px] text-slate-500">Để trống = Ngay lập tức</p>
                       </div>
                       <div>
                         <label className="mb-1 block text-xs font-bold text-slate-700">
-                          Kết thúc (để trống = +7 ngày)
+                          Kết thúc
                         </label>
                         <input
                           type="datetime-local"
@@ -933,6 +965,7 @@ export function DisputeDetailPage({ id }: { id: string }) {
                           value={endsAt}
                           onChange={(event) => setEndsAt(event.target.value)}
                         />
+                        <p className="mt-1 text-[11px] text-slate-500">Để trống = +7 ngày</p>
                       </div>
                     </div>
                   )}
@@ -949,24 +982,6 @@ export function DisputeDetailPage({ id }: { id: string }) {
                     <ShieldAlert className="size-4" />
                     {detail.isMutating ? "Đang lưu phán quyết..." : "Xác nhận quyết định xử lý"}
                   </Button>
-
-                  <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs leading-5 text-slate-600">
-                    <p className="font-bold text-slate-800">Hướng dẫn quy trình phân xử:</p>
-                    <ul className="mt-1 space-y-1">
-                      <li>
-                        • <strong>Liên kết hồ sơ đính chính:</strong> Chọn hồ sơ ảnh/video thực địa; trạng thái &amp; ảnh trên bản đồ chỉ đổi (v1 → v2) khi hồ sơ đó được duyệt xuất bản.
-                      </li>
-                      <li>
-                        • <strong>Ghi nhận bản đã công bố:</strong> Dùng sau khi hồ sơ đính chính đã xuất bản để khép tranh chấp.
-                      </li>
-                      <li>
-                        • <strong>Giữ dữ liệu gốc:</strong> Bác bỏ các phản ánh nếu minh chứng chưa thuyết phục.
-                      </li>
-                      <li>
-                        • <strong>Tạo cảnh báo tạm thời:</strong> Hiện cảnh báo trên ứng dụng khi tiện ích đang bảo trì hoặc bị cản trở tạm thời.
-                      </li>
-                    </ul>
-                  </div>
                 </form>
               </CardContent>
             </Card>

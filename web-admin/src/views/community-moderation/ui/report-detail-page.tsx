@@ -171,7 +171,7 @@ export function ReportDetailPage({ id }: { id: string }) {
         <ArrowLeft className="size-4" /> Quay lại hàng đợi
       </Link>
       <header>
-        <p className="text-xs font-semibold text-teal-700">Báo cáo sai lệch · v{data.version}</p>
+        <p className="text-xs font-semibold text-teal-700">Báo cáo sai lệch · Phiên bản #{data.version}</p>
         <h1 className="mt-1 text-2xl font-extrabold text-slate-950">
           {data.locationName || data.locationId}
         </h1>
@@ -181,20 +181,27 @@ export function ReportDetailPage({ id }: { id: string }) {
           {data.featureType && (
             <Badge>
               {featureLabels[data.featureType] ?? data.featureType}
-              {data.observedFeatureVersion ? ` · v${data.observedFeatureVersion}` : ""}
+              {data.observedFeatureVersion ? ` · Phiên bản #${data.observedFeatureVersion}` : ""}
             </Badge>
           )}
         </div>
-        {(data.currentAddress || (data.currentLatitude != null && data.currentLongitude != null)) && (
-          <p className="mt-2 flex items-center gap-1.5 text-sm text-slate-600">
-            <MapPin className="size-4 shrink-0 text-teal-700" />
-            <span>{data.currentAddress || "Chưa có địa chỉ chuẩn hóa"}</span>
+        {(data.currentAddress || (data.currentLatitude != null && data.currentLongitude != null) || data.locationStatus) && (
+          <div className="mt-2 flex flex-wrap items-center gap-2 text-sm text-slate-600">
+            <span className="inline-flex items-center gap-1.5">
+              <MapPin className="size-4 shrink-0 text-teal-700" />
+              <span>{data.currentAddress || "Chưa có địa chỉ chuẩn hóa"}</span>
+            </span>
             {data.currentLatitude != null && data.currentLongitude != null && (
               <span className="font-mono text-xs text-slate-400">
                 ({data.currentLatitude.toFixed(5)}, {data.currentLongitude.toFixed(5)})
               </span>
             )}
-          </p>
+            {data.locationStatus && (
+              <Badge variant="teal" className="text-[11px]">
+                {data.locationStatus}
+              </Badge>
+            )}
+          </div>
         )}
       </header>
       {detail.error && (
@@ -209,119 +216,282 @@ export function ReportDetailPage({ id }: { id: string }) {
       )}
       <div className="grid gap-4 lg:grid-cols-[1.2fr_.8fr]">
         <div className="space-y-4">
-          {/* Hiện trạng địa điểm đang công bố */}
-          <Card className="border-slate-200">
-            <CardHeader className="flex-col items-start gap-1 border-b border-slate-100 bg-slate-50/70 pb-3">
-              <CardTitle className="flex items-center gap-2 text-base">
-                <MapPin className="size-4 text-teal-700" />
-                Hiện trạng địa điểm đang công bố
-              </CardTitle>
-              <p className="text-xs text-slate-500">
-                Đối chiếu thông tin hiện tại trên bản đồ với nội dung báo cáo sai lệch bên dưới.
-              </p>
-            </CardHeader>
-            <CardContent className="space-y-4 pt-4 text-sm">
-              <div className="grid gap-3 rounded-xl border border-slate-100 bg-slate-50/60 p-3 sm:grid-cols-2">
-                <div>
-                  <p className="text-[11px] font-bold uppercase tracking-wide text-slate-500">Địa chỉ hiện tại</p>
-                  <p className="mt-0.5 font-medium text-slate-900">
-                    {data.currentAddress || "Chưa cập nhật địa chỉ"}
-                  </p>
-                </div>
-                <div>
-                  <p className="text-[11px] font-bold uppercase tracking-wide text-slate-500">Tọa độ & Trạng thái</p>
-                  <p className="mt-0.5 font-mono text-xs text-slate-800">
-                    {data.currentLatitude != null && data.currentLongitude != null
-                      ? `${data.currentLatitude.toFixed(6)}, ${data.currentLongitude.toFixed(6)}`
-                      : "Chưa có tọa độ"}{" "}
-                    {data.locationStatus ? `· ${data.locationStatus}` : ""}
-                  </p>
-                </div>
-              </div>
-
+          {/* Vị trí #1: Khối thống nhất Nội dung báo cáo + Đối chiếu 2 ảnh + Kiểm định AI */}
+          <Card className="overflow-hidden border-slate-200">
+            <CardHeader className="flex-row flex-wrap items-start justify-between gap-2 border-b border-slate-100 bg-slate-50/70 px-4 py-3">
               <div>
-                <p className="mb-2 text-xs font-bold uppercase tracking-wide text-slate-500">
-                  Tiện ích tiếp cận đang công bố ({data.currentFeatures?.length ?? 0})
+                <CardTitle className="flex items-center gap-2 text-base font-extrabold text-slate-950">
+                  <AlertTriangle className="size-4 shrink-0 text-amber-600" />
+                  Nội dung báo cáo sai lệch ({reportReasonLabels[data.reason] ?? data.reason})
+                </CardTitle>
+                <p className="mt-0.5 text-xs text-slate-500">
+                  Gửi lúc {formatAdminDate(data.createdAt)} ·{" "}
+                  <strong className="text-slate-700">{data.reporterDisplayName ?? "Người báo cáo"}</strong>
                 </p>
-                {data.currentFeatures && data.currentFeatures.length > 0 ? (
-                  <div className="grid gap-2 sm:grid-cols-2">
-                    {data.currentFeatures.map((feat) => {
-                      const isReportedTarget =
-                        data.featureType && feat.featureType === data.featureType;
-                      return (
-                        <div
-                          key={feat.featureId}
-                          className={
-                            isReportedTarget
-                              ? "flex items-center justify-between rounded-lg border-2 border-amber-400 bg-amber-50/70 px-3 py-2"
-                              : "flex items-center justify-between rounded-lg border border-slate-200 bg-white px-3 py-2"
-                          }
-                        >
-                          <div>
-                            <p className="text-xs font-bold text-slate-900">
-                              {featureLabels[feat.featureType] ?? feat.featureType} (v{feat.version})
-                            </p>
-                            {isReportedTarget && (
-                              <span className="text-[10px] font-bold uppercase text-amber-800">
-                                Đang bị báo cáo
-                              </span>
-                            )}
-                          </div>
-                          <Badge
-                            variant={
-                              feat.currentStatus === "Available"
-                                ? "teal"
-                                : feat.currentStatus === "Limited"
-                                  ? "amber"
-                                  : "red"
-                            }
-                          >
-                            {publishedStatusLabels[feat.currentStatus as PublishedFeatureStatus] ??
-                              feat.currentStatus}
-                          </Badge>
-                        </div>
-                      );
-                    })}
-                  </div>
-                ) : (
-                  <p className="text-xs text-slate-500">
-                    Địa điểm này chưa có tiện ích tiếp cận nào được công bố.
+              </div>
+              <Badge variant="amber" className="shrink-0">
+                <GitCompareArrows className="mr-1 size-3" />
+                Đối chiếu thực địa
+              </Badge>
+            </CardHeader>
+
+            <CardContent className="space-y-4 p-4 text-sm">
+              {/* Phần trên: Trích dẫn nội dung phản ánh của người dùng */}
+              <div className="space-y-2.5">
+                <div className="rounded-xl border border-amber-200/90 border-l-4 border-l-amber-500 bg-amber-50/45 p-3.5">
+                  <p className="whitespace-pre-wrap text-sm font-medium leading-relaxed text-slate-900">
+                    “{data.description}”
+                  </p>
+                </div>
+                {data.proposedAddress && (
+                  <p className="rounded-lg border border-amber-200 bg-amber-100/70 px-3 py-2 text-xs font-semibold text-amber-950">
+                    Địa chỉ đề xuất thay thế: {data.proposedAddress}
+                  </p>
+                )}
+                {data.proposedLatitude != null && data.proposedLongitude != null && (
+                  <p className="rounded-lg border border-amber-200 bg-amber-100/70 px-3 py-2 font-mono text-xs font-semibold text-amber-950">
+                    Tọa độ đề xuất: {data.proposedLatitude.toFixed(6)}, {data.proposedLongitude.toFixed(6)}
                   </p>
                 )}
               </div>
 
-              {(!data.evidence || data.evidence.length === 0) &&
-                data.currentMedia &&
-                data.currentMedia.length > 0 && (
-                <div>
-                  <p className="mb-2 flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-slate-500">
-                    <Camera className="size-3.5 text-teal-700" />
-                    Hình ảnh hiện tại đang công bố ({data.currentMedia.length})
-                  </p>
-                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-                    {data.currentMedia.map((m) =>
-                      m.url ? (
-                        <a
-                          key={m.mediaId}
-                          href={m.url}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="group relative overflow-hidden rounded-lg border border-slate-200 bg-slate-100"
-                        >
-                          <img
-                            src={m.url}
-                            alt="Ảnh hiện tại của địa điểm"
-                            className="h-24 w-full object-cover transition group-hover:scale-105"
-                          />
-                        </a>
-                      ) : null,
-                    )}
-                  </div>
+              {/* Phần giữa & dưới: Lưới 2 ảnh đối chiếu + Thanh kiểm định AI */}
+              {data.evidence.length ? (
+                <div className="space-y-4">
+                  {data.evidence.map((item, idx) => {
+                    const currentPhoto = data.currentMedia?.[0]?.url;
+                    const rawAi = item.aiConfidence;
+                    const aiScore =
+                      typeof rawAi === "number"
+                        ? Math.round(rawAi <= 1 ? rawAi * 100 : rawAi)
+                        : null;
+                    const gpsMeters =
+                      typeof item.gpsDistanceMeters === "number"
+                        ? Math.round(item.gpsDistanceMeters)
+                        : null;
+                    const isVideo = Boolean(
+                      item.mediaContentType?.startsWith("video/") ||
+                        /\.(mp4|mov|m4v|webm)(\?|$)/i.test(item.mediaUrl ?? ""),
+                    );
+                    return (
+                      <div key={item.id} className="space-y-3">
+                        {/* Lưới 2 cột đối chiếu ảnh */}
+                        <div className="grid gap-3 md:grid-cols-2">
+                          <div className="flex flex-col overflow-hidden rounded-xl border border-slate-200 bg-slate-50">
+                            <div className="flex items-center justify-between gap-2 border-b border-slate-200 bg-slate-100/80 px-3 py-1.5 text-xs font-bold text-slate-700">
+                              <span>Ảnh đang công bố</span>
+                              <div className="flex items-center gap-1.5">
+                                <Badge variant="neutral">Baseline</Badge>
+                                {currentPhoto && (
+                                  <a
+                                    href={currentPhoto}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    title="Mở ảnh gốc"
+                                    className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-teal-700 hover:underline"
+                                  >
+                                    <ExternalLink className="size-3" />
+                                  </a>
+                                )}
+                              </div>
+                            </div>
+                            {currentPhoto ? (
+                              <a href={currentPhoto} target="_blank" rel="noreferrer" className="block bg-slate-950/5">
+                                <img
+                                  src={currentPhoto}
+                                  alt="Ảnh hiện tại của địa điểm"
+                                  className="h-[240px] w-full object-cover sm:h-[260px]"
+                                />
+                              </a>
+                            ) : (
+                              <div className="flex h-[240px] flex-col items-center justify-center p-4 text-center text-xs text-slate-400 sm:h-[260px]">
+                                <Camera className="mb-1.5 size-6" />
+                                Chưa có ảnh công bố cho địa điểm này
+                              </div>
+                            )}
+                          </div>
+
+                          <div className="flex flex-col overflow-hidden rounded-xl border border-amber-300 bg-amber-50/30">
+                            <div className="flex items-center justify-between gap-2 border-b border-amber-200 bg-amber-100/70 px-3 py-1.5 text-xs font-bold text-amber-950">
+                              <span className="inline-flex items-center gap-1.5">
+                                {isVideo ? <Video className="size-3.5" /> : <Camera className="size-3.5" />}
+                                {isVideo ? `Video minh chứng #${idx + 1}` : `Ảnh minh chứng #${idx + 1}`}
+                              </span>
+                              <div className="flex items-center gap-1.5">
+                                <Badge variant="amber">Thực địa</Badge>
+                                {item.mediaUrl && (
+                                  <a
+                                    href={item.mediaUrl}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    title="Mở tệp gốc"
+                                    className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-amber-900 hover:underline"
+                                  >
+                                    <ExternalLink className="size-3" />
+                                  </a>
+                                )}
+                              </div>
+                            </div>
+                            {item.mediaUrl ? (
+                              isVideo ? (
+                                <video
+                                  controls
+                                  playsInline
+                                  preload="metadata"
+                                  src={item.mediaUrl}
+                                  className="h-[240px] w-full bg-slate-950 object-contain sm:h-[260px]"
+                                />
+                              ) : (
+                                <a href={item.mediaUrl} target="_blank" rel="noreferrer" className="block bg-slate-950/5">
+                                  <img
+                                    src={item.mediaUrl}
+                                    alt="Minh chứng báo cáo"
+                                    className="h-[240px] w-full object-cover sm:h-[260px]"
+                                  />
+                                </a>
+                              )
+                            ) : (
+                              <div className="flex h-[240px] flex-col items-center justify-center p-4 text-center text-xs text-amber-700/70 sm:h-[260px]">
+                                <Camera className="mb-1.5 size-6" />
+                                Minh chứng dạng văn bản (không đính kèm ảnh/video)
+                              </div>
+                            )}
+                          </div>
+                        </div>
+
+                        {/* Phần dưới: Thanh Thông số kiểm định AI gọn với viền emerald */}
+                        <div className="rounded-xl border border-emerald-200 border-l-4 border-l-emerald-600 bg-emerald-50/45 p-3">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wide text-emerald-950">
+                              <Bot className="size-4 text-emerald-700" />
+                              Thông số kiểm định AI
+                            </span>
+                            <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-semibold">
+                              <span className="rounded-md bg-[#047857] px-2 py-0.5 text-white">
+                                Độ tin cậy: {aiScore !== null ? `${aiScore}/100` : "Chưa có"}
+                              </span>
+                              <span className="rounded-md border border-emerald-200 bg-white px-2 py-0.5 text-emerald-900">
+                                GPS: {gpsMeters !== null ? `${gpsMeters}m (${gpsMeters <= 50 ? "Đạt" : "Cảnh báo"})` : "Chưa có"}
+                              </span>
+                              {item.mediaUrl && (
+                                <a
+                                  href={item.mediaUrl}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-0.5 text-teal-800 hover:bg-slate-50"
+                                >
+                                  <ExternalLink className="size-3" /> Ảnh gốc
+                                </a>
+                              )}
+                            </div>
+                          </div>
+                          <p className="mt-2 text-xs leading-5 text-slate-700">
+                            <strong className="text-emerald-950">Nhận định AI / Minh chứng:</strong>{" "}
+                            {item.aiSummary ||
+                              item.description ||
+                              "Minh chứng thực địa đã gắn với hồ sơ báo cáo."}{" "}
+                            <span className="text-[11px] text-slate-500">
+                              · {formatAdminDate(item.createdAt)}
+                            </span>
+                          </p>
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
+              ) : (
+                <div className="space-y-3">
+                  <p className="rounded-lg border border-dashed border-slate-200 bg-slate-50 px-3 py-2.5 text-xs text-slate-500">
+                    Báo cáo này chưa có ảnh hoặc video minh chứng thực địa đính kèm.
+                  </p>
+                  {data.currentMedia && data.currentMedia.length > 0 && (
+                    <div>
+                      <p className="mb-2 flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-slate-500">
+                        <Camera className="size-3.5 text-teal-700" />
+                        Hình ảnh hiện tại đang công bố ({data.currentMedia.length})
+                      </p>
+                      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                        {data.currentMedia.map((m) =>
+                          m.url ? (
+                            <a
+                              key={m.mediaId}
+                              href={m.url}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="group relative overflow-hidden rounded-lg border border-slate-200 bg-slate-100"
+                            >
+                              <img
+                                src={m.url}
+                                alt="Ảnh hiện tại của địa điểm"
+                                className="h-28 w-full object-cover transition group-hover:scale-105"
+                              />
+                            </a>
+                          ) : null,
+                        )}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+            </CardContent>
+          </Card>
+
+          {/* Vị trí #2: Khối Hiện trạng tiện ích đang công bố (thu gọn, không lặp địa chỉ/tọa độ) */}
+          <Card className="border-slate-200">
+            <CardHeader className="border-b border-slate-100 bg-slate-50/70 px-4 py-3">
+              <CardTitle className="flex items-center gap-2 text-sm font-extrabold text-slate-900">
+                <MapPin className="size-4 text-teal-700" />
+                Tiện ích tiếp cận đang công bố ({data.currentFeatures?.length ?? 0})
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-3 p-4 text-sm">
+              {data.currentFeatures && data.currentFeatures.length > 0 ? (
+                <div className="flex flex-wrap gap-2">
+                  {data.currentFeatures.map((feat) => {
+                    const isReportedTarget =
+                      data.featureType && feat.featureType === data.featureType;
+                    return (
+                      <div
+                        key={feat.featureId}
+                        className={
+                          isReportedTarget
+                            ? "inline-flex items-center gap-2 rounded-lg border-2 border-amber-400 bg-amber-50/80 px-3 py-1.5"
+                            : "inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-1.5"
+                        }
+                      >
+                        <span className="text-xs font-bold text-slate-900">
+                          {featureLabels[feat.featureType] ?? feat.featureType}{" "}
+                          <span className="font-normal text-slate-500">(Bản #{feat.version})</span>
+                        </span>
+                        {isReportedTarget && (
+                          <span className="rounded bg-amber-200/80 px-1.5 py-0.5 text-[10px] font-bold uppercase text-amber-950">
+                            Bị báo cáo
+                          </span>
+                        )}
+                        <Badge
+                          variant={
+                            feat.currentStatus === "Available"
+                              ? "teal"
+                              : feat.currentStatus === "Limited"
+                                ? "amber"
+                                : "red"
+                          }
+                        >
+                          {publishedStatusLabels[feat.currentStatus as PublishedFeatureStatus] ??
+                            feat.currentStatus}
+                        </Badge>
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : (
+                <p className="text-xs text-slate-500">
+                  Địa điểm này chưa có tiện ích tiếp cận nào được công bố.
+                </p>
               )}
 
               {data.recentComments && data.recentComments.length > 0 && (
-                <div>
+                <div className="border-t border-slate-100 pt-3">
                   <p className="mb-2 flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-slate-500">
                     <MessageSquare className="size-3.5 text-teal-700" />
                     Nhận xét cộng đồng gần đây ({data.recentComments.length})
@@ -345,201 +515,6 @@ export function ReportDetailPage({ id }: { id: string }) {
             </CardContent>
           </Card>
 
-          {/* Highlight phần người dùng báo cáo sai lệch */}
-          <Card className="border-amber-200/90 border-l-4 border-l-amber-500 bg-amber-50/35">
-            <CardHeader className="flex-col items-start gap-1 border-b border-amber-200/80 bg-amber-50/80 pb-3">
-              <CardTitle className="flex items-center gap-2 text-base text-amber-950">
-                <AlertTriangle className="size-4 text-amber-600" />
-                Nội dung báo cáo sai lệch ({reportReasonLabels[data.reason] ?? data.reason})
-              </CardTitle>
-              <p className="text-xs text-amber-900/80">
-                Gửi lúc {formatAdminDate(data.createdAt)} ·{" "}
-                <strong>{data.reporterDisplayName ?? "Người báo cáo"}</strong>
-              </p>
-            </CardHeader>
-            <CardContent className="space-y-3 pt-4 text-sm">
-              <div className="rounded-xl border border-amber-200 bg-white p-3.5">
-                <p className="whitespace-pre-wrap font-medium leading-relaxed text-slate-900">
-                  “{data.description}”
-                </p>
-              </div>
-              {data.proposedAddress && (
-                <p className="rounded-lg border border-amber-200 bg-amber-100/70 p-2.5 text-xs font-semibold text-amber-950">
-                  Địa chỉ đề xuất thay thế: {data.proposedAddress}
-                </p>
-              )}
-              {data.proposedLatitude != null && data.proposedLongitude != null && (
-                <p className="rounded-lg border border-amber-200 bg-amber-100/70 p-2.5 font-mono text-xs font-semibold text-amber-950">
-                  Tọa độ đề xuất: {data.proposedLatitude.toFixed(6)}, {data.proposedLongitude.toFixed(6)}
-                </p>
-              )}
-            </CardContent>
-          </Card>
-          {/* Đối chiếu hình ảnh & Bảng phân tích AI */}
-          <Card className="border-slate-200">
-            <CardHeader className="flex-col items-start gap-1 border-b border-slate-100 bg-slate-50/70 pb-3">
-              <CardTitle className="flex items-center gap-2 text-base">
-                <GitCompareArrows className="size-4 text-teal-700" />
-                Đối chiếu hình ảnh & Phân tích AI (Hiện tại vs Báo cáo)
-              </CardTitle>
-              <p className="text-xs text-slate-500">
-                So sánh trực tiếp ảnh đang công bố trên bản đồ với ảnh minh chứng thực địa và bảng kiểm định AI.
-              </p>
-            </CardHeader>
-            <CardContent className="space-y-4 pt-4">
-              {data.evidence.length ? (
-                data.evidence.map((item, idx) => {
-                  const currentPhoto = data.currentMedia?.[0]?.url;
-                  const rawAi = item.aiConfidence;
-                  const aiScore =
-                    typeof rawAi === "number"
-                      ? Math.round(rawAi <= 1 ? rawAi * 100 : rawAi)
-                      : null;
-                  const gpsMeters =
-                    typeof item.gpsDistanceMeters === "number"
-                      ? Math.round(item.gpsDistanceMeters)
-                      : null;
-                  const isVideo = Boolean(
-                    item.mediaContentType?.startsWith("video/") ||
-                      /\.(mp4|mov|m4v|webm)(\?|$)/i.test(item.mediaUrl ?? ""),
-                  );
-                  return (
-                    <div
-                      key={item.id}
-                      className="space-y-4 rounded-xl border border-slate-200 bg-white p-4 shadow-xs"
-                    >
-                      {/* Side-by-side 2-column media comparison */}
-                      <div className="grid gap-3 md:grid-cols-2">
-                        <div className="overflow-hidden rounded-xl border border-slate-200 bg-slate-50">
-                          <div className="flex items-center justify-between border-b border-slate-200 bg-slate-100/80 px-3 py-1.5 text-xs font-bold text-slate-700">
-                            <span>Ảnh đang công bố (Hiện tại)</span>
-                            <Badge variant="neutral">Baseline</Badge>
-                          </div>
-                          {currentPhoto ? (
-                            <a href={currentPhoto} target="_blank" rel="noreferrer" className="block">
-                              <img
-                                src={currentPhoto}
-                                alt="Ảnh hiện tại của địa điểm"
-                                className="h-48 w-full object-cover"
-                              />
-                            </a>
-                          ) : (
-                            <div className="flex h-48 flex-col items-center justify-center p-4 text-center text-xs text-slate-400">
-                              <Camera className="mb-1.5 size-6" />
-                              Chưa có ảnh công bố cho địa điểm này
-                            </div>
-                          )}
-                          <div className="px-3 py-2 text-[11px] text-slate-600">
-                            {data.currentFeatures && data.currentFeatures.length > 0
-                              ? `Tiện ích hiện tại: ${data.currentFeatures
-                                  .map(
-                                    (f) =>
-                                      `${featureLabels[f.featureType] ?? f.featureType} (${publishedStatusLabels[f.currentStatus as PublishedFeatureStatus] ?? f.currentStatus})`,
-                                  )
-                                  .join(", ")}`
-                              : "Chưa có dữ liệu tiện ích công bố"}
-                          </div>
-                        </div>
-
-                        <div className="overflow-hidden rounded-xl border border-amber-300 bg-amber-50/30">
-                          <div className="flex items-center justify-between border-b border-amber-200 bg-amber-100/70 px-3 py-1.5 text-xs font-bold text-amber-950">
-                            <span className="inline-flex items-center gap-1.5">
-                              {isVideo ? <Video className="size-3.5" /> : <Camera className="size-3.5" />}
-                              {isVideo ? `Video minh chứng #${idx + 1}` : `Ảnh minh chứng #${idx + 1}`}
-                            </span>
-                            <Badge variant="amber">Thực địa</Badge>
-                          </div>
-                          {item.mediaUrl ? (
-                            isVideo ? (
-                              <video
-                                controls
-                                playsInline
-                                preload="metadata"
-                                src={item.mediaUrl}
-                                className="h-48 w-full bg-slate-950 object-contain"
-                              />
-                            ) : (
-                              <a href={item.mediaUrl} target="_blank" rel="noreferrer" className="block">
-                                <img
-                                  src={item.mediaUrl}
-                                  alt="Minh chứng báo cáo"
-                                  className="h-48 w-full object-cover"
-                                />
-                              </a>
-                            )
-                          ) : (
-                            <div className="flex h-48 flex-col items-center justify-center p-4 text-center text-xs text-amber-700/70">
-                              <Camera className="mb-1.5 size-6" />
-                              Minh chứng dạng văn bản (không đính kèm ảnh/video)
-                            </div>
-                          )}
-                          <div className="px-3 py-2 text-[11px] text-amber-950">
-                            {item.description ||
-                              "Minh chứng thực tế đính kèm từ người báo cáo."}
-                          </div>
-                        </div>
-                      </div>
-
-                      {/* AI Analysis Table */}
-                      <div className="rounded-xl border border-emerald-200 border-l-4 border-l-emerald-600 bg-emerald-50/45 p-3.5">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <span className="flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wide text-teal-900">
-                            <Bot className="size-4 text-teal-700" />
-                            Thông số kiểm định AI (Tổng hợp &amp; GPS)
-                          </span>
-                          <span className="rounded bg-teal-700 px-2 py-0.5 text-[11px] font-bold text-white">
-                            {aiScore !== null ? `Độ tin cậy ${aiScore}/100` : "Chưa có điểm AI"}
-                          </span>
-                        </div>
-                        <div className="mt-2.5 grid grid-cols-2 gap-2 text-center text-xs">
-                          <div className="rounded-lg border border-teal-100 bg-white p-2">
-                            <p className="text-[11px] text-slate-500">Độ tin cậy AI tổng hợp</p>
-                            <p className="font-extrabold text-teal-800">
-                              {aiScore !== null ? `${aiScore}/100` : "Chưa có"}
-                            </p>
-                          </div>
-                          <div className="rounded-lg border border-teal-100 bg-white p-2">
-                            <p className="text-[11px] text-slate-500">Khoảng cách GPS thực địa</p>
-                            <p className="font-extrabold text-teal-800">
-                              {gpsMeters !== null
-                                ? `${gpsMeters}m ${gpsMeters <= 50 ? "(Đạt)" : "(Cảnh báo)"}`
-                                : "Chưa có"}
-                            </p>
-                          </div>
-                        </div>
-                        <div className="mt-2.5 space-y-1 text-xs leading-5 text-slate-700">
-                          <p>
-                            <strong className="text-teal-900">• Nhận định / mô tả:</strong>{" "}
-                            {item.aiSummary ||
-                              item.description ||
-                              "Minh chứng thực địa đã gắn với hồ sơ báo cáo."}
-                          </p>
-                          <p className="text-[11px] text-slate-500">
-                            Ghi nhận lúc {formatAdminDate(item.createdAt)}
-                            {item.mediaUrl && (
-                              <>
-                                {" · "}
-                                <a
-                                  href={item.mediaUrl}
-                                  target="_blank"
-                                  rel="noreferrer"
-                                  className="inline-flex items-center gap-1 font-semibold text-teal-700 hover:underline"
-                                >
-                                  <ExternalLink className="size-3" /> Mở tệp gốc
-                                </a>
-                              </>
-                            )}
-                          </p>
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })
-              ) : (
-                <p className="text-sm text-slate-500">Chưa có minh chứng bổ sung.</p>
-              )}
-            </CardContent>
-          </Card>
           <Card>
             <CardHeader>
               <CardTitle>Lịch sử trạng thái</CardTitle>
