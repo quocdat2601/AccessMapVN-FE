@@ -1,6 +1,6 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useFocusEffect, useRouter } from 'expo-router';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   AppState,
@@ -55,6 +55,22 @@ export function ReportListScreen() {
   const [reports, setReports] = useState<ReportSummary[]>([]);
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const lastBackPressAtRef = useRef(0);
+
+  const handleBack = useCallback(() => {
+    const now = Date.now();
+    if (now - lastBackPressAtRef.current < 400) return;
+    lastBackPressAtRef.current = now;
+    try {
+      if (router.canGoBack()) {
+        router.back();
+      } else {
+        router.replace('/map');
+      }
+    } catch {
+      router.replace('/map');
+    }
+  }, [router]);
 
   const load = useCallback(async (silent = false) => {
     if (!user) return;
@@ -105,10 +121,7 @@ export function ReportListScreen() {
           <Text style={styles.primaryButtonText}>Đăng nhập</Text>
         </TouchableOpacity>
         <TouchableOpacity
-          onPress={() => {
-            if (router.canGoBack()) router.back();
-            else router.replace('/map');
-          }}
+          onPress={handleBack}
           style={styles.secondaryButton}
         >
           <Text style={styles.secondaryButtonText}>Quay lại</Text>
@@ -122,10 +135,7 @@ export function ReportListScreen() {
       <View style={styles.header}>
         <TouchableOpacity
           accessibilityLabel="Quay lại"
-          onPress={() => {
-            if (router.canGoBack()) router.back();
-            else router.replace('/map');
-          }}
+          onPress={handleBack}
           style={styles.iconButton}
         >
           <MaterialCommunityIcons name="arrow-left" size={22} color="#334155" />

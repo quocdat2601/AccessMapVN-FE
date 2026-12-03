@@ -957,8 +957,10 @@ export function LocationDetailSheet({
           if (fetchedOk) {
             reviewsCacheByPlaceId.set(place.id, remoteMapped);
             setCommunityReviews(remoteMapped);
-            setLoadedCommentsPlaceId(place.id);
+          } else if (!cached) {
+            setCommunityReviews([]);
           }
+          setLoadedCommentsPlaceId(place.id);
           setIsLoadingComments(false);
         }
       }

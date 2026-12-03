@@ -49,6 +49,7 @@ export function ReportDetailScreen() {
   const [evidenceText, setEvidenceText] = useState('');
   const [evidenceAsset, setEvidenceAsset] = useState<ImagePicker.ImagePickerAsset | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const lastBackPressAtRef = useRef(0);
   const reportRef = useRef<ReportDetail | null>(null);
   reportRef.current = report;
 
@@ -198,8 +199,18 @@ export function ReportDetailScreen() {
         <TouchableOpacity
           accessibilityLabel="Quay lại"
           onPress={() => {
-            if (router.canGoBack()) router.back();
-            else router.replace('/map');
+            const now = Date.now();
+            if (now - lastBackPressAtRef.current < 400) return;
+            lastBackPressAtRef.current = now;
+            try {
+              if (router.canGoBack()) {
+                router.back();
+              } else {
+                router.replace('/map');
+              }
+            } catch {
+              router.replace('/map');
+            }
           }}
           style={styles.iconButton}
         >

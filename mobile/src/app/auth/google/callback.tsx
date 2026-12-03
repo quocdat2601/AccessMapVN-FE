@@ -20,11 +20,7 @@ export default function GoogleOAuthCallbackScreen() {
   useEffect(() => {
     if (isLoading) return;
     const timer = setTimeout(() => {
-      if (router.canGoBack()) {
-        router.back();
-      } else {
-        router.replace(isGuest ? '/login' : '/map');
-      }
+      router.replace(isGuest ? '/login' : '/map');
     }, 150);
     return () => clearTimeout(timer);
   }, [isGuest, isLoading, router]);
