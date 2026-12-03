@@ -1,3 +1,4 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   fetchPlacesInBBox,
@@ -7,6 +8,8 @@ import {
 } from '@/entities/place';
 
 const warmPlacesByCriteria = new Map<string, PlaceDto[]>();
+// ponytail: flat 120-place disk snapshot per criteriaKey for instant cold-start pins; replace with spatial tile/SQLite cache if needed
+const PLACES_DISK_CACHE_PREFIX = '@accessmap_places_cache_v1_';
 
 function mergePlaceDto(existing: PlaceDto | undefined, updated: PlaceDto): PlaceDto {
   if (!existing) return updated;
@@ -156,6 +159,10 @@ export function useNearbyPlaces(
         warmPlacesByCriteria.set(key, nextPlaces);
         retryCountRef.current = 0;
         setPlaces(nextPlaces);
+        void AsyncStorage.setItem(
+          PLACES_DISK_CACHE_PREFIX + key,
+          JSON.stringify(nextPlaces.slice(0, 120))
+        ).catch(() => {});
       } catch {
         if (seq === fetchSeqRef.current) {
           // Keep existing cached places and retry on next region change
@@ -180,6 +187,30 @@ export function useNearbyPlaces(
   );
 
   fetchPlacesRef.current = fetchPlaces;
+
+  useEffect(() => {
+    const warmHit = warmPlacesByCriteria.get(criteriaKey);
+    if (warmHit && warmHit.length > 0) return;
+    let active = true;
+    void AsyncStorage.getItem(PLACES_DISK_CACHE_PREFIX + criteriaKey)
+      .then((raw) => {
+        if (!active || !raw) return;
+        const parsed = JSON.parse(raw) as PlaceDto[];
+        if (!Array.isArray(parsed) || parsed.length === 0) return;
+        const cache = ensureCache(criteriaKey);
+        if (cache.size > 0) return;
+        parsed.forEach((p) => {
+          if (p?.id) cache.set(p.id, mergePlaceDto(cache.get(p.id), p));
+        });
+        const cached = Array.from(cache.values());
+        warmPlacesByCriteria.set(criteriaKey, cached);
+        setPlaces(cached);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [criteriaKey, ensureCache]);
 
   useEffect(() => {
     criteriaRef.current = discoveryCriteria;

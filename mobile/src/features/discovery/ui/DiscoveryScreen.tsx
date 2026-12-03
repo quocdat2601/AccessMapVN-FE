@@ -29,6 +29,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ActivityIndicator,
   Alert,
   AppState,
   BackHandler,
@@ -133,6 +134,7 @@ export function DiscoveryScreen({
 
   const {
     places,
+    loading: isLoadingPlaces,
     selectedPlace,
     selectedId,
     selectPlace,
@@ -857,7 +859,9 @@ export function DiscoveryScreen({
                 <Text style={styles.filterStatsText}>
                   {filteredPlaces.length > 0
                     ? `🎯 ${filteredPlaces.length} địa điểm tiếp cận phù hợp`
-                    : '⚠️ Không có địa điểm nào phù hợp'}
+                    : isLoadingPlaces
+                      ? 'Đang tải địa điểm phù hợp...'
+                      : '⚠️ Không có địa điểm nào phù hợp'}
                 </Text>
                 <TouchableOpacity
                   onPress={() => {
@@ -872,6 +876,16 @@ export function DiscoveryScreen({
                 </TouchableOpacity>
               </View>
             )}
+
+            {selectedCategory === 'all' &&
+              activeAccessibilityCount === 0 &&
+              isLoadingPlaces &&
+              filteredPlaces.length === 0 && (
+                <View style={styles.filterStatsBadge}>
+                  <ActivityIndicator size="small" color="#8ee9dc" />
+                  <Text style={styles.filterStatsText}>Đang tải địa điểm gần bạn...</Text>
+                </View>
+              )}
           </>
         )}
       </View>

@@ -192,6 +192,7 @@ export function TagReviewScreen({
 
   // Optional technical measurement states (collapsed by default to keep review concise)
   const [showMeasurements, setShowMeasurements] = useState(false);
+  const [showScopeSelector, setShowScopeSelector] = useState(false);
   const [doorClearWidthStr, setDoorClearWidthStr] = useState('');
   const [rampHeightStr, setRampHeightStr] = useState('');
   const [rampLengthStr, setRampLengthStr] = useState('');
@@ -664,74 +665,102 @@ export function TagReviewScreen({
             </View>
           )}
 
-          {/* AccessScope Selector */}
+          {/* AccessScope Selector (collapsible, defaults to Toàn địa điểm) */}
           <View style={styles.card}>
-            <View style={styles.inputHeader}>
-              <MaterialCommunityIcons name="floor-plan" size={16} color="#004e58" />
-              <Text style={styles.inputTitle}>Phạm vi khu vực</Text>
-            </View>
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 8 }}>
-              {(
-                [
-                  { key: 'BuildingGeneral', label: 'Toàn địa điểm' },
-                  { key: 'Entrance', label: 'Lối vào' },
-                  { key: 'Floor', label: 'Theo tầng' },
-                  { key: 'Unit', label: 'Khu / Phòng' },
-                ] as const
-              ).map((opt) => {
-                const active = scopeKind === opt.key;
-                return (
-                  <Pressable
-                    key={opt.key}
-                    onPress={() => setScopeKind(opt.key)}
-                    style={({ pressed }) => [
-                      {
-                        minHeight: 44,
-                        paddingHorizontal: 12,
-                        justifyContent: 'center',
-                        borderRadius: 10,
-                        borderWidth: 1,
-                        borderColor: active ? '#004e58' : '#cbd5e1',
-                        backgroundColor: active ? '#e6f8f5' : '#ffffff',
-                      },
-                      pressed && styles.pressed,
-                    ]}
-                    accessibilityRole="button"
-                    accessibilityLabel={opt.label}
-                  >
-                    <Text
-                      style={{
-                        fontSize: 12.5,
-                        fontWeight: active ? '700' : '500',
-                        color: active ? '#004e58' : '#334155',
-                      }}
-                    >
-                      {opt.label}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
-            {scopeKind === 'Floor' && (
-              <TextInput
-                style={[styles.textInput, { marginTop: 10, minHeight: 44 }]}
-                value={floorNumberStr}
-                onChangeText={setFloorNumberStr}
-                placeholder="Số tầng (VD: 1, 2, -1 cho hầm)"
-                placeholderTextColor="#94a3b8"
-                keyboardType="numbers-and-punctuation"
-                accessibilityLabel="Số tầng"
+            <Pressable
+              style={({ pressed }) => [styles.collapsibleHeader, pressed && { opacity: 0.78 }]}
+              onPress={() => setShowScopeSelector((prev) => !prev)}
+              accessibilityRole="button"
+              accessibilityLabel="Mở hoặc thu gọn phạm vi khu vực"
+            >
+              <MaterialCommunityIcons name="floor-plan" size={17} color="#004e58" />
+              <View style={{ flex: 1 }}>
+                <Text style={styles.inputTitle}>Phạm vi khu vực (Tùy chọn)</Text>
+                <Text style={styles.measurementSubtitle}>
+                  {showScopeSelector
+                    ? 'Chọn khu vực áp dụng cho địa điểm nhiều lối vào hoặc nhiều tầng'
+                    : `Mặc định: ${resolvedScope.label} · Chạm để đổi lối vào / tầng / phòng`}
+                </Text>
+              </View>
+              {(scopeKind !== 'BuildingGeneral' ||
+                (scopeLabelStr.trim() !== '' && scopeLabelStr.trim() !== 'Toàn địa điểm')) ? (
+                <View style={styles.measuredPill}>
+                  <Text style={styles.measuredPillText}>Tùy chỉnh</Text>
+                </View>
+              ) : null}
+              <MaterialCommunityIcons
+                name={showScopeSelector ? 'chevron-up' : 'chevron-down'}
+                size={20}
+                color="#64748b"
               />
+            </Pressable>
+
+            {showScopeSelector && (
+              <>
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 12 }}>
+                  {(
+                    [
+                      { key: 'BuildingGeneral', label: 'Toàn địa điểm' },
+                      { key: 'Entrance', label: 'Lối vào' },
+                      { key: 'Floor', label: 'Theo tầng' },
+                      { key: 'Unit', label: 'Khu / Phòng' },
+                    ] as const
+                  ).map((opt) => {
+                    const active = scopeKind === opt.key;
+                    return (
+                      <Pressable
+                        key={opt.key}
+                        onPress={() => setScopeKind(opt.key)}
+                        style={({ pressed }) => [
+                          {
+                            minHeight: 44,
+                            paddingHorizontal: 12,
+                            justifyContent: 'center',
+                            borderRadius: 10,
+                            borderWidth: 1,
+                            borderColor: active ? '#004e58' : '#cbd5e1',
+                            backgroundColor: active ? '#e6f8f5' : '#ffffff',
+                          },
+                          pressed && styles.pressed,
+                        ]}
+                        accessibilityRole="button"
+                        accessibilityLabel={opt.label}
+                      >
+                        <Text
+                          style={{
+                            fontSize: 12.5,
+                            fontWeight: active ? '700' : '500',
+                            color: active ? '#004e58' : '#334155',
+                          }}
+                        >
+                          {opt.label}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+                {scopeKind === 'Floor' && (
+                  <TextInput
+                    style={[styles.textInput, { marginTop: 10, minHeight: 44 }]}
+                    value={floorNumberStr}
+                    onChangeText={setFloorNumberStr}
+                    placeholder="Số tầng (VD: 1, 2, -1 cho hầm)"
+                    placeholderTextColor="#94a3b8"
+                    keyboardType="numbers-and-punctuation"
+                    accessibilityLabel="Số tầng"
+                  />
+                )}
+                <TextInput
+                  style={[styles.textInput, { marginTop: 8, minHeight: 44 }]}
+                  value={scopeLabelStr}
+                  onChangeText={setScopeLabelStr}
+                  onFocus={scrollToBottomOnFocus}
+                  placeholder="Nhãn khu vực (VD: Cổng chính, Tầng trệt...)"
+                  placeholderTextColor="#94a3b8"
+                  accessibilityLabel="Nhãn phạm vi khu vực"
+                />
+              </>
             )}
-            <TextInput
-              style={[styles.textInput, { marginTop: 8, minHeight: 44 }]}
-              value={scopeLabelStr}
-              onChangeText={setScopeLabelStr}
-              onFocus={scrollToBottomOnFocus}
-              placeholder="Nhãn khu vực (VD: Cổng chính, Tầng trệt...)"
-              placeholderTextColor="#94a3b8"
-              accessibilityLabel="Nhãn phạm vi khu vực"
-            />
           </View>
 
           {/* Optional Field Notes */}

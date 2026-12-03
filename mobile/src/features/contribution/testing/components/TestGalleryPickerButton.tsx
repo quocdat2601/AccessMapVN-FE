@@ -172,7 +172,7 @@ export function TestGalleryPickerButton({
         <MaterialCommunityIcons name="image-multiple-outline" size={22} color="#ffffff" />
       )}
       <View style={styles.testBadge} pointerEvents="none">
-        <Text style={styles.testBadgeText}>TEST</Text>
+        <Text style={styles.testBadgeText} allowFontScaling={false} numberOfLines={1}>TEST</Text>
       </View>
     </Pressable>
   );
@@ -198,19 +198,20 @@ const styles = StyleSheet.create({
   },
   testBadge: {
     position: 'absolute',
-    top: -4,
-    right: -4,
+    top: -6,
+    right: -6,
     backgroundColor: '#facc15',
-    borderRadius: 5,
-    paddingHorizontal: 4,
+    borderRadius: 4,
+    paddingHorizontal: 3,
     paddingVertical: 1,
     borderWidth: 1,
     borderColor: 'rgba(0, 0, 0, 0.3)',
   },
   testBadgeText: {
     color: '#0f172a',
-    fontSize: 8.5,
+    fontSize: 7.5,
+    lineHeight: 9,
     fontWeight: '800',
-    letterSpacing: 0.4,
+    letterSpacing: 0.2,
   },
 });
