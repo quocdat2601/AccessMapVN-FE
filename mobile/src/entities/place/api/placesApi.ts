@@ -382,6 +382,17 @@ export async function fetchPlacesInBBox(
 
 const inFlightDetailRequests = new Map<string, Promise<any>>();
 
+export async function fetchPublicPlaceById(id: string): Promise<PlaceDto | null> {
+  try {
+    const raw = await apiClient.get<any>(`/api/v1/locations/${encodeURIComponent(id)}`, { auth: 'none' });
+    if (!raw || !(raw.locationId ?? raw.id)) throw new Error('Invalid location detail response');
+    return mapPlaceDto(raw, 85);
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404) return null;
+    throw error;
+  }
+}
+
 function fetchRawLocationDetail(id: string): Promise<any> {
   const existing = inFlightDetailRequests.get(id);
   if (existing) return existing;

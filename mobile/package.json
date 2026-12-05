@@ -57,7 +57,8 @@
     "lint": "expo lint",
     "typecheck": "tsc --noEmit",
     "doctor": "npx expo-doctor",
-    "test": "node scripts/test-prescan.mjs && node --import ./scripts/register-loader.mjs scripts/run-unit-tests.mjs",
+    "test": "node scripts/test-prescan.mjs && node --import ./scripts/register-loader.mjs scripts/run-unit-tests.mjs && npm run test:location-live",
+    "test:location-live": "node --experimental-vm-modules scripts/location-live-tests.mjs",
     "test:unit": "npm test",
     "test:integration:ai": "node --import ./scripts/register-loader.mjs scripts/run-ai-integration-tests.mjs",
     "test:all": "npm test && npm run test:integration:ai"

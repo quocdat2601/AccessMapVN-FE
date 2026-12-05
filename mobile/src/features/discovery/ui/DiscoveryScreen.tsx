@@ -1,5 +1,5 @@
 import { ContributionHistorySheet } from '@/entities/contribution/ui/ContributionHistorySheet';
-import { fetchPlaceById, unifiedSearch, type GeocodeResult, type PlaceDto } from '@/entities/place';
+import { fetchPlaceById, fetchPublicPlaceById, unifiedSearch, type GeocodeResult, type PlaceDto } from '@/entities/place';
 import { getValidMapCoordinates } from '@/entities/place/lib/mapCoordinates';
 import { S901_CENTER } from '@/entities/place/model/mockS901Places';
 import { useAccessibility, type MobilityPreset } from '@/features/accessibility';
@@ -105,6 +105,12 @@ export function DiscoveryScreen({
   const bottomNavClearance = Math.max(insets.bottom, Platform.OS === 'ios' ? 12 : 8) + 64;
   const mapViewRef = useRef<MapViewHandle>(null);
   const mapFocusRequest = useRef(0);
+  const lifecycleRequests = useRef(new Map<string, number>());
+  const activePlaceId = useRef<string | null>(null);
+  useEffect(() => {
+    const requests = lifecycleRequests.current;
+    return () => requests.clear();
+  }, []);
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState<GeocodeResult[]>([]);
   const [isSearching, setIsSearching] = useState(false);
@@ -112,6 +118,7 @@ export function DiscoveryScreen({
   const [isSearchFocused, setIsSearchFocused] = useState(false);
   const [showAccessibilityLayer, setShowAccessibilityLayer] = useState(true);
   const [osmPlace, setOsmPlace] = useState<PlaceDto | null>(null);
+  const [visibilityError, setVisibilityError] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
   const [showLoginModal, setShowLoginModal] = useState(false);
   const [recentPlaces, setRecentPlaces] = useState<RecentPlaceItem[]>([]);
@@ -137,12 +144,25 @@ export function DiscoveryScreen({
   const {
     places,
     loading: isLoadingPlaces,
+    error: placesError,
     selectedPlace,
     selectedId,
     selectPlace,
     refresh,
     upsertPlace,
+    removePlace,
   } = useNearbyPlaces(isPrefsHydrated ? bbox : null, discoveryCriteria);
+
+  const handlePlaceUnavailable = useCallback((id: string) => {
+    if (activePlaceId.current === id) {
+      activePlaceId.current = null;
+      mapFocusRequest.current++;
+      Alert.alert('Địa điểm không còn hiển thị', 'Địa điểm này hiện không khả dụng trên bản đồ.');
+    }
+    removePlace(id);
+    setOsmPlace((current) => current?.id === id ? null : current);
+    refresh();
+  }, [refresh, removePlace]);
 
   const handlePlaceRefreshed = useCallback(
     (fresh: PlaceDto) => {
@@ -165,20 +185,38 @@ export function DiscoveryScreen({
 
   useEffect(() => {
     const unsubSync = subscribeLiveSync((event) => {
-      if (event.scope === 'map' || event.scope === 'location' || event.scope === 'all') {
+      if (event.scope === 'location' && event.sourceId && event.eventType === 'LifecycleUpdated') {
+        const id = event.sourceId;
+        const request = (lifecycleRequests.current.get(id) ?? 0) + 1;
+        lifecycleRequests.current.set(id, request);
+        void fetchPublicPlaceById(id).then((place) => {
+          if (lifecycleRequests.current.get(id) !== request) return;
+          setVisibilityError(false);
+          if (!place) handlePlaceUnavailable(id);
+          else refresh();
+        }).catch((error) => {
+          if (lifecycleRequests.current.get(id) !== request) return;
+          console.warn('[Map] Cannot verify location visibility', error);
+          setVisibilityError(true);
+          refresh(true);
+        });
+      } else if (event.scope === 'map' || event.scope === 'all') {
+        setVisibilityError(false);
+        refresh(true);
+      } else if (event.scope === 'location') {
         refresh();
       }
     });
     const appStateSub = AppState.addEventListener('change', (state) => {
       if (state === 'active') {
-        refresh();
+        refresh(true);
       }
     });
     return () => {
       unsubSync();
       appStateSub.remove();
     };
-  }, [refresh]);
+  }, [handlePlaceUnavailable, refresh]);
   const [showAccessibilityModal, setShowAccessibilityModal] = useState<boolean>(false);
   const [showLegend, setShowLegend] = useState<boolean>(false);
   const [mapHeading, setMapHeading] = useState<number>(0);
@@ -371,6 +409,7 @@ export function DiscoveryScreen({
   }, [accessibilityFilters]);
 
   const activePlace = osmPlace ?? selectedPlace;
+  activePlaceId.current = activePlace?.id ?? null;
 
   const baseFilteredPlaces = useMemo(() => {
     const categoryFiltered = places.filter((p) => {
@@ -713,6 +752,7 @@ export function DiscoveryScreen({
       {/* UI Overlays */}
       <View style={styles.overlayTop}>
         <HeaderBar />
+        {(placesError || visibilityError) && <Text accessibilityRole="alert" style={{ color: '#b91c1c', backgroundColor: 'white', padding: 8 }}>Không thể cập nhật bản đồ. Dữ liệu cũ có thể chưa được cập nhật.</Text>}
         <View style={styles.searchWrapper}>
           <SearchBar
             value={searchQuery}
@@ -1020,6 +1060,7 @@ export function DiscoveryScreen({
           isFavorite={favoriteIds.includes(activePlace.id)}
           onToggleFavorite={(p) => void handleToggleFavorite(p)}
           onPlaceRefreshed={handlePlaceRefreshed}
+          onPlaceUnavailable={handlePlaceUnavailable}
           onClose={() => {
             mapFocusRequest.current++;
             selectPlace(null);

@@ -3,6 +3,7 @@ export * from './model/mockS901Places';
 export {
   fetchPlacesInBBox,
   fetchPlaceById,
+  fetchPublicPlaceById,
   fetchPlaceEvidence,
   fetchPlaceSurroundings,
   reverseGeocode,

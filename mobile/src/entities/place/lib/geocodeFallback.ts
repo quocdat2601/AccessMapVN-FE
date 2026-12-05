@@ -74,7 +74,7 @@ export function fallbackGeocodeFromMocks(
         lng: place.lng,
         type: place.category,
         source: 'accessmap',
-        placeDto: place,
+        placeDto: { ...place, isLocalFallback: true },
       });
       if (matches.length >= limit) break;
     }
