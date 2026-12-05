@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Activity,
   AlertTriangle,
@@ -17,8 +17,10 @@ import {
 import {
   communityModerationRepository,
   formatEtagFromVersion,
+  type AdminCommentReportEntry,
   type AdminReportedCommentItem,
 } from "@/entities/community-moderation";
+import { ApiError } from "@/shared/api/api-client";
 import { formatVietnamDateTime } from "@/shared/lib/format";
 import { Badge } from "@/shared/ui/badge";
 import { Button } from "@/shared/ui/button";
@@ -33,10 +35,22 @@ const CATEGORY_LABELS: Record<string, string> = {
   Other: "Lý do khác",
 };
 
-type FilterTab = "Open" | "Hidden" | "All";
+const REPORT_STATUS_LABELS: Record<string, string> = {
+  Submitted: "Mới gửi",
+  UnderReview: "Đang xem xét",
+  AwaitingMoreInfo: "Chờ bổ sung",
+  LinkedToDispute: "Đã liên kết tranh chấp",
+  Resolved: "Đã xử lý",
+  Rejected: "Đã bác bỏ",
+};
+
+const isOpenReport = (status: string) =>
+  status === "Submitted" || status === "UnderReview" || status === "AwaitingMoreInfo";
+
+type FilterTab = "All" | "Visible" | "Hidden";
 
 export function CommentModerationPage() {
-  const [tab, setTab] = useState<FilterTab>("Open");
+  const [tab, setTab] = useState<FilterTab>("All");
   const [search, setSearch] = useState("");
   const [items, setItems] = useState<AdminReportedCommentItem[]>([]);
   const [total, setTotal] = useState(0);
@@ -46,8 +60,10 @@ export function CommentModerationPage() {
   const [adminReason, setAdminReason] = useState("");
   const [busyId, setBusyId] = useState<string | null>(null);
   const [activityUserId, setActivityUserId] = useState<string | null>(null);
+  const requestId = useRef(0);
 
   const loadReports = useCallback(async () => {
+    const request = ++requestId.current;
     setLoading(true);
     setError(null);
     try {
@@ -57,25 +73,32 @@ export function CommentModerationPage() {
         page: 1,
         pageSize: 50,
       });
+      if (request !== requestId.current) return;
       setItems(res.items);
       setTotal(res.total);
-      if (res.items.length > 0 && !res.items.some((x) => x.commentId === selectedId)) {
-        setSelectedId(res.items[0].commentId);
-      } else if (res.items.length === 0) {
-        setSelectedId(null);
-      }
+      setSelectedId((previous) =>
+        res.items.some((x) => x.commentId === previous) ? previous : res.items[0]?.commentId ?? null,
+      );
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Không thể tải danh sách báo cáo bình luận.");
+      if (request === requestId.current) {
+        setError(err instanceof Error ? err.message : "Không thể tải danh sách báo cáo bình luận.");
+      }
     } finally {
-      setLoading(false);
+      if (request === requestId.current) setLoading(false);
     }
-  }, [tab, search, selectedId]);
+  }, [tab, search]);
 
   useEffect(() => {
+    const requests = requestId;
     void loadReports();
+    return () => { requests.current++; };
   }, [loadReports]);
 
   async function handleDecision(item: AdminReportedCommentItem, decision: "Approve" | "Hide") {
+    if (adminReason.trim().length > 0 && adminReason.trim().length < 10) {
+      setError("Ghi chú phải có ít nhất 10 ký tự nếu được nhập.");
+      return;
+    }
     setBusyId(item.commentId);
     setError(null);
     try {
@@ -90,7 +113,7 @@ export function CommentModerationPage() {
               ? trimmed
               : decision === "Hide"
                 ? "Xác nhận bình luận vi phạm tiêu chuẩn cộng đồng qua báo cáo."
-                : "Bác bỏ báo cáo, giữ hiển thị bình luận hợp lệ.",
+                : "Duyệt để bình luận được hiển thị trở lại.",
           expectedVersion: item.commentVersion,
         },
         formatEtagFromVersion(item.commentVersion)!,
@@ -99,6 +122,41 @@ export function CommentModerationPage() {
       await loadReports();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Không thể cập nhật quyết định kiểm duyệt.");
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function rejectReport(item: AdminReportedCommentItem, report: AdminCommentReportEntry) {
+    const note = adminReason.trim();
+    if (note.length > 0 && note.length < 10) {
+      setError("Ghi chú phải có ít nhất 10 ký tự nếu được nhập.");
+      return;
+    }
+    if (!Number.isInteger(report.reportVersion) || report.reportVersion < 1) {
+      setError("Không có phiên bản báo cáo. Hãy cập nhật backend và tải lại trang.");
+      return;
+    }
+    setBusyId(item.commentId);
+    setError(null);
+    try {
+      await communityModerationRepository.transitionReport(
+        report.reportId,
+        {
+          decision: "Reject",
+          expectedVersion: report.reportVersion,
+          note: note || "Bác bỏ báo cáo bình luận sau khi xem xét.",
+        },
+        formatEtagFromVersion(report.reportVersion)!,
+      );
+      setAdminReason("");
+      await loadReports();
+    } catch (err) {
+      setError(
+        err instanceof ApiError && err.isConcurrencyConflict
+          ? "Báo cáo đã thay đổi hoặc không còn chờ xử lý. Hãy làm mới danh sách."
+          : err instanceof Error ? err.message : "Không thể bác bỏ báo cáo.",
+      );
     } finally {
       setBusyId(null);
     }
@@ -118,7 +176,7 @@ export function CommentModerationPage() {
             Chỉ hiển thị các bình luận bị người dùng báo cáo hoặc dính từ cấm (***), kèm địa điểm, ngữ cảnh và nguyên nhân báo cáo.
           </p>
         </div>
-        <Button variant="outline" size="sm" onClick={() => void loadReports()} disabled={loading}>
+        <Button variant="outline" size="sm" onClick={() => void loadReports()} disabled={loading || busyId !== null}>
           <RefreshCw className="size-4" /> Làm mới
         </Button>
       </header>
@@ -128,14 +186,15 @@ export function CommentModerationPage() {
         <div className="flex flex-wrap gap-2">
           {(
             [
-              { id: "Open", label: "Đang chờ xử lý" },
-              { id: "Hidden", label: "Đã ẩn do vi phạm" },
-              { id: "All", label: "Tất cả báo cáo" },
+              { id: "All", label: "Tất cả" },
+              { id: "Visible", label: "Đang hiển thị" },
+              { id: "Hidden", label: "Đã ẩn" },
             ] as const
           ).map((t) => (
             <button
               key={t.id}
               type="button"
+              disabled={busyId !== null}
               onClick={() => setTab(t.id)}
               className={`rounded-full px-3.5 py-1.5 text-xs font-bold transition ${
                 tab === t.id
@@ -152,6 +211,7 @@ export function CommentModerationPage() {
           <Search className="pointer-events-none absolute left-3 top-2.5 size-4 text-slate-400" />
           <input
             value={search}
+            disabled={busyId !== null}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Tìm theo địa điểm, tác giả, nội dung..."
             className="h-9 w-full rounded-lg border border-slate-200 bg-white pl-9 pr-3 text-xs"
@@ -164,7 +224,7 @@ export function CommentModerationPage() {
       )}
 
       {/* Split Master-Detail Layout (Compact, Zero Vertical Clutter) */}
-      {loading && items.length === 0 ? (
+      {loading ? (
         <Card className="p-8 text-center text-sm text-slate-500">Đang tải danh sách báo cáo bình luận...</Card>
       ) : items.length === 0 ? (
         <Card className="p-8 text-center text-sm text-slate-500">
@@ -204,7 +264,7 @@ export function CommentModerationPage() {
                     <div className="mt-1.5 flex items-center justify-between text-[11px] text-slate-500">
                       <span>Tác giả: {item.authorName}</span>
                       <Badge variant={item.commentStatus === "Hidden" ? "red" : "teal"}>
-                        {item.commentStatus === "Hidden" ? "Đã ẩn" : "Đang hiện"}
+                        {item.commentStatus === "Hidden" ? "Đã ẩn" : item.commentStatus === "PendingReview" ? "Chờ duyệt" : "Đang hiện"}
                       </Badge>
                     </div>
                   </button>
@@ -312,6 +372,22 @@ export function CommentModerationPage() {
                             </span>
                           </div>
                           <p className="mt-1.5 text-slate-800">{rep.description}</p>
+                          <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+                            <span className="text-slate-500">
+                              Trạng thái: {REPORT_STATUS_LABELS[rep.reportStatus] ?? rep.reportStatus}
+                            </span>
+                            {isOpenReport(rep.reportStatus) && (
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                disabled={busyId !== null}
+                                onClick={() => void rejectReport(selectedItem, rep)}
+                              >
+                                <CheckCircle2 className="size-4 text-teal-700" />
+                                {selectedItem.commentStatus === "Visible" ? "Bác bỏ báo cáo · Giữ hiển thị" : "Bác bỏ báo cáo"}
+                              </Button>
+                            )}
+                          </div>
                         </div>
                       ))}
                     </div>
@@ -320,6 +396,9 @@ export function CommentModerationPage() {
 
                 {/* 4. Quyết định kiểm duyệt */}
                 <div className="border-t border-slate-200 pt-3 space-y-2.5">
+                  <p className="text-xs text-slate-500">
+                    Bác bỏ chỉ xử lý báo cáo được chọn, không thay đổi trạng thái bình luận hoặc các báo cáo khác.
+                  </p>
                   <input
                     value={adminReason}
                     onChange={(e) => setAdminReason(e.target.value)}
@@ -327,19 +406,21 @@ export function CommentModerationPage() {
                     className="h-9 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs"
                   />
                   <div className="flex flex-wrap justify-end gap-2">
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      disabled={busyId === selectedItem.commentId}
-                      onClick={() => void handleDecision(selectedItem, "Approve")}
-                    >
-                      <CheckCircle2 className="size-4 text-teal-700" /> Giữ hiển thị (Bác bỏ báo cáo)
-                    </Button>
+                    {selectedItem.commentStatus !== "Visible" && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={busyId !== null}
+                        onClick={() => void handleDecision(selectedItem, "Approve")}
+                      >
+                        <CheckCircle2 className="size-4 text-teal-700" /> Duyệt hiển thị bình luận
+                      </Button>
+                    )}
                     {selectedItem.commentStatus !== "Hidden" && (
                       <Button
                         size="sm"
                         variant="danger"
-                        disabled={busyId === selectedItem.commentId}
+                        disabled={busyId !== null}
                         onClick={() => void handleDecision(selectedItem, "Hide")}
                       >
                         <EyeOff className="size-4" /> Xác nhận vi phạm &amp; Ẩn bình luận

@@ -419,6 +419,7 @@ export interface AdminCommentReportEntry {
   violationCategory: string;
   description: string;
   reportStatus: string;
+  reportVersion: number;
   createdAt: string;
 }
 

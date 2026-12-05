@@ -781,6 +781,7 @@ export interface PlaceEvidenceDto {
   videoUrl?: string | null;
   featureTags?: string[];
   createdAt?: string;
+  contributorName?: string | null;
 }
 
 function formatApprovedFeatureTitle(featureType?: string): string {
@@ -822,6 +823,7 @@ export async function fetchPlaceEvidence(placeId: string): Promise<PlaceEvidence
               videoUrl: isVideo ? url : undefined,
               featureTags: [feat.featureType].filter(Boolean),
               createdAt: m.observedAt ?? feat.verifiedAt,
+              contributorName: m.contributorName,
             });
           }
         }
@@ -843,6 +845,7 @@ export async function fetchPlaceEvidence(placeId: string): Promise<PlaceEvidence
             videoUrl: isVideo ? url : undefined,
             featureTags: [],
             createdAt: m.observedAt,
+            contributorName: m.contributorName,
           });
         }
       }

@@ -1,9 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { ChartNoAxesCombined, CheckCircle2, Download, FilePlus2, Info, RefreshCw, ShieldAlert } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import { ChartNoAxesCombined, Info, RefreshCw } from "lucide-react";
 import { apiRequest } from "@/shared/api/api-client";
-import { formatNumber, formatPercent, formatVietnamDateTime } from "@/shared/lib/format";
+import { formatNumber, formatPercent } from "@/shared/lib/format";
 import { Badge } from "@/shared/ui/badge";
 import { Button } from "@/shared/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/shared/ui/card";
@@ -40,16 +40,6 @@ const SCOPE_LABELS: Record<string, string> = {
   Restroom: "Khu vệ sinh",
 };
 
-const SNAPSHOT_STATUS_LABELS: Record<string, string> = {
-  Requested: "Đang chờ xử lý",
-  Aggregating: "Đang tổng hợp",
-  Generated: "Sẵn sàng xuất",
-  Reviewed: "Sẵn sàng xuất",
-  Exported: "Đã xuất tệp",
-  SharedRecorded: "Đã phát hành",
-  Failed: "Lỗi tổng hợp",
-};
-
 function groupCleanDistrictBreakdown(items: CategoryBreakdown[]): CategoryBreakdown[] {
   const valid: CategoryBreakdown[] = [];
   let otherTotal = 0;
@@ -78,8 +68,6 @@ function groupCleanDistrictBreakdown(items: CategoryBreakdown[]): CategoryBreakd
   return valid;
 }
 
-const ALL_COVERAGE_FEATURES = ["Ramp", "Elevator", "EntranceDoor", "AccessibleRestroom"] as const;
-
 interface FeatureBreakdown {
   key: string;
   label: string;
@@ -93,59 +81,12 @@ interface CategoryBreakdown {
   verifiedPlaces: number;
 }
 
-interface CoverageSnapshot {
-  id: string;
-  title: string;
-  region: string;
-  category?: string | null;
-  status: string;
-  totalPlaces: number;
-  verifiedPlaces: number;
-  createdAt: string;
-}
-
 interface CoverageOverviewResponse {
   totalPlaces: number;
   verifiedPlaces: number;
   verifiedPercentage: number;
   featureBreakdown: FeatureBreakdown[];
   categoryBreakdown: CategoryBreakdown[];
-  snapshots: CoverageSnapshot[];
-}
-
-interface CoverageReportDetailResponse {
-  reportId: string;
-  status: string;
-  policyVersion: string;
-  parametersHash: string;
-  snapshotAt?: string | null;
-  aggregation?: {
-    status: string;
-    failureCode?: string | null;
-  } | null;
-}
-
-interface CoverageExportAccepted {
-  reportId: string;
-  exportId: string;
-  status: string;
-  statusUrl: string;
-}
-
-interface CoverageExportStatus {
-  reportId: string;
-  exportId: string;
-  status: string;
-  artifactId?: string | null;
-  failureCode?: string | null;
-}
-
-interface CoverageDownloadLink {
-  downloadUrl: string;
-  expiresAt: string;
-  format: string;
-  sizeBytes: number;
-  sha256: string;
 }
 
 interface QualityReportCountView {
@@ -186,40 +127,18 @@ interface QualityInsightsResponse {
   featureChanges: QualityFeatureChangeCountView[];
 }
 
-type ExportFormat = "CSV" | "GeoJSON" | "PDF";
-
-function normalizeUtcMicrosecondIso(date = new Date()): string {
-  return date.toISOString();
-}
-
 export default function CoverageReportsPage() {
   const [data, setData] = useState<CoverageOverviewResponse | null>(null);
   const [insights, setInsights] = useState<QualityInsightsResponse | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [statusNotice, setStatusNotice] = useState<{ tone: "info" | "error"; text: string } | null>(null);
-
   const [selectedRegion, setSelectedRegion] = useState<string>(CONFIGURED_REGIONS[0].id);
-  const [purpose, setPurpose] = useState("Báo cáo độ phủ tiếp cận định kỳ");
-  const [snapshotToInput, setSnapshotToInput] = useState("");
-  const [isCreating, setIsCreating] = useState(false);
-  const [downloadingKey, setDownloadingKey] = useState<string | null>(null);
   const [reloadToken, setReloadToken] = useState(0);
 
   const triggerReload = useCallback(() => {
     setIsLoading(true);
     setReloadToken((prev) => prev + 1);
   }, []);
-
-  const refreshSilently = useCallback(() => {
-    setReloadToken((prev) => prev + 1);
-  }, []);
-
-  useEffect(() => {
-    if (!statusNotice) return;
-    const timer = setTimeout(() => setStatusNotice(null), 4500);
-    return () => clearTimeout(timer);
-  }, [statusNotice]);
 
   useEffect(() => {
     let cancelled = false;
@@ -253,125 +172,6 @@ export default function CoverageReportsPage() {
     };
   }, [reloadToken, selectedRegion]);
 
-  async function handleCreateSnapshot(event: FormEvent) {
-    event.preventDefault();
-    if (!purpose.trim() || !selectedRegion.trim()) return;
-    setIsCreating(true);
-    setStatusNotice(null);
-    try {
-      const targetTo = snapshotToInput
-        ? normalizeUtcMicrosecondIso(new Date(snapshotToInput))
-        : normalizeUtcMicrosecondIso();
-      await apiRequest<{ reportId: string; status: string }>("/api/v1/admin/coverage-reports", {
-        method: "POST",
-        idempotencyKey: crypto.randomUUID(),
-        body: {
-          regionId: selectedRegion,
-          timeMode: "AsOf",
-          from: null,
-          to: targetTo,
-          featureTypes: [...ALL_COVERAGE_FEATURES],
-          purpose: purpose.trim(),
-        },
-      });
-      setStatusNotice({
-        tone: "info",
-        text: "Đã tạo bản chụp. Hệ thống đang tổng hợp số liệu…",
-      });
-      refreshSilently();
-      setTimeout(() => refreshSilently(), 2500);
-    } catch (cause) {
-      setStatusNotice({
-        tone: "error",
-        text: cause instanceof Error ? cause.message : "Không thể tạo bản chụp báo cáo.",
-      });
-    } finally {
-      setIsCreating(false);
-    }
-  }
-
-  async function handleExport(reportId: string, format: ExportFormat, needsAutoReview = false) {
-    const key = `${reportId}:${format}`;
-    setDownloadingKey(key);
-    setStatusNotice(null);
-    try {
-      if (needsAutoReview) {
-        const detailRes = await apiRequest<CoverageReportDetailResponse>(
-          `/api/v1/admin/coverage-reports/${encodeURIComponent(reportId)}`,
-        );
-        const detail = detailRes.data;
-        if (!detail.snapshotAt) {
-          throw new Error(
-            detail.aggregation?.status === "Failed"
-              ? `Không thể tổng hợp bản chụp${detail.aggregation.failureCode ? ` (${detail.aggregation.failureCode})` : ""}.`
-              : "Hệ thống đang tổng hợp bản chụp. Vui lòng thử lại sau vài giây.",
-          );
-        }
-        await apiRequest(`/api/v1/admin/coverage-reports/${encodeURIComponent(reportId)}/review`, {
-          method: "POST",
-          body: {
-            snapshotAt: detail.snapshotAt,
-            parametersHash: detail.parametersHash,
-            policyVersion: detail.policyVersion,
-            decisionNote: "Admin xác nhận xuất báo cáo trực tiếp",
-          },
-        });
-      }
-
-      const exportAccepted = await apiRequest<CoverageExportAccepted>(
-        `/api/v1/admin/coverage-reports/${encodeURIComponent(reportId)}/exports`,
-        {
-          method: "POST",
-          idempotencyKey: crypto.randomUUID(),
-          body: {
-            format,
-            purpose: "Kết xuất dữ liệu độ phủ tiếp cận phục vụ kiểm duyệt & cộng tác",
-          },
-        },
-      );
-
-      let artifactId: string | null = null;
-      for (let attempt = 0; attempt < 20; attempt += 1) {
-        const statusRes = await apiRequest<CoverageExportStatus>(
-          `/api/v1/admin/coverage-reports/${encodeURIComponent(reportId)}/exports/${encodeURIComponent(exportAccepted.data.exportId)}`,
-        );
-        if (statusRes.data.status === "Ready" && statusRes.data.artifactId) {
-          artifactId = statusRes.data.artifactId;
-          break;
-        }
-        if (statusRes.data.status === "Failed") {
-          throw new Error(`Kết xuất ${format} thất bại (${statusRes.data.failureCode ?? "RENDER_FAILED"}).`);
-        }
-        await new Promise((resolve) => setTimeout(resolve, 1000));
-      }
-
-      if (!artifactId) {
-        throw new Error(`Tệp ${format} đang được kết xuất. Vui lòng thử tải lại sau ít giây.`);
-      }
-
-      const dlRes = await apiRequest<CoverageDownloadLink>(
-        `/api/v1/admin/coverage-reports/${encodeURIComponent(reportId)}/downloads/${encodeURIComponent(artifactId)}`,
-      );
-      const anchor = document.createElement("a");
-      anchor.href = dlRes.data.downloadUrl;
-      anchor.target = "_blank";
-      anchor.rel = "noopener noreferrer";
-      anchor.download = `accessmap-coverage-${reportId.slice(0, 8)}.${format === "GeoJSON" ? "geojson" : format.toLowerCase()}`;
-      document.body.appendChild(anchor);
-      anchor.click();
-      anchor.remove();
-      setStatusNotice({ tone: "info", text: `Đã sẵn sàng tải tệp ${format} (${formatNumber(dlRes.data.sizeBytes)} B).` });
-      refreshSilently();
-    } catch (cause) {
-      setStatusNotice({
-        tone: "error",
-        text: cause instanceof Error ? cause.message : `Lỗi khi kết xuất tệp ${format}.`,
-      });
-    } finally {
-      setDownloadingKey(null);
-    }
-  }
-
   return (
     <div className="mx-auto w-full max-w-[1400px] space-y-4 p-4 sm:p-6">
       <header className="flex flex-wrap items-end justify-between gap-3">
@@ -382,7 +182,7 @@ export default function CoverageReportsPage() {
             Báo cáo Dữ liệu & Độ phủ tiếp cận
           </h1>
           <p className="mt-0.5 text-sm text-slate-500">
-            Theo dõi tỷ lệ địa điểm đã thẩm định theo tiêu chí QCVN 10:2024/BXD, đối soát Quality Insights và xuất CSV / GeoJSON / PDF.
+            Theo dõi tỷ lệ địa điểm đã thẩm định theo tiêu chí QCVN 10:2024/BXD và đối soát chất lượng dữ liệu.
           </p>
         </div>
         <Button variant="outline" onClick={triggerReload} disabled={isLoading}>
@@ -587,175 +387,7 @@ export default function CoverageReportsPage() {
             </Card>
           )}
 
-          <Card>
-            <CardHeader>
-              <CardTitle>Tạo bản chụp và kết xuất CSV, GeoJSON, PDF</CardTitle>
-              <CardDescription>
-                Tạo bản chụp theo thời điểm, chờ hệ thống tổng hợp rồi tải tệp.
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              <form onSubmit={handleCreateSnapshot} className="grid gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-4 sm:grid-cols-12">
-                <div className="sm:col-span-4">
-                  <label htmlFor="coverage-purpose" className="mb-1 block text-xs font-medium text-slate-700">
-                    Mục đích báo cáo
-                  </label>
-                  <input
-                    id="coverage-purpose"
-                    value={purpose}
-                    onChange={(e) => setPurpose(e.target.value)}
-                    placeholder="Mục đích báo cáo độ phủ"
-                    required
-                    className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm"
-                  />
-                </div>
-                <div className="sm:col-span-3">
-                  <label htmlFor="coverage-region" className="mb-1 block text-xs font-medium text-slate-700">
-                    Khu vực thống kê
-                  </label>
-                  <select
-                    id="coverage-region"
-                    value={selectedRegion}
-                    onChange={(e) => setSelectedRegion(e.target.value)}
-                    className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm"
-                  >
-                    {CONFIGURED_REGIONS.map((r) => (
-                      <option key={r.id} value={r.id}>
-                        {r.label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div className="sm:col-span-3">
-                  <label htmlFor="coverage-snapshot-time" className="mb-1 block text-xs font-medium text-slate-700">
-                    Mốc thời gian (trống = hiện tại)
-                  </label>
-                  <input
-                    id="coverage-snapshot-time"
-                    type="datetime-local"
-                    value={snapshotToInput}
-                    onChange={(e) => setSnapshotToInput(e.target.value)}
-                    className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm"
-                  />
-                </div>
-                <div className="flex items-end sm:col-span-2">
-                  <Button type="submit" disabled={isCreating} className="h-10 w-full">
-                    <FilePlus2 className="size-4" />
-                    {isCreating ? "Đang gửi..." : "Tạo bản chụp"}
-                  </Button>
-                </div>
-              </form>
-
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-sm">
-                  <thead>
-                    <tr className="border-b border-slate-200 text-xs uppercase text-slate-500">
-                      <th className="py-2.5 pr-3">Tiêu đề báo cáo</th>
-                      <th className="py-2.5 px-3">Khu vực</th>
-                      <th className="py-2.5 px-3">Thời gian tạo</th>
-                      <th className="py-2.5 px-3">Trạng thái</th>
-                      <th className="py-2.5 px-3 text-right">Đã xác minh / Tổng</th>
-                      <th className="py-2.5 pl-3 text-right">Xuất file</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {(() => {
-                      const visibleSnapshots = data.snapshots.filter(
-                        (snap) => !/^testing\s+failure/i.test(snap.title.trim()),
-                      );
-                      if (visibleSnapshots.length === 0) {
-                        return (
-                          <tr>
-                            <td colSpan={6} className="py-6 text-center text-xs text-slate-500">
-                              Chưa có bản chụp báo cáo nào. Hãy nhập mục đích và bấm «Tạo bản chụp» ở trên.
-                            </td>
-                          </tr>
-                        );
-                      }
-                      return visibleSnapshots.map((snap) => {
-                        const canExport =
-                          snap.status === "Generated" ||
-                          snap.status === "Reviewed" ||
-                          snap.status === "Exported" ||
-                          snap.status === "SharedRecorded";
-                        const needsAutoReview = snap.status === "Generated";
-                        return (
-                          <tr key={snap.id}>
-                            <td className="py-3 pr-3 font-semibold text-slate-900">{snap.title}</td>
-                            <td className="py-3 px-3 text-slate-600">
-                              {REGION_LABELS[snap.region] ?? snap.region} {snap.category ? `· ${snap.category}` : ""}
-                            </td>
-                            <td className="py-3 px-3 whitespace-nowrap text-xs text-slate-500">
-                              {formatVietnamDateTime(snap.createdAt)}
-                            </td>
-                            <td className="py-3 px-3">
-                              <Badge variant={canExport ? "teal" : snap.status === "Failed" ? "red" : "amber"}>
-                                {SNAPSHOT_STATUS_LABELS[snap.status] ?? snap.status}
-                              </Badge>
-                            </td>
-                            <td className="py-3 px-3 text-right text-slate-700">
-                              {snap.verifiedPlaces} / {snap.totalPlaces}
-                            </td>
-                            <td className="py-3 pl-3 text-right">
-                              <div className="flex flex-wrap justify-end gap-1.5">
-                                {(["CSV", "GeoJSON", "PDF"] as const).map((fmt) => {
-                                  const dlKey = `${snap.id}:${fmt}`;
-                                  return (
-                                    <Button
-                                      key={fmt}
-                                      size="sm"
-                                      variant="outline"
-                                      disabled={!canExport || downloadingKey === dlKey}
-                                      title={
-                                        canExport
-                                          ? `Xuất tệp ${fmt}`
-                                          : "Đang chờ tổng hợp"
-                                      }
-                                      onClick={() => void handleExport(snap.id, fmt, needsAutoReview)}
-                                    >
-                                      <Download className="size-3.5" />
-                                      {downloadingKey === dlKey ? "..." : fmt}
-                                    </Button>
-                                  );
-                                })}
-                              </div>
-                            </td>
-                          </tr>
-                        );
-                      });
-                    })()}
-                  </tbody>
-                </table>
-              </div>
-            </CardContent>
-          </Card>
         </>
-      )}
-
-      {statusNotice && (
-        <div
-          role={statusNotice.tone === "error" ? "alert" : "status"}
-          className={`fixed bottom-5 right-5 z-50 flex max-w-md items-center gap-2.5 rounded-xl border px-4 py-3 text-sm font-medium shadow-lg ${
-            statusNotice.tone === "error"
-              ? "border-red-200 bg-red-50 text-red-800"
-              : "border-teal-200 bg-white text-teal-900"
-          }`}
-        >
-          {statusNotice.tone === "error" ? (
-            <ShieldAlert className="size-4 shrink-0 text-red-600" />
-          ) : (
-            <CheckCircle2 className="size-4 shrink-0 text-teal-600" />
-          )}
-          <span className="flex-1">{statusNotice.text}</span>
-          <button
-            type="button"
-            onClick={() => setStatusNotice(null)}
-            className="ml-1 rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
-            aria-label="Đóng thông báo"
-          >
-            ✕
-          </button>
-        </div>
       )}
     </div>
   );

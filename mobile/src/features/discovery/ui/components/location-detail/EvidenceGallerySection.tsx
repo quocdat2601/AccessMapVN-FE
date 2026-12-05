@@ -369,6 +369,9 @@ export function EvidenceGallerySection({
                       ? `${activeIndex + 1}/${evidence.length} · ${currentPreviewItem.subtitle || 'Đã xác thực'}`
                       : currentPreviewItem.subtitle || 'Đã xác thực'}
                   </Text>
+                  <Text style={styles.modalSubtitle} numberOfLines={1}>
+                    Người đăng: {currentPreviewItem.contributorName?.trim() || 'Không rõ'}
+                  </Text>
                 </View>
 
                 <Pressable

@@ -869,6 +869,7 @@ export function LocationDetailSheet({
             id: r.id,
             title: r.title || getEvidenceTitle(r.featureTags),
             subtitle: r.createdAt ? new Date(r.createdAt).toLocaleDateString('vi-VN') : (r.subtitle ?? 'Đã công bố'),
+            contributorName: r.contributorName,
             badge: r.badge || 'Đã xác thực',
             imageUrl: resolved,
             mediaType: isVideo ? 'video' : 'image',

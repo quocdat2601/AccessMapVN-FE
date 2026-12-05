@@ -46,6 +46,7 @@ export interface EvidenceItem {
   id: string;
   title: string;
   subtitle: string;
+  contributorName?: string | null;
   badge: string;
   isFaceBlurred?: boolean;
   imageUrl?: string;
