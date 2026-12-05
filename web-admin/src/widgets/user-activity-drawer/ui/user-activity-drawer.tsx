@@ -15,6 +15,9 @@ import {
   type AdminUserActivity360,
 } from "@/entities/community-moderation";
 import { getAdminMetrics, wf04Error, type AdminMetrics } from "@/entities/community-moderation/api/wf04";
+import { accountStatusLabels, commentStatusLabels, displayLabel, evidenceSourceLabels, reportStatusLabels, scoreReasonLabels, scoreTypeLabels } from "@/entities/community-moderation/lib/presentation";
+import { submissionStatusLabels } from "@/entities/contribution/lib/presentation";
+import { formatAccuracy, formatNumber, formatVietnamDateTime } from "@/shared/lib/format";
 import { Badge } from "@/shared/ui/badge";
 import { Button } from "@/shared/ui/button";
 
@@ -96,7 +99,7 @@ function ActivityDrawer({ userId, onClose }: { userId: string; onClose: () => vo
                     <div className="flex items-center gap-2">
                       <h3 className="text-lg font-extrabold text-slate-950">{data.name}</h3>
                       <Badge variant={data.accountStatus === "Active" ? "teal" : "red"}>
-                        {data.accountStatus === "Active" ? "Đang hoạt động" : "Đã khóa"}
+                        {displayLabel(accountStatusLabels, data.accountStatus)}
                       </Badge>
                     </div>
                     <p className="text-xs text-slate-600 mt-0.5">{data.email}</p>
@@ -104,19 +107,19 @@ function ActivityDrawer({ userId, onClose }: { userId: string; onClose: () => vo
                   </div>
                   {metrics ? <div className="flex flex-wrap gap-2">
                     <div className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-center">
-                      <p className="text-[10px] font-semibold uppercase text-slate-500">Uy tín (Standing)</p>
+                      <p className="text-[10px] font-semibold uppercase text-slate-500">Điểm uy tín</p>
                       <p className={`text-base font-extrabold ${metrics.accountStandingScore < 20 ? "text-red-600" : metrics.accountStandingScore < 40 ? "text-amber-600" : "text-teal-700"}`}>
                         {metrics.accountStandingScore}/100
                       </p>
                     </div>
                     <div className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-center">
-                      <p className="text-[10px] font-semibold uppercase text-slate-500">Danh vọng</p>
-                      <p className="text-base font-extrabold text-slate-900">{metrics.reputationPoints} đ</p>
+                      <p className="text-[10px] font-semibold uppercase text-slate-500">Điểm danh vọng</p>
+                      <p className="text-base font-extrabold text-slate-900">{formatNumber(metrics.reputationPoints)} điểm</p>
                     </div>
                     <div className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-center">
-                      <p className="text-[10px] font-semibold uppercase text-slate-500">Độ chính xác</p>
+                      <p className="text-[10px] font-semibold uppercase text-slate-500">Độ tin cậy đóng góp</p>
                       <p className="text-base font-extrabold text-slate-900">
-                        {metrics.contributionAccuracyRate === null ? "Chưa đủ dữ liệu" : (metrics.contributionAccuracyRate * 100).toFixed(1) + "%"}
+                        {formatAccuracy(metrics.contributionAccuracyRate)}
                       </p>
                     </div>
                   </div> : <div className="text-xs text-slate-600" role="status">
@@ -128,19 +131,19 @@ function ActivityDrawer({ userId, onClose }: { userId: string; onClose: () => vo
                 {/* Risk Signals Summary */}
                 <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
                   <div className="rounded-lg bg-white p-2.5 border border-slate-200">
-                    <p className="text-[11px] text-slate-500">Report đã gửi</p>
+                    <p className="text-[11px] text-slate-500">Báo cáo đã gửi</p>
                     <p className="text-sm font-bold text-slate-900">
                       {data.reportsSentTotal} <span className="text-xs font-normal text-emerald-700">({data.reportsSentValid} đúng)</span>
                     </p>
                   </div>
                   <div className="rounded-lg bg-white p-2.5 border border-slate-200">
-                    <p className="text-[11px] text-slate-500">Report bị bác (sai)</p>
+                    <p className="text-[11px] text-slate-500">Báo cáo bị từ chối</p>
                     <p className={`text-sm font-bold ${data.reportsSentRejected >= 3 ? "text-red-600" : "text-slate-900"}`}>
                       {data.reportsSentRejected}
                     </p>
                   </div>
                   <div className="rounded-lg bg-white p-2.5 border border-slate-200">
-                    <p className="text-[11px] text-slate-500">Bình luận bị report</p>
+                    <p className="text-[11px] text-slate-500">Bình luận bị báo cáo</p>
                     <p className={`text-sm font-bold ${data.receivedCommentReports >= 3 ? "text-amber-600" : "text-slate-900"}`}>
                       {data.receivedCommentReports}
                     </p>
@@ -194,12 +197,12 @@ function ActivityDrawer({ userId, onClose }: { userId: string; onClose: () => vo
                         <div>
                           <p className="text-sm font-bold text-slate-900">{s.locationName}</p>
                           <p className="text-xs text-slate-500 font-mono">
-                            {s.businessCode} · {new Date(s.createdAt).toLocaleString("vi-VN")}
+                            {s.businessCode} · {formatVietnamDateTime(s.createdAt)}
                           </p>
                         </div>
                         <div className="text-right">
                           <Badge variant={s.status === "Published" ? "teal" : s.status === "Rejected" ? "red" : "amber"}>
-                            {s.status}
+                            {displayLabel(submissionStatusLabels, s.status)}
                           </Badge>
                           {s.aiConfidence != null && (
                             <p className="mt-1 text-[11px] text-slate-500">AI: {Math.round(Number(s.aiConfidence) * 100)}%</p>
@@ -222,16 +225,16 @@ function ActivityDrawer({ userId, onClose }: { userId: string; onClose: () => vo
                           <span className="text-xs font-bold text-teal-800">{c.locationName}</span>
                           <div className="flex items-center gap-1.5">
                             {c.reportCount > 0 && (
-                              <Badge variant="red">{c.reportCount} report</Badge>
+                              <Badge variant="red">{c.reportCount} lượt báo cáo</Badge>
                             )}
                             <Badge variant={c.status === "Approved" ? "teal" : c.status === "Hidden" ? "red" : "amber"}>
-                              {c.status}
+                              {displayLabel(commentStatusLabels, c.status)}
                             </Badge>
                           </div>
                         </div>
                         <p className="text-sm text-slate-800">{c.body}</p>
                         <p className="text-[11px] text-slate-400">
-                          v{c.version} · {new Date(c.createdAt).toLocaleString("vi-VN")}
+                          v{c.version} · {formatVietnamDateTime(c.createdAt)}
                         </p>
                       </div>
                     ))
@@ -254,12 +257,12 @@ function ActivityDrawer({ userId, onClose }: { userId: string; onClose: () => vo
                             <span className="text-xs font-bold text-slate-900">{r.locationName}</span>
                           </div>
                           <Badge variant={r.status === "Resolved" ? "teal" : r.status === "Rejected" ? "red" : "neutral"}>
-                            {r.status}
+                            {displayLabel(reportStatusLabels, r.status)}
                           </Badge>
                         </div>
                         <p className="text-xs text-slate-700">{r.description}</p>
                         <p className="text-[11px] text-slate-400">
-                          Đối tượng: {r.targetType} · {new Date(r.createdAt).toLocaleString("vi-VN")}
+                          Đối tượng: {displayLabel(evidenceSourceLabels, r.targetType)} · {formatVietnamDateTime(r.createdAt)}
                         </p>
                       </div>
                     ))
@@ -277,12 +280,12 @@ function ActivityDrawer({ userId, onClose }: { userId: string; onClose: () => vo
                         <div>
                           <div className="flex items-center gap-2">
                             <Badge variant={h.scoreType === "AccountStanding" ? "amber" : "teal"}>
-                              {h.scoreType === "AccountStanding" ? "Uy tín" : "Danh vọng"}
+                              {displayLabel(scoreTypeLabels, h.scoreType)}
                             </Badge>
-                            <span className="text-xs font-medium text-slate-800">{h.reason}</span>
+                            <span className="text-xs font-medium text-slate-800">{displayLabel(scoreReasonLabels, h.reason)}</span>
                           </div>
                           <p className="text-[11px] text-slate-400 mt-1">
-                            {new Date(h.appliedAt).toLocaleString("vi-VN")}
+                            {formatVietnamDateTime(h.appliedAt)}
                           </p>
                         </div>
                         <div className="text-right">

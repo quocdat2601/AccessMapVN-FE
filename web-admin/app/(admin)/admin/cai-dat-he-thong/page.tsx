@@ -22,9 +22,16 @@ import {
   communityModerationRepository,
   type CommentModerationPolicy,
 } from "@/entities/community-moderation";
+import { formatVietnamTime } from "@/shared/lib/format";
 import { Badge } from "@/shared/ui/badge";
 import { Button } from "@/shared/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/shared/ui/card";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/shared/ui/card";
 
 interface SystemSettings {
   gpsProximityThresholdMeters: number;
@@ -106,7 +113,9 @@ export default function SystemSettingsPage() {
   useEffect(() => {
     let cancelled = false;
     async function checkServices() {
-      const aiBaseUrl = (process.env.NEXT_PUBLIC_AI_SERVICE_URL ?? "http://localhost:8000").replace(/\/$/, "");
+      const aiBaseUrl = (
+        process.env.NEXT_PUBLIC_AI_SERVICE_URL ?? "http://localhost:8000"
+      ).replace(/\/$/, "");
       const portalActive = Boolean(getStoredPortalAuth()?.accessToken);
 
       const [backendResult, aiResult] = await Promise.all([
@@ -123,7 +132,7 @@ export default function SystemSettingsPage() {
           backend: backendResult,
           ai: aiResult,
           portalAuthActive: portalActive,
-          checkedAt: new Date().toLocaleTimeString("vi-VN"),
+          checkedAt: formatVietnamTime(new Date()),
         });
       }
     }
@@ -138,7 +147,8 @@ export default function SystemSettingsPage() {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
     setPolicySaving(true);
     try {
-      const saved = await communityModerationRepository.saveCommentPolicy(commentPolicy);
+      const saved =
+        await communityModerationRepository.saveCommentPolicy(commentPolicy);
       setCommentPolicy(saved.data);
     } catch {
       // Keep local settings saved
@@ -192,10 +202,10 @@ export default function SystemSettingsPage() {
               <h1 className="text-xl font-extrabold tracking-tight text-slate-950 sm:text-2xl">
                 Cài đặt hệ thống & Tham số nghiệp vụ
               </h1>
-              <Badge variant="blue">Dynamic DB Config (Table 15)</Badge>
             </div>
             <p className="mt-0.5 text-sm text-slate-500">
-              Quản trị tập trung các ngưỡng tự động hoá AI, bán kính định vị, SLA kiểm duyệt và bảo vệ hiện trạng tiếp cận.
+              Quản trị tập trung các ngưỡng tự động hóa AI, bán kính định vị,
+              thời hạn kiểm duyệt và bảo vệ hiện trạng tiếp cận.
             </p>
           </div>
         </div>
@@ -204,7 +214,11 @@ export default function SystemSettingsPage() {
           <Button variant="outline" size="sm" onClick={handleReset}>
             <RotateCcw className="size-4" /> Khôi phục mặc định
           </Button>
-          <Button size="sm" onClick={handleSave} className="bg-teal-600 hover:bg-teal-700 text-white">
+          <Button
+            size="sm"
+            onClick={handleSave}
+            className="bg-teal-600 hover:bg-teal-700 text-white"
+          >
             <Save className="size-4" /> Lưu cấu hình
           </Button>
         </div>
@@ -214,7 +228,9 @@ export default function SystemSettingsPage() {
         <div className="flex items-center gap-3 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm font-medium text-emerald-800 shadow-sm animate-in fade-in duration-200">
           <CheckCircle2 className="size-5 text-emerald-600 shrink-0" />
           <div>
-            <strong>Đã cập nhật cấu hình tham số thành công!</strong> Các tiến trình kiểm duyệt và thuật toán phân luồng AI áp dụng ngay lập tức mà không cần khởi động lại dịch vụ.
+            <strong>Đã cập nhật cấu hình tham số thành công!</strong> Các tiến
+            trình kiểm duyệt và thuật toán phân luồng AI áp dụng ngay lập tức mà
+            không cần khởi động lại dịch vụ.
           </div>
         </div>
       )}
@@ -224,18 +240,26 @@ export default function SystemSettingsPage() {
         <CardHeader className="flex flex-row items-center justify-between gap-4 pb-3">
           <div>
             <div className="flex items-center gap-2 text-teal-700 font-semibold text-sm">
-              <Activity className="size-4" /> Trạng thái kết nối dịch vụ &amp; Chính sách đang áp dụng
+              <Activity className="size-4" /> Trạng thái kết nối dịch vụ &amp;
+              Chính sách đang áp dụng
             </div>
             <CardDescription>
-              Kiểm tra trực tiếp .NET Backend API, FastAPI AI Verification Service và phiên đăng nhập Portal Auth.
-              {healthState.checkedAt ? ` Cập nhật lúc ${healthState.checkedAt}.` : ""}
+              Kiểm tra API .NET, dịch vụ kiểm định AI và phiên đăng nhập quản
+              trị.
+              {healthState.checkedAt
+                ? ` Cập nhật lúc ${healthState.checkedAt}.`
+                : ""}
             </CardDescription>
           </div>
           <Button
             variant="outline"
             size="sm"
             onClick={() => {
-              setHealthState((prev) => ({ ...prev, backend: "checking", ai: "checking" }));
+              setHealthState((prev) => ({
+                ...prev,
+                backend: "checking",
+                ai: "checking",
+              }));
               setHealthReload((v) => v + 1);
             }}
           >
@@ -246,37 +270,81 @@ export default function SystemSettingsPage() {
           <div className="grid gap-3 sm:grid-cols-3">
             <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-slate-600">.NET Backend API</span>
-                <Badge variant={healthState.backend === "online" ? "teal" : healthState.backend === "checking" ? "neutral" : "red"}>
-                  {healthState.backend === "online" ? "Hoạt động" : healthState.backend === "checking" ? "Đang kiểm tra" : "Mất kết nối"}
+                <span className="text-xs font-semibold text-slate-600">
+                  API .NET
+                </span>
+                <Badge
+                  variant={
+                    healthState.backend === "online"
+                      ? "teal"
+                      : healthState.backend === "checking"
+                        ? "neutral"
+                        : "red"
+                  }
+                >
+                  {healthState.backend === "online"
+                    ? "Hoạt động"
+                    : healthState.backend === "checking"
+                      ? "Đang kiểm tra"
+                      : "Mất kết nối"}
                 </Badge>
               </div>
-              <p className="mt-1 font-mono text-[11px] text-slate-500">/api/v1/admin/dashboard</p>
+              <p className="mt-1 font-mono text-[11px] text-slate-500">
+                /api/v1/admin/dashboard
+              </p>
             </div>
             <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-slate-600">FastAPI AI Service</span>
-                <Badge variant={healthState.ai === "online" ? "teal" : healthState.ai === "checking" ? "neutral" : "amber"}>
-                  {healthState.ai === "online" ? "Hoạt động" : healthState.ai === "checking" ? "Đang kiểm tra" : "Không phản hồi"}
+                <span className="text-xs font-semibold text-slate-600">
+                  Dịch vụ kiểm định AI
+                </span>
+                <Badge
+                  variant={
+                    healthState.ai === "online"
+                      ? "teal"
+                      : healthState.ai === "checking"
+                        ? "neutral"
+                        : "amber"
+                  }
+                >
+                  {healthState.ai === "online"
+                    ? "Hoạt động"
+                    : healthState.ai === "checking"
+                      ? "Đang kiểm tra"
+                      : "Không phản hồi"}
                 </Badge>
               </div>
-              <p className="mt-1 font-mono text-[11px] text-slate-500">/health (AI CV Pre-Scan &amp; Verify)</p>
+              <p className="mt-1 font-mono text-[11px] text-slate-500">
+                /health · Quét và kiểm định AI
+              </p>
             </div>
             <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-slate-600">Phiên Portal Auth</span>
-                <Badge variant={healthState.portalAuthActive ? "teal" : "neutral"}>
-                  {healthState.portalAuthActive ? "Đã xác thực Portal" : "Supabase / Chưa gắn"}
+                <span className="text-xs font-semibold text-slate-600">
+                  Phiên đăng nhập quản trị
+                </span>
+                <Badge
+                  variant={healthState.portalAuthActive ? "teal" : "neutral"}
+                >
+                  {healthState.portalAuthActive
+                    ? "Đã xác thực"
+                    : "Chưa xác thực"}
                 </Badge>
               </div>
-              <p className="mt-1 font-mono text-[11px] text-slate-500">CSRF &amp; Policy Token Guard</p>
+              <p className="mt-1 font-mono text-[11px] text-slate-500">
+                Bảo vệ phiên và mã CSRF
+              </p>
             </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2 rounded-lg border border-teal-100 bg-teal-50/50 px-3 py-2.5 text-xs text-slate-700">
             <ShieldCheck className="size-4 text-teal-700 shrink-0" />
-            <span className="font-semibold text-teal-900">Phiên bản chính sách chuẩn:</span>
-            <Badge variant="neutral" className="font-mono">qcvn10-2024-accessmap-v1</Badge>
+            <span className="font-semibold text-teal-900">
+              Phiên bản chính sách chuẩn:
+            </span>
+            <Badge variant="neutral" className="font-mono">
+              qcvn10-2024-accessmap-v1
+            </Badge>
             <Badge variant="blue">Chính sách điểm: v3-metrics-3</Badge>
             <Badge variant="teal">Giới hạn tỷ trọng phiếu: 60%/người</Badge>
           </div>
@@ -291,16 +359,23 @@ export default function SystemSettingsPage() {
             <div className="flex items-center gap-2 text-teal-700 font-semibold text-sm">
               <Sparkles className="size-4" /> Trọng số & Phân luồng AI
             </div>
-            <CardTitle className="text-lg">Ngưỡng tự động duyệt đóng góp</CardTitle>
+            <CardTitle className="text-lg">
+              Ngưỡng tự động duyệt đóng góp
+            </CardTitle>
             <CardDescription>
-              Kiểm soát ngưỡng tự động duyệt, chờ bổ sung và đối chiếu cho hồ sơ gửi từ ứng dụng di động.
+              Kiểm soát ngưỡng tự động duyệt, chờ bổ sung và đối chiếu cho hồ sơ
+              gửi từ ứng dụng di động.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-5">
             <div>
               <div className="flex justify-between items-center text-sm mb-1.5">
-                <span className="font-medium text-slate-800">Điểm tự động duyệt</span>
-                <span className="font-bold text-teal-700 font-mono">≥ {settings.autoVerifyScoreThreshold}%</span>
+                <span className="font-medium text-slate-800">
+                  Điểm tự động duyệt
+                </span>
+                <span className="font-bold text-teal-700 font-mono">
+                  ≥ {settings.autoVerifyScoreThreshold}%
+                </span>
               </div>
               <input
                 type="range"
@@ -309,17 +384,28 @@ export default function SystemSettingsPage() {
                 step="5"
                 className="w-full accent-teal-600 cursor-pointer"
                 value={settings.autoVerifyScoreThreshold}
-                onChange={(e) => setSettings({ ...settings, autoVerifyScoreThreshold: Number(e.target.value) })}
+                onChange={(e) =>
+                  setSettings({
+                    ...settings,
+                    autoVerifyScoreThreshold: Number(e.target.value),
+                  })
+                }
               />
               <p className="text-xs text-slate-500 mt-1">
-                Bài đóng góp đạt điểm tổng hợp từ ngưỡng này sẽ tự động xuất bản (Published) và tạo sự kiện cộng điểm uy tín &amp; danh vọng (v3-metrics-3).
+                Bài đóng góp đạt điểm tổng hợp từ ngưỡng này sẽ tự động xuất bản
+                và tạo sự kiện cộng điểm uy tín và điểm danh vọng
+                (v3-metrics-3).
               </p>
             </div>
 
             <div className="border-t border-slate-100 pt-4">
               <div className="flex justify-between items-center text-sm mb-1.5">
-                <span className="font-medium text-slate-800">Ngưỡng tối thiểu vào hàng đợi kiểm duyệt</span>
-                <span className="font-bold text-amber-700 font-mono">≥ {settings.needsSupplementScoreThreshold}%</span>
+                <span className="font-medium text-slate-800">
+                  Ngưỡng tối thiểu vào hàng đợi kiểm duyệt
+                </span>
+                <span className="font-bold text-amber-700 font-mono">
+                  ≥ {settings.needsSupplementScoreThreshold}%
+                </span>
               </div>
               <input
                 type="range"
@@ -328,24 +414,42 @@ export default function SystemSettingsPage() {
                 step="5"
                 className="w-full accent-amber-600 cursor-pointer"
                 value={settings.needsSupplementScoreThreshold}
-                onChange={(e) => setSettings({ ...settings, needsSupplementScoreThreshold: Number(e.target.value) })}
+                onChange={(e) =>
+                  setSettings({
+                    ...settings,
+                    needsSupplementScoreThreshold: Number(e.target.value),
+                  })
+                }
               />
               <p className="text-xs text-slate-500 mt-1">
-                Dưới {settings.needsSupplementScoreThreshold}%, hồ sơ chuyển sang trạng thái <strong>NeedsSupplement</strong> (Yêu cầu bổ sung thông tin).
-                Khoảng từ {settings.needsSupplementScoreThreshold}% đến {settings.autoVerifyScoreThreshold}% chuyển vào hàng đợi kiểm duyệt viên (PendingModeration).
+                Dưới {settings.needsSupplementScoreThreshold}%, hồ sơ chuyển
+                sang trạng thái <strong>Chờ bổ sung thông tin</strong>. Khoảng
+                từ {settings.needsSupplementScoreThreshold}% đến{" "}
+                {settings.autoVerifyScoreThreshold}% chuyển vào hàng đợi chờ
+                kiểm duyệt.
               </p>
             </div>
 
             <div className="border-t border-slate-100 pt-4 flex items-center justify-between">
               <div>
-                <p className="text-sm font-medium text-slate-900">Bật cơ chế tự động duyệt qua AI</p>
-                <p className="text-xs text-slate-500">Cho phép hệ thống bỏ qua bước duyệt thủ công khi độ tin cậy vượt ngưỡng.</p>
+                <p className="text-sm font-medium text-slate-900">
+                  Bật cơ chế tự động duyệt qua AI
+                </p>
+                <p className="text-xs text-slate-500">
+                  Cho phép hệ thống bỏ qua bước duyệt thủ công khi độ tin cậy
+                  vượt ngưỡng.
+                </p>
               </div>
               <input
                 type="checkbox"
                 className="size-5 rounded border-slate-300 text-teal-600 focus:ring-teal-500 cursor-pointer"
                 checked={settings.enableAutoVerify}
-                onChange={(e) => setSettings({ ...settings, enableAutoVerify: e.target.checked })}
+                onChange={(e) =>
+                  setSettings({
+                    ...settings,
+                    enableAutoVerify: e.target.checked,
+                  })
+                }
               />
             </div>
           </CardContent>
@@ -355,18 +459,24 @@ export default function SystemSettingsPage() {
         <Card className="shadow-sm">
           <CardHeader>
             <div className="flex items-center gap-2 text-teal-700 font-semibold text-sm">
-              <MapPin className="size-4" /> Bán kính thực địa & Minh chứng ảnh/video
+              <MapPin className="size-4" /> Bán kính thực địa & Minh chứng
+              ảnh/video
             </div>
             <CardTitle className="text-lg">Xác thực vị trí thực tế</CardTitle>
             <CardDescription>
-              Quy chuẩn chống gian lận toạ độ và kiểm soát chất lượng dữ liệu hiện trường.
+              Quy chuẩn chống gian lận tọa độ và kiểm soát chất lượng dữ liệu
+              hiện trường.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-5">
             <div>
               <div className="flex justify-between items-center text-sm mb-1.5">
-                <span className="font-medium text-slate-800">Khoảng cách GPS tối đa cho phép</span>
-                <span className="font-bold text-teal-700 font-mono">{settings.gpsProximityThresholdMeters} mét</span>
+                <span className="font-medium text-slate-800">
+                  Khoảng cách GPS tối đa cho phép
+                </span>
+                <span className="font-bold text-teal-700 font-mono">
+                  {settings.gpsProximityThresholdMeters} mét
+                </span>
               </div>
               <input
                 type="range"
@@ -375,15 +485,23 @@ export default function SystemSettingsPage() {
                 step="10"
                 className="w-full accent-teal-600 cursor-pointer"
                 value={settings.gpsProximityThresholdMeters}
-                onChange={(e) => setSettings({ ...settings, gpsProximityThresholdMeters: Number(e.target.value) })}
+                onChange={(e) =>
+                  setSettings({
+                    ...settings,
+                    gpsProximityThresholdMeters: Number(e.target.value),
+                  })
+                }
               />
               <p className="text-xs text-slate-500 mt-1">
-                Người dùng phải ở trong bán kính này tính từ toạ độ địa điểm khi chụp ảnh minh chứng (Table 15).
+                Người dùng phải ở trong bán kính này tính từ tọa độ địa điểm khi
+                chụp ảnh minh chứng (Bảng 15).
               </p>
             </div>
 
             <div className="border-t border-slate-100 pt-4">
-              <label className="block text-sm font-medium text-slate-800 mb-1">Thời lượng video minh chứng (giây)</label>
+              <label className="block text-sm font-medium text-slate-800 mb-1">
+                Thời lượng video minh chứng (giây)
+              </label>
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <span className="text-xs text-slate-500">Tối thiểu:</span>
@@ -391,7 +509,12 @@ export default function SystemSettingsPage() {
                     type="number"
                     className="mt-1 h-9 w-full rounded-lg border border-slate-200 px-3 text-sm font-mono"
                     value={settings.minVideoDurationSeconds}
-                    onChange={(e) => setSettings({ ...settings, minVideoDurationSeconds: Number(e.target.value) })}
+                    onChange={(e) =>
+                      setSettings({
+                        ...settings,
+                        minVideoDurationSeconds: Number(e.target.value),
+                      })
+                    }
                   />
                 </div>
                 <div>
@@ -400,7 +523,12 @@ export default function SystemSettingsPage() {
                     type="number"
                     className="mt-1 h-9 w-full rounded-lg border border-slate-200 px-3 text-sm font-mono"
                     value={settings.maxVideoDurationSeconds}
-                    onChange={(e) => setSettings({ ...settings, maxVideoDurationSeconds: Number(e.target.value) })}
+                    onChange={(e) =>
+                      setSettings({
+                        ...settings,
+                        maxVideoDurationSeconds: Number(e.target.value),
+                      })
+                    }
                   />
                 </div>
               </div>
@@ -408,14 +536,24 @@ export default function SystemSettingsPage() {
 
             <div className="border-t border-slate-100 pt-4 flex items-center justify-between">
               <div>
-                <p className="text-sm font-medium text-slate-900">Bắt buộc đối chiếu GPS theo EXIF / Geolocation</p>
-                <p className="text-xs text-slate-500">Từ chối tính điểm Proximity nếu phát hiện thiết bị tắt GPS hoặc giả lập toạ độ.</p>
+                <p className="text-sm font-medium text-slate-900">
+                  Bắt buộc đối chiếu GPS theo EXIF và vị trí thiết bị
+                </p>
+                <p className="text-xs text-slate-500">
+                  Từ chối tính điểm khoảng cách nếu phát hiện thiết bị tắt GPS
+                  hoặc giả lập tọa độ.
+                </p>
               </div>
               <input
                 type="checkbox"
                 className="size-5 rounded border-slate-300 text-teal-600 focus:ring-teal-500 cursor-pointer"
                 checked={settings.enableStrictGpsCheck}
-                onChange={(e) => setSettings({ ...settings, enableStrictGpsCheck: e.target.checked })}
+                onChange={(e) =>
+                  setSettings({
+                    ...settings,
+                    enableStrictGpsCheck: e.target.checked,
+                  })
+                }
               />
             </div>
           </CardContent>
@@ -427,9 +565,12 @@ export default function SystemSettingsPage() {
             <div className="flex items-center gap-2 text-teal-700 font-semibold text-sm">
               <Clock className="size-4" /> Thời hạn &amp; Chu kỳ dữ liệu
             </div>
-            <CardTitle className="text-lg">Cam kết xử lý &amp; Tái thẩm tra</CardTitle>
+            <CardTitle className="text-lg">
+              Cam kết xử lý &amp; Tái thẩm tra
+            </CardTitle>
             <CardDescription>
-              Quy định thời hạn xử lý báo cáo sai lệch và chu kỳ làm mới độ tin cậy của tiện ích tiếp cận.
+              Quy định thời hạn xử lý báo cáo sai lệch và chu kỳ làm mới độ tin
+              cậy của tiện ích tiếp cận.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
@@ -444,18 +585,25 @@ export default function SystemSettingsPage() {
                   max="365"
                   className="h-10 w-36 rounded-lg border border-slate-200 px-3 text-sm font-mono"
                   value={settings.baselineObservationWindowDays}
-                  onChange={(e) => setSettings({ ...settings, baselineObservationWindowDays: Number(e.target.value) })}
+                  onChange={(e) =>
+                    setSettings({
+                      ...settings,
+                      baselineObservationWindowDays: Number(e.target.value),
+                    })
+                  }
                 />
                 <span className="text-sm text-slate-600 font-medium">ngày</span>
               </div>
               <p className="text-xs text-slate-500 mt-1">
-                Tiện ích đã xuất bản giữ nguyên độ tin cậy trong {settings.baselineObservationWindowDays} ngày trước khi cần cộng đồng xác nhận lại.
+                Tiện ích đã xuất bản giữ nguyên độ tin cậy trong{" "}
+                {settings.baselineObservationWindowDays} ngày trước khi cần cộng
+                đồng xác nhận lại.
               </p>
             </div>
 
             <div className="border-t border-slate-100 pt-3">
               <label className="block text-sm font-medium text-slate-800 mb-1">
-                Thời hạn cam kết xử lý báo cáo sai lệch (Review SLA)
+                Thời hạn xử lý báo cáo sai lệch
               </label>
               <div className="flex items-center gap-3">
                 <input
@@ -465,14 +613,21 @@ export default function SystemSettingsPage() {
                   step="15"
                   className="h-10 w-36 rounded-lg border border-slate-200 px-3 text-sm font-mono"
                   value={settings.reviewSlaMinutes}
-                  onChange={(e) => setSettings({ ...settings, reviewSlaMinutes: Number(e.target.value) })}
+                  onChange={(e) =>
+                    setSettings({
+                      ...settings,
+                      reviewSlaMinutes: Number(e.target.value),
+                    })
+                  }
                 />
                 <span className="text-sm text-slate-600 font-medium">
-                  phút ({Math.round((settings.reviewSlaMinutes / 60) * 10) / 10} giờ)
+                  phút ({Math.round((settings.reviewSlaMinutes / 60) * 10) / 10}{" "}
+                  giờ)
                 </span>
               </div>
               <p className="text-xs text-slate-500 mt-1">
-                Hệ thống cảnh báo đỏ trong hàng đợi nếu báo cáo sai lệch chưa được kiểm duyệt viên tiếp nhận sau thời hạn này.
+                Hệ thống cảnh báo đỏ trong hàng đợi nếu báo cáo sai lệch chưa
+                được kiểm duyệt viên tiếp nhận sau thời hạn này.
               </p>
             </div>
           </CardContent>
@@ -484,9 +639,12 @@ export default function SystemSettingsPage() {
             <div className="flex items-center gap-2 text-teal-800 font-semibold text-sm">
               <Info className="size-4" /> Quy chuẩn &amp; Hiệu lực Vận hành
             </div>
-            <CardTitle className="text-lg text-teal-950">Tóm tắt chính sách đang áp dụng</CardTitle>
+            <CardTitle className="text-lg text-teal-950">
+              Tóm tắt chính sách đang áp dụng
+            </CardTitle>
             <CardDescription>
-              Các ngưỡng kiểm duyệt và tiêu chuẩn kỹ thuật được đồng bộ trực tiếp tới Mobile App và AI Worker.
+              Các ngưỡng kiểm duyệt và tiêu chuẩn kỹ thuật được đồng bộ với ứng
+              dụng di động và dịch vụ AI.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-3 text-sm text-slate-700 leading-relaxed">
@@ -494,13 +652,17 @@ export default function SystemSettingsPage() {
               <div>
                 <p className="text-slate-500">Hàng đợi duyệt</p>
                 <p className="mt-0.5 font-semibold text-slate-900">
-                  {settings.needsSupplementScoreThreshold}% – {settings.enableAutoVerify ? `${settings.autoVerifyScoreThreshold}%` : "100%"}
+                  {settings.needsSupplementScoreThreshold}% –{" "}
+                  {settings.enableAutoVerify
+                    ? `${settings.autoVerifyScoreThreshold}%`
+                    : "100%"}
                 </p>
               </div>
               <div>
                 <p className="text-slate-500">Video minh chứng</p>
                 <p className="mt-0.5 font-semibold text-slate-900">
-                  {settings.minVideoDurationSeconds}–{settings.maxVideoDurationSeconds} giây
+                  {settings.minVideoDurationSeconds}–
+                  {settings.maxVideoDurationSeconds} giây
                 </p>
               </div>
               <div>
@@ -510,17 +672,20 @@ export default function SystemSettingsPage() {
                 </p>
               </div>
               <div>
-                <p className="text-slate-500">Cam kết xử lý (SLA)</p>
+                <p className="text-slate-500">Thời hạn xử lý</p>
                 <p className="mt-0.5 font-semibold text-slate-900">
                   {settings.reviewSlaMinutes} phút
                 </p>
               </div>
             </div>
             <p className="text-xs text-slate-600">
-              • <strong>Quy chuẩn QCVN 10:2024/BXD:</strong> Đối chiếu tự động độ dốc ram dốc, chiều rộng cửa thông thủy, buồng vệ sinh tiếp cận và đường dẫn xúc giác.
+              • <strong>Quy chuẩn QCVN 10:2024/BXD:</strong> Đối chiếu tự động
+              độ dốc ram dốc, chiều rộng cửa thông thủy, buồng vệ sinh tiếp cận
+              và đường dẫn xúc giác.
             </p>
             <p className="text-xs text-slate-600">
-              • <strong>Nhật ký kiểm toán:</strong> Mọi thay đổi cấu hình đều được lưu vết kèm thời điểm và tài khoản quản trị viên thực hiện.
+              • <strong>Nhật ký kiểm toán:</strong> Mọi thay đổi cấu hình đều
+              được lưu vết kèm thời điểm và tài khoản quản trị viên thực hiện.
             </p>
           </CardContent>
         </Card>
@@ -532,13 +697,15 @@ export default function SystemSettingsPage() {
           <div className="flex items-center justify-between gap-3">
             <div>
               <div className="flex items-center gap-2 text-teal-700 font-semibold text-sm">
-                <ShieldAlert className="size-4" /> Kiểm duyệt Bình luận, Từ cấm &amp; Chống Spam Báo cáo
+                <ShieldAlert className="size-4" /> Kiểm duyệt bình luận, từ cấm
+                và chống lạm dụng báo cáo
               </div>
               <CardTitle className="text-lg mt-0.5">
-                Bộ lọc Từ cấm động (***) &amp; Ngưỡng bảo vệ Cộng đồng
+                Bộ lọc từ cấm (***) và ngưỡng bảo vệ cộng đồng
               </CardTitle>
               <CardDescription>
-                Lưu trực tiếp vào PostgreSQL. Áp dụng ngay lập tức cho ứng dụng Mobile khi người dùng đăng/sửa bình luận hoặc gửi báo cáo.
+                Lưu trực tiếp vào PostgreSQL. Áp dụng ngay lập tức cho ứng dụng
+                di động khi người dùng đăng/sửa bình luận hoặc gửi báo cáo.
               </CardDescription>
             </div>
             <Button
@@ -547,7 +714,8 @@ export default function SystemSettingsPage() {
               disabled={policySaving}
               className="bg-teal-600 hover:bg-teal-700 text-white shrink-0"
             >
-              <Save className="size-4" /> {policySaving ? "Đang lưu..." : "Lưu bộ lọc"}
+              <Save className="size-4" />{" "}
+              {policySaving ? "Đang lưu..." : "Lưu bộ lọc"}
             </Button>
           </div>
         </CardHeader>
@@ -555,30 +723,44 @@ export default function SystemSettingsPage() {
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <label className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 p-3 cursor-pointer">
               <div>
-                <p className="text-xs font-bold text-slate-900">Đăng thẳng bình luận</p>
-                <p className="text-[11px] text-slate-500">Hiển thị ngay không chờ duyệt</p>
+                <p className="text-xs font-bold text-slate-900">
+                  Đăng thẳng bình luận
+                </p>
+                <p className="text-[11px] text-slate-500">
+                  Hiển thị ngay không chờ duyệt
+                </p>
               </div>
               <input
                 type="checkbox"
                 className="size-4 accent-teal-600"
                 checked={commentPolicy.autoPublishComments}
                 onChange={(e) =>
-                  setCommentPolicy({ ...commentPolicy, autoPublishComments: e.target.checked })
+                  setCommentPolicy({
+                    ...commentPolicy,
+                    autoPublishComments: e.target.checked,
+                  })
                 }
               />
             </label>
 
             <label className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 p-3 cursor-pointer">
               <div>
-                <p className="text-xs font-bold text-slate-900">Chặn link / web lạ</p>
-                <p className="text-[11px] text-slate-500">Cảnh báo &amp; che *** URL lạ</p>
+                <p className="text-xs font-bold text-slate-900">
+                  Chặn liên kết ngoài
+                </p>
+                <p className="text-[11px] text-slate-500">
+                  Cảnh báo và che liên kết ngoài bằng ***
+                </p>
               </div>
               <input
                 type="checkbox"
                 className="size-4 accent-teal-600"
                 checked={commentPolicy.blockExternalLinks}
                 onChange={(e) =>
-                  setCommentPolicy({ ...commentPolicy, blockExternalLinks: e.target.checked })
+                  setCommentPolicy({
+                    ...commentPolicy,
+                    blockExternalLinks: e.target.checked,
+                  })
                 }
               />
             </label>
@@ -594,14 +776,17 @@ export default function SystemSettingsPage() {
                 className="h-8 w-full rounded-lg border border-slate-200 px-2.5 text-xs font-mono"
                 value={commentPolicy.editWindowMinutes}
                 onChange={(e) =>
-                  setCommentPolicy({ ...commentPolicy, editWindowMinutes: Number(e.target.value) || 60 })
+                  setCommentPolicy({
+                    ...commentPolicy,
+                    editWindowMinutes: Number(e.target.value) || 60,
+                  })
                 }
               />
             </div>
 
             <div className="rounded-xl border border-slate-200 p-3">
               <label className="block text-xs font-bold text-slate-900 mb-1">
-                Giới hạn Report / 10 phút
+                Giới hạn báo cáo / 10 phút
               </label>
               <input
                 type="number"
@@ -622,7 +807,7 @@ export default function SystemSettingsPage() {
           <div className="grid gap-4 sm:grid-cols-3">
             <div className="rounded-xl border border-slate-200 p-3">
               <label className="block text-xs font-bold text-slate-900 mb-1">
-                Cảnh báo Reporter sai (lượt/7 ngày)
+                Cảnh báo báo cáo sai (lượt / 7 ngày)
               </label>
               <input
                 type="number"
@@ -640,7 +825,7 @@ export default function SystemSettingsPage() {
             </div>
             <div className="rounded-xl border border-slate-200 p-3">
               <label className="block text-xs font-bold text-slate-900 mb-1">
-                Cảnh báo bị report nhiều (lượt)
+                Cảnh báo bị báo cáo nhiều (lượt)
               </label>
               <input
                 type="number"
@@ -658,7 +843,7 @@ export default function SystemSettingsPage() {
             </div>
             <div className="rounded-xl border border-slate-200 p-3">
               <label className="block text-xs font-bold text-slate-900 mb-1">
-                Tự ẩn bình luận khi đủ report (0 = tắt)
+                Tự ẩn bình luận khi đủ lượt báo cáo (0 = tắt)
               </label>
               <input
                 type="number"
@@ -681,10 +866,12 @@ export default function SystemSettingsPage() {
             <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
               <div>
                 <h4 className="text-sm font-bold text-slate-900">
-                  Danh sách Từ cấm ({commentPolicy.bannedKeywords.length} từ khóa)
+                  Danh sách từ cấm ({commentPolicy.bannedKeywords.length} từ
+                  khóa)
                 </h4>
                 <p className="text-xs text-slate-500">
-                  Nhập nhiều từ cách nhau bằng dấu phẩy hoặc xuống dòng. Hệ thống tự bắt cả biến thể chèn dấu chấm/khoảng trắng.
+                  Nhập nhiều từ cách nhau bằng dấu phẩy hoặc xuống dòng. Hệ
+                  thống tự bắt cả biến thể chèn dấu chấm/khoảng trắng.
                 </p>
               </div>
               <div className="flex gap-2">
@@ -718,7 +905,9 @@ export default function SystemSettingsPage() {
                     onClick={() =>
                       setCommentPolicy((prev) => ({
                         ...prev,
-                        bannedKeywords: prev.bannedKeywords.filter((k) => k !== kw),
+                        bannedKeywords: prev.bannedKeywords.filter(
+                          (k) => k !== kw,
+                        ),
                       }))
                     }
                     className="rounded-full p-0.5 hover:bg-red-100"
@@ -735,7 +924,8 @@ export default function SystemSettingsPage() {
           <div className="space-y-2 border-t border-slate-100 pt-4">
             <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
               <h4 className="text-sm font-bold text-slate-900">
-                Tên miền hợp lệ được phép chia sẻ ({commentPolicy.allowedDomains.length})
+                Tên miền hợp lệ được phép chia sẻ (
+                {commentPolicy.allowedDomains.length})
               </h4>
               <div className="flex gap-2">
                 <input
@@ -745,7 +935,7 @@ export default function SystemSettingsPage() {
                   onChange={(e) => setNewDomainInput(e.target.value)}
                 />
                 <Button size="sm" variant="outline" onClick={handleAddDomain}>
-                  <Plus className="size-3.5" /> Thêm domain
+                  <Plus className="size-3.5" /> Thêm tên miền
                 </Button>
               </div>
             </div>
@@ -761,7 +951,9 @@ export default function SystemSettingsPage() {
                     onClick={() =>
                       setCommentPolicy((prev) => ({
                         ...prev,
-                        allowedDomains: prev.allowedDomains.filter((d) => d !== dom),
+                        allowedDomains: prev.allowedDomains.filter(
+                          (d) => d !== dom,
+                        ),
                       }))
                     }
                     className="rounded-full p-0.5 hover:bg-teal-100"

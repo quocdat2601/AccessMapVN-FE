@@ -19,6 +19,7 @@ import {
 import { ApiError } from "@/shared/api/api-client";
 import { caseResolution, getAdminMetrics, MutationAttempt, wf04Error } from "@/entities/community-moderation/api/wf04";
 import { VoteCaseDialog } from "./vote-case-dialog";
+import { formatVietnamDateTime } from "@/shared/lib/format";
 import { Badge } from "@/shared/ui/badge";
 import { Button } from "@/shared/ui/button";
 import { Card } from "@/shared/ui/card";
@@ -27,7 +28,7 @@ import { UserActivityDrawer } from "@/widgets/user-activity-drawer/ui/user-activ
 const CASE_TYPE_LABELS: Record<string, { label: string; variant: "red" | "amber" | "blue" | "teal" | "neutral" }> = {
   CensoredProfanityComment: { label: "Cố tình đăng từ cấm (***)", variant: "amber" },
   RepeatedlyReportedUser: { label: "Bị nhiều người báo cáo", variant: "red" },
-  ReporterSpamAbuse: { label: "Spam / Báo cáo sai nhiều lần", variant: "red" },
+  ReporterSpamAbuse: { label: "Lạm dụng báo cáo hoặc báo cáo sai nhiều lần", variant: "red" },
   VoteManipulation: { label: "Thao túng phiếu bầu", variant: "amber" },
   CommentReported: { label: "Bình luận bị báo cáo", variant: "blue" },
 };
@@ -147,7 +148,7 @@ export default function UserModerationCasesPage() {
             <ShieldAlert className="size-6 text-teal-700" /> Báo cáo &amp; Vi phạm Người dùng
           </h1>
           <p className="mt-1 text-sm text-slate-500">
-            Theo dõi tài khoản cố tình vượt bộ lọc từ cấm (***), bị cộng đồng báo cáo nhiều lần hoặc spam báo cáo sai sự thật.
+            Theo dõi tài khoản cố tình vượt bộ lọc từ cấm (***), bị cộng đồng báo cáo nhiều lần hoặc gửi nhiều báo cáo sai sự thật.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -171,7 +172,7 @@ export default function UserModerationCasesPage() {
           <p className="text-xs text-amber-700 mt-0.5">Kèm bản chụp nội dung gốc</p>
         </Card>
         <Card className="p-4 border-red-200 bg-red-50/40">
-          <p className="text-xs font-semibold text-red-800">Nghi vấn Spam Báo cáo sai</p>
+          <p className="text-xs font-semibold text-red-800">Nghi vấn lạm dụng báo cáo</p>
           <p className="mt-1 text-2xl font-extrabold text-red-900">{spamAbuseCount}</p>
           <p className="text-xs text-red-700 mt-0.5">Gửi dồn dập hoặc bị bác nhiều lần</p>
         </Card>
@@ -206,8 +207,8 @@ export default function UserModerationCasesPage() {
           >
             <option value="All">Mọi loại vi phạm</option>
             <option value="CensoredProfanityComment">Từ cấm / Link lạ (***)</option>
-            <option value="RepeatedlyReportedUser">Bị report nhiều lần</option>
-            <option value="ReporterSpamAbuse">Spam báo cáo sai</option>
+            <option value="RepeatedlyReportedUser">Bị báo cáo nhiều lần</option>
+            <option value="ReporterSpamAbuse">Lạm dụng báo cáo sai lệch</option>
             <option value="VoteManipulation">Thao túng phiếu bầu</option>
             <option value="CommentReported">Bình luận bị báo cáo</option>
           </select>
@@ -305,7 +306,7 @@ export default function UserModerationCasesPage() {
                     )}
 
                     <p className="text-[11px] text-slate-400">
-                      Ghi nhận lúc: {new Date(item.createdAt).toLocaleString("vi-VN")}
+                      Ghi nhận lúc: {formatVietnamDateTime(item.createdAt)}
                     </p>
                   </div>
 

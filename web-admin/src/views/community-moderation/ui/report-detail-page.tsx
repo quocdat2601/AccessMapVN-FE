@@ -14,6 +14,7 @@ import {
   type ReportFindingType,
   type ReportStatus,
 } from "@/entities/community-moderation";
+import { displayLabel, locationStatusLabels } from "@/entities/community-moderation/lib/presentation";
 import { useReportDetail } from "@/features/community-moderation/model/use-report-detail";
 import { Badge } from "@/shared/ui/badge";
 import { Button } from "@/shared/ui/button";
@@ -28,8 +29,8 @@ const PRIMARY_REPORT_ACTIONS: Array<{
 }> = [
   {
     decision: "Resolve",
-    title: "Xác nhận đúng & Hoàn tất",
-    description: "Ghi nhận báo cáo chính xác và cộng uy tín cho người báo.",
+    title: "Xác nhận đúng và giải quyết",
+    description: "Ghi nhận báo cáo chính xác và cộng điểm uy tín cho người báo cáo.",
   },
   {
     decision: "RequestEvidence",
@@ -218,7 +219,7 @@ export function ReportDetailPage({ id }: { id: string }) {
         <ArrowLeft className="size-4" /> Quay lại hàng đợi
       </Link>
       <header>
-        <p className="text-xs font-semibold text-teal-700">Báo cáo sai lệch · Phiên bản #{data.version}</p>
+        <p className="text-xs font-semibold text-teal-700">Báo cáo sai lệch · Phiên bản {data.version}</p>
         <h1 className="mt-1 text-2xl font-extrabold text-slate-950">
           {data.locationName || data.locationId}
         </h1>
@@ -228,7 +229,7 @@ export function ReportDetailPage({ id }: { id: string }) {
           {data.featureType && (
             <Badge>
               {featureLabels[data.featureType] ?? data.featureType}
-              {data.observedFeatureVersion ? ` · Phiên bản #${data.observedFeatureVersion}` : ""}
+              {data.observedFeatureVersion ? ` · Phiên bản ${data.observedFeatureVersion}` : ""}
             </Badge>
           )}
         </div>
@@ -245,7 +246,7 @@ export function ReportDetailPage({ id }: { id: string }) {
             )}
             {data.locationStatus && (
               <Badge variant="teal" className="text-[11px]">
-                {data.locationStatus}
+                {displayLabel(locationStatusLabels, data.locationStatus)}
               </Badge>
             )}
           </div>
@@ -352,7 +353,7 @@ export function ReportDetailPage({ id }: { id: string }) {
                                     </button>
                                   </div>
                                 )}
-                                <Badge variant="neutral">Baseline</Badge>
+                                <Badge variant="neutral">Dữ liệu gốc</Badge>
                                 {currentPhoto && (
                                   <a
                                     href={currentPhoto}
@@ -552,7 +553,7 @@ export function ReportDetailPage({ id }: { id: string }) {
                       >
                         <span className="text-xs font-bold text-slate-900">
                           {featureLabels[feat.featureType] ?? feat.featureType}{" "}
-                          <span className="font-normal text-slate-500">(Bản #{feat.version})</span>
+                          <span className="font-normal text-slate-500">(Phiên bản {feat.version})</span>
                         </span>
                         {isReportedTarget && (
                           <span className="rounded bg-amber-200/80 px-1.5 py-0.5 text-[10px] font-bold uppercase text-amber-950">
@@ -614,7 +615,7 @@ export function ReportDetailPage({ id }: { id: string }) {
               {data.history.map((item) => (
                 <div key={item.id} className="border-l-2 border-teal-200 pl-3 text-sm">
                   <strong>{reportStatusLabels[item.toStatus]}</strong>
-                  <p className="text-slate-600">{item.reason}</p>
+                  <p className="text-slate-600">{item.reason === "Report submitted by authenticated owner." ? "Người dùng đã xác thực gửi báo cáo." : item.reason}</p>
                   <span className="text-xs text-slate-400">
                     {formatAdminDate(item.occurredAt)}
                   </span>
@@ -638,7 +639,7 @@ export function ReportDetailPage({ id }: { id: string }) {
             <Card className="border-slate-200">
               <CardHeader>
                 <CardTitle>
-                  {data.status === "Resolved" ? "Báo cáo đã hoàn tất xử lý" : "Báo cáo đã bị từ chối"}
+                  {data.status === "Resolved" ? "Báo cáo đã được giải quyết" : "Báo cáo đã bị từ chối"}
                 </CardTitle>
               </CardHeader>
               <CardContent className="space-y-3 text-sm">
@@ -925,7 +926,7 @@ export function ReportDetailPage({ id }: { id: string }) {
               {data.reason === "WrongAddressOrPin" && (
                 <Card>
                   <CardHeader>
-                    <CardTitle>Sửa thông tin vị trí (Metadata)</CardTitle>
+                    <CardTitle>Sửa thông tin vị trí</CardTitle>
                   </CardHeader>
                   <CardContent>
                     <form className="space-y-3" onSubmit={correctMetadata}>

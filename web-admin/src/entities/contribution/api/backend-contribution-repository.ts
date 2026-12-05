@@ -1,5 +1,8 @@
 "use client";
 
+import { displayLabel } from "@/entities/community-moderation/lib/presentation";
+import { formatNumber } from "@/shared/lib/format";
+import { mediaAssessmentLabels, scopeKindLabels, submissionStatusLabels, timelineReasonLabels } from "../lib/presentation";
 import { apiRequest } from "@/shared/api/api-client";
 import type { ContributionRepository } from "./contribution-repository";
 import {
@@ -56,9 +59,9 @@ function mapFeatureTypeToDetectorKey(featureType?: string): string {
 
 function formatFileSize(bytes?: number | null): string {
   if (typeof bytes !== "number" || !Number.isFinite(bytes) || bytes <= 0) return "—";
-  if (bytes < 1024) return `${Math.round(bytes)} B`;
-  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  if (bytes < 1024) return `${formatNumber(Math.round(bytes))} B`;
+  if (bytes < 1024 * 1024) return `${formatNumber(Math.round(bytes / 1024))} KB`;
+  return `${(bytes / (1024 * 1024)).toLocaleString("vi-VN", { maximumFractionDigits: 1 })} MB`;
 }
 
 function getInitials(name: string): string {
@@ -96,34 +99,38 @@ function mapTimelineEvent(raw: Record<string, unknown>, idx: number): Contributi
   const toStatus = String(raw.toStatus ?? "");
   const lower = toStatus.toLowerCase();
   let type: TimelineEventType = "review_started";
-  let title = toStatus || "Cập nhật trạng thái";
+  let title = toStatus ? displayLabel(submissionStatusLabels, toStatus) : "Cập nhật trạng thái";
 
   if (lower === "submitted") {
     type = "submitted";
-    title = "Gửi hồ sơ đóng góp";
+    title = raw.reasonCode === "ContributorResubmitted"
+      ? timelineReasonLabels.ContributorResubmitted
+      : "Đã gửi hồ sơ đóng góp";
   } else if (lower === "aiprocessing") {
     type = "submitted";
     title = "Hệ thống AI đang phân tích";
   } else if (lower === "pendingmoderation") {
     type = "ai_completed";
-    title = "Hoàn tất phân tích AI, chờ duyệt";
+    title = "Chờ kiểm duyệt";
   } else if (lower === "awaitingmoreinfo") {
     type = "info_requested";
     title = "Yêu cầu bổ sung minh chứng";
   } else if (lower === "published") {
     type = "published";
-    title = "Đã phê duyệt & công bố";
+    title = "Đã phê duyệt và công bố";
   } else if (lower === "rejected") {
     type = "rejected";
-    title = "Từ chối hồ sơ";
+    title = "Đã từ chối hồ sơ";
   }
 
-  const fallbackDesc = raw.fromStatus ? `${raw.fromStatus} → ${toStatus}` : toStatus;
+  const statusLabel = displayLabel(submissionStatusLabels, toStatus);
+  const fallbackDesc = raw.fromStatus ? `${displayLabel(submissionStatusLabels, String(raw.fromStatus))} → ${statusLabel}` : statusLabel;
+  const description = displayLabel(timelineReasonLabels, String(raw.reasonCode ?? fallbackDesc));
   return {
     id: String(raw.eventId ?? `timeline-${idx}`),
     type,
     title,
-    description: String(raw.reason ?? raw.reasonCode ?? fallbackDesc),
+    description: String(raw.reason ?? (description === title ? fallbackDesc : description)),
     occurredAt: String(raw.createdAt ?? new Date().toISOString()),
     actor: String(raw.actor ?? "System"),
   };
@@ -226,7 +233,7 @@ async function normalizeSubmissionReviewDetail(raw: Record<string, unknown>): Pr
           ? `Chất lượng ảnh: Bị mờ (độ nét ${lap ?? "—"}) — không đạt điều kiện công bố`
           : isBlur === false
             ? `Chất lượng ảnh: Rõ nét (độ nét ${lap ?? "—"})`
-            : `Chất lượng ảnh: ${String(orig?.qualityAssessment ?? "Chưa đánh giá")}`;
+            : `Chất lượng ảnh: ${displayLabel(mediaAssessmentLabels, String(orig?.qualityAssessment ?? "NotAssessed"))}`;
 
       const exifStatus = mapExifStatus(typeof orig?.exifGpsStatus === "string" ? orig.exifGpsStatus : "");
       const geotagStatus =
@@ -242,12 +249,14 @@ async function normalizeSubmissionReviewDetail(raw: Record<string, unknown>): Pr
         title: `Minh chứng #${idx + 1} (${mediaId.slice(0, 8)})`,
         url: signedUrl,
         capturedAt: String(orig?.capturedAt ?? createdAtIso),
-        device: "Mobile contributor",
+        assessmentObservedAt: typeof orig?.assessmentObservedAt === "string" ? orig.assessmentObservedAt : undefined,
+        durationSeconds: typeof orig?.durationSeconds === "number" ? orig.durationSeconds : undefined,
+        device: "Thiết bị di động của người đóng góp",
         resolution: orig?.width && orig?.height ? `${orig.width} × ${orig.height}` : "—",
         fileSize: formatFileSize(typeof orig?.fileSizeBytes === "number" ? orig.fileSizeBytes : null),
         exifStatus,
         geotagStatus,
-        description: orig ? `${qualityDesc} · An toàn: ${String(orig.safetyAssessment ?? "NotAssessed")}` : "",
+        description: orig ? `${qualityDesc} · An toàn: ${displayLabel(mediaAssessmentLabels, String(orig.safetyAssessment ?? "NotAssessed"))}` : "",
         aiFindings,
         visualSuggestions,
         revision:
@@ -366,7 +375,7 @@ async function normalizeSubmissionReviewDetail(raw: Record<string, unknown>): Pr
     id: submissionId,
     code: submissionCode,
     submittedAt: createdAtIso,
-    attemptLabel: `Lần gửi ${Number(raw.revision ?? 1)}`,
+    attemptLabel: `Lần nộp ${Number(raw.revision ?? 1)}`,
     submissionSequence: Number(raw.revision ?? 1),
     resubmissionCount: Number(raw.resubmissionCount ?? 0),
     type: String(raw.flowType ?? "").toLowerCase() === "newlocation" ? "new_place" : "place_update",
@@ -403,7 +412,7 @@ async function normalizeSubmissionReviewDetail(raw: Record<string, unknown>): Pr
       longitude,
       gpsAccuracyMeters: gpsDistanceMeters,
       mismatchMeters: gpsDistanceMeters > 0 ? gpsDistanceMeters : undefined,
-      surveyArea: scope ? String(scope.label ?? "Whole place") : "Whole place",
+      surveyArea: scope ? displayLabel(scopeKindLabels, String(scope.label ?? "Whole place")) : "Toàn địa điểm",
       warning: locationWarning,
       mapHref: hasCoords ? `https://www.google.com/maps?q=${latitude},${longitude}` : undefined,
     },
@@ -481,7 +490,7 @@ function normalizeSubmissionQueue(
       id: String(item.submissionId ?? submissionCode),
       code: submissionCode || undefined,
       submittedAt: createdAtIso,
-      attemptLabel: `Lần gửi ${Number(item.revision ?? 1)}`,
+      attemptLabel: `Lần nộp ${Number(item.revision ?? 1)}`,
       submissionSequence: Number(item.revision ?? 1),
       type: (String(item.flowType ?? "").toLowerCase() === "newlocation" ? "new_place" : "place_update") as "new_place" | "place_update",
       reason: "new_accessibility_data" as const,
@@ -705,6 +714,7 @@ class BackendContributionRepository implements ContributionRepository {
           reason: input.note.trim(),
           ...(input.mediaIds && input.mediaIds.length > 0 ? { approvedMediaIds: input.mediaIds } : {}),
           ...(input.mediaFeatures && Object.keys(input.mediaFeatures).length > 0 ? { mediaFeatures: input.mediaFeatures } : {}),
+          ...(input.claimAssessments?.length ? { claimAssessments: input.claimAssessments } : {}),
         },
         etag: etagBySubmissionId.get(id),
         idempotencyKey: crypto.randomUUID(),
@@ -744,7 +754,7 @@ class BackendContributionRepository implements ContributionRepository {
     input: ReviseClaimAssessmentInput
   ): Promise<ContributionDetail> {
     if (!input.claimIds?.[0]) {
-      throw new Error("Thiếu mã claim để sửa đánh giá.");
+      throw new Error("Thiếu mã nhận định để hiệu chỉnh đánh giá.");
     }
     const response = await apiRequest<ContributionDetail>(
       `/api/v1/admin/submissions/${encodeURIComponent(id)}/claim-assessments/${encodeURIComponent(input.claimIds[0])}/revision`,

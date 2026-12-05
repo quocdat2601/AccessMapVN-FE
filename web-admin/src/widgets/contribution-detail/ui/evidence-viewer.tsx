@@ -495,7 +495,7 @@ export function EvidenceViewer({
                       : "bg-white text-slate-700 ring-1 ring-slate-200 hover:bg-slate-100",
                   )}
                 >
-                  Lần gửi {rev}{isLatest ? " (Mới nhất)" : ""} ({revCount})
+                  Lần nộp {rev}{isLatest ? " (Mới nhất)" : ""} ({revCount})
                 </button>
               );
             })}
@@ -568,7 +568,7 @@ export function EvidenceViewer({
               <strong className="text-white">{active.title}</strong>
               {hasMultipleRevisions && (
                 <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-bold text-amber-200 ring-1 ring-amber-400/30">
-                  Lần gửi {active.revision ?? currentRevision ?? 1}
+                  Lần nộp {active.revision ?? currentRevision ?? 1}
                 </span>
               )}
               <span className="text-[11px] text-slate-400">
@@ -738,7 +738,7 @@ export function EvidenceViewer({
         {/* Audit details: Evidence vs AI findings & User Claims */}
         <div className="mt-3 grid gap-3 rounded-lg bg-slate-50 p-3 sm:grid-cols-2">
           <div>
-            <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Bằng chứng gốc</p>
+            <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Minh chứng gốc</p>
             <p className="mt-1 text-xs leading-5 text-slate-600">{active.description}</p>
             <div className="mt-2 flex flex-wrap gap-2 text-[10px] text-slate-500">
               {displayResolution ? (
@@ -824,7 +824,7 @@ export function EvidenceViewer({
         <DialogContent className="max-w-6xl bg-slate-950 p-3 text-white">
           <DialogTitle className="text-white">{active.title}</DialogTitle>
           <DialogDescription className="text-slate-300">
-            Bằng chứng gốc · {active.device} {displayResolution && `· ${displayResolution}`} {activeBBoxes.length > 0 && `· ${activeBBoxes.length} khung nhận diện`}
+            Minh chứng gốc · {active.device} {displayResolution && `· ${displayResolution}`} {activeBBoxes.length > 0 && `· ${activeBBoxes.length} khung nhận diện`}
           </DialogDescription>
           <div className="relative mt-4 flex h-[72vh] w-full items-center justify-center overflow-hidden rounded-xl bg-slate-950">
             {displayEvidence.length > 1 && (

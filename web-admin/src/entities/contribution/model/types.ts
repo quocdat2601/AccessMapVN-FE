@@ -121,6 +121,8 @@ export interface ContributionEvidence {
   url: string;
   posterUrl?: string;
   capturedAt: string;
+  assessmentObservedAt?: string;
+  durationSeconds?: number;
   device: string;
   resolution: string;
   fileSize: string;
@@ -265,6 +267,17 @@ export interface ApproveContributionInput {
   mediaIds?: string[];
   mediaFeatures?: Record<string, string[]>;
   note: string;
+  claimAssessments?: SubmissionClaimAssessment[];
+}
+
+export type ClaimAssessmentOutcome = "ConfirmedCorrect" | "ConfirmedIncorrect" | "Inconclusive";
+
+export interface SubmissionClaimAssessment {
+  claimId: string;
+  outcome: ClaimAssessmentOutcome;
+  observedAt: string;
+  reason: string;
+  evidenceRefs: { mediaId: string; frameTimestampSeconds: number | null }[];
 }
 
 export interface ContributionNavigation {
