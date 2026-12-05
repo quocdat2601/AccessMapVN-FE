@@ -60,6 +60,10 @@ interface AdminUserDetailResponse {
 }
 
 type DetailTab = "submissions" | "comments" | "reports" | "scores";
+type ScoreHistoryPage = {
+  items: AdminUserActivity360["scoreHistory"];
+  nextBeforeSequence: string | null;
+};
 
 const violationLabels: Record<string, string> = {
   AttributableFalseSubmission: "Gửi thông tin sai sự thật có chủ đích",
@@ -102,6 +106,14 @@ function UserProfileDetail({ userId }: { userId: string }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [tab, setTab] = useState<DetailTab>("submissions");
+  const [scoreTab, setScoreTab] = useState<"AccountStanding" | "ReputationPoints">("AccountStanding");
+  const [scoreHistory, setScoreHistory] = useState<AdminUserActivity360["scoreHistory"]>([]);
+  const [scoreCursor, setScoreCursor] = useState<string | null>(null);
+  const [scoreLoading, setScoreLoading] = useState(false);
+  const [scoreError, setScoreError] = useState<string | null>(null);
+  const [scoreRevision, setScoreRevision] = useState(0);
+  const scoreRequest = useRef(0);
+  const scoreInFlight = useRef<number | null>(null);
   const [actionBusy, setActionBusy] = useState(false);
   const [statusReason, setStatusReason] = useState("");
   const [actionMsg, setActionMsg] = useState<string | null>(null);
@@ -156,6 +168,7 @@ function UserProfileDetail({ userId }: { userId: string }) {
       ]);
       setProfile(userRes);
       setActivity(actRes.data);
+      setScoreRevision((revision) => revision + 1);
     } catch (err) {
       setProfile(null);
       setError(wf04Error(err));
@@ -168,6 +181,43 @@ function UserProfileDetail({ userId }: { userId: string }) {
     const timer = window.setTimeout(() => void loadAll(), 0);
     return () => window.clearTimeout(timer);
   }, [loadAll]);
+
+  const loadScoreHistory = useCallback(async (before: string | null, request: number) => {
+    if (scoreInFlight.current === request) return;
+    scoreInFlight.current = request;
+    setScoreLoading(true);
+    setScoreError(null);
+    try {
+      const query = new URLSearchParams({ scoreType: scoreTab, limit: "20" });
+      if (before) query.set("beforeSequence", before);
+      const response = await apiRequest<ScoreHistoryPage>(
+        `/api/v1/admin/user-moderation/users/${encodeURIComponent(userId)}/score-history?${query}`,
+      );
+      if (scoreRequest.current !== request) return;
+      setScoreHistory((previous) => before ? [...previous, ...response.data.items] : response.data.items);
+      setScoreCursor(response.data.nextBeforeSequence);
+    } catch (cause) {
+      if (scoreRequest.current === request) setScoreError(wf04Error(cause));
+    } finally {
+      if (scoreInFlight.current === request) scoreInFlight.current = null;
+      if (scoreRequest.current === request) setScoreLoading(false);
+    }
+  }, [scoreTab, userId]);
+
+  useEffect(() => {
+    const requestRef = scoreRequest;
+    const request = ++requestRef.current;
+    if (tab !== "scores" || !userId) return;
+    const timer = window.setTimeout(() => {
+      setScoreHistory([]);
+      setScoreCursor(null);
+      void loadScoreHistory(null, request);
+    }, 0);
+    return () => {
+      window.clearTimeout(timer);
+      requestRef.current++;
+    };
+  }, [tab, userId, scoreRevision, loadScoreHistory]);
 
   async function toggleStatus() {
     if (!profile) return;
@@ -675,7 +725,7 @@ function UserProfileDetail({ userId }: { userId: string }) {
                 },
                 {
                   id: "scores",
-                  label: `Lịch sử điểm (${activity?.scoreHistory.length ?? 0})`,
+                  label: "Lịch sử điểm",
                   icon: Award,
                 },
               ] as const
@@ -685,7 +735,16 @@ function UserProfileDetail({ userId }: { userId: string }) {
                 <button
                   key={t.id}
                   type="button"
-                  onClick={() => setTab(t.id)}
+                  onClick={() => {
+                    if (tab !== t.id) scoreRequest.current++;
+                    if (t.id === "scores" && tab !== "scores") {
+                      setScoreLoading(true);
+                      setScoreHistory([]);
+                      setScoreError(null);
+                      setScoreCursor(null);
+                    }
+                    setTab(t.id);
+                  }}
                   className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-bold transition ${
                     tab === t.id
                       ? "bg-teal-700 text-white"
@@ -833,12 +892,38 @@ function UserProfileDetail({ userId }: { userId: string }) {
 
             {tab === "scores" && (
               <div className="space-y-2">
-                {!activity?.scoreHistory.length ? (
+                <div className="flex flex-wrap gap-2" role="tablist" aria-label="Loại điểm">
+                  {([
+                    { id: "AccountStanding", label: "Điểm uy tín" },
+                    { id: "ReputationPoints", label: "Điểm danh vọng" },
+                  ] as const).map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={scoreTab === item.id}
+                      onClick={() => {
+                        if (item.id === scoreTab) return;
+                        scoreRequest.current++;
+                        setScoreLoading(true);
+                        setScoreHistory([]);
+                        setScoreError(null);
+                        setScoreCursor(null);
+                        setScoreTab(item.id);
+                      }}
+                      className={`rounded-full px-3 py-1.5 text-xs font-semibold ${scoreTab === item.id ? "bg-teal-700 text-white" : "border border-slate-200 text-slate-600"}`}
+                    >
+                      {item.label}
+                    </button>
+                  ))}
+                </div>
+                {scoreError && <p role="alert" className="text-xs text-red-600">Không thể tải lịch sử điểm: {scoreError}</p>}
+                {!scoreLoading && !scoreError && scoreHistory.length === 0 ? (
                   <p className="text-sm text-slate-500">
-                    Chưa có biến động điểm.
+                    Chưa có biến động điểm thuộc loại này.
                   </p>
                 ) : (
-                  activity.scoreHistory.map((s) => (
+                  scoreHistory.map((s) => (
                     <div
                       key={s.historyId}
                       className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 px-3 py-2 text-xs"
@@ -863,6 +948,19 @@ function UserProfileDetail({ userId }: { userId: string }) {
                     </div>
                   ))
                 )}
+                {(scoreCursor || scoreError) && (
+                  <Button type="button" disabled={scoreLoading} onClick={() => void loadScoreHistory(scoreHistory.length ? scoreCursor : null, scoreRequest.current)}>
+                    {scoreLoading ? "Đang tải..." : scoreError ? "Thử lại" : "Tải thêm"}
+                  </Button>
+                )}
+                {scoreLoading && <p className="text-xs text-slate-500">Đang tải lịch sử điểm...</p>}
+                {!scoreCursor && !scoreLoading && !scoreError && <div className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs">
+                  <div>
+                    <span className="font-semibold text-slate-800">Mức điểm khởi tạo mặc định</span>
+                    <p className="text-[11px] text-slate-500">Khi tạo tài khoản · {formatVietnamDateTime(profile.createdAt)} · Không phải giao dịch</p>
+                  </div>
+                  <Badge variant="neutral">{scoreTab === "AccountStanding" ? 50 : 0} điểm</Badge>
+                </div>}
               </div>
             )}
           </Card>

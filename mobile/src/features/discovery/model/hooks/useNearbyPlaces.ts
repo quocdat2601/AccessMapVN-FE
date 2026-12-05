@@ -10,6 +10,22 @@ import {
 const warmPlacesByCriteria = new Map<string, PlaceDto[]>();
 // ponytail: flat 120-place disk snapshot per criteriaKey for instant cold-start pins; replace with spatial tile/SQLite cache if needed
 const PLACES_DISK_CACHE_PREFIX = '@accessmap_places_cache_v1_';
+let diskCacheRevision = 0;
+let diskCacheWrites = Promise.resolve();
+
+function invalidateDiskCaches(): void {
+  diskCacheRevision++;
+  diskCacheWrites = diskCacheWrites.then(async () => {
+    const keys = await AsyncStorage.getAllKeys();
+    await AsyncStorage.multiRemove(keys.filter((key) => key.startsWith(PLACES_DISK_CACHE_PREFIX)));
+  }).catch((error) => console.warn('[PlacesCache] Cannot clear stale cache', error));
+}
+
+function saveDiskCache(key: string, places: PlaceDto[]): void {
+  diskCacheWrites = diskCacheWrites.then(() =>
+    AsyncStorage.setItem(PLACES_DISK_CACHE_PREFIX + key, JSON.stringify(places.slice(0, 120)))
+  ).catch((error) => console.warn('[PlacesCache] Cannot save cache', error));
+}
 
 function mergePlaceDto(existing: PlaceDto | undefined, updated: PlaceDto): PlaceDto {
   if (!existing) return updated;
@@ -41,9 +57,15 @@ export function useNearbyPlaces(
   const fetchSeqRef = useRef<number>(0);
   const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const retryCountRef = useRef<number>(0);
+  const needsRevalidationRef = useRef(true);
   const fetchPlacesRef = useRef<
-    ((box: BoundingBox, criteria: DiscoveryCriteriaPayload | undefined, key: string, clearBeforeMerge: boolean) => Promise<void>) | null
+    ((box: BoundingBox, criteria: DiscoveryCriteriaPayload | undefined, key: string, clearBeforeMerge: boolean, replaceOnSuccess?: boolean) => Promise<void>) | null
   >(null);
+
+  useEffect(() => () => {
+    fetchSeqRef.current++;
+    if (retryTimerRef.current) clearTimeout(retryTimerRef.current);
+  }, []);
 
   const ensureCache = useCallback((key: string): Map<string, PlaceDto> => {
     if (!cacheRef.current) {
@@ -60,7 +82,8 @@ export function useNearbyPlaces(
       box: BoundingBox,
       criteria: DiscoveryCriteriaPayload | undefined,
       key: string,
-      clearBeforeMerge: boolean
+      clearBeforeMerge: boolean,
+      replaceOnSuccess = false
     ) => {
       const latSpan = Math.abs(box.north - box.south);
       const lngSpan = Math.abs(box.east - box.west);
@@ -120,7 +143,7 @@ export function useNearbyPlaces(
       setError(null);
       try {
         const data = await fetchPlacesInBBox(requestBox, 14, undefined, criteria, (batch) => {
-          if (seq !== fetchSeqRef.current) return;
+          if (seq !== fetchSeqRef.current || replaceOnSuccess) return;
           if (!clearedForCriteria) {
             cache.clear();
             clearedForCriteria = true;
@@ -139,8 +162,13 @@ export function useNearbyPlaces(
         lastFetchCappedRef.current = isCapped;
         lastFetchedBox.current = isCapped ? box : requestBox;
 
-        if (!clearedForCriteria) {
+        if (!clearedForCriteria || replaceOnSuccess) {
           cache.clear();
+        }
+        if (replaceOnSuccess) {
+          warmPlacesByCriteria.clear();
+          invalidateDiskCaches();
+          needsRevalidationRef.current = false;
         }
         // Accumulative merge: keep existing loaded places so they never disappear or flash while panning
         data.forEach((p) => cache.set(p.id, mergePlaceDto(cache.get(p.id), p)));
@@ -159,10 +187,7 @@ export function useNearbyPlaces(
         warmPlacesByCriteria.set(key, nextPlaces);
         retryCountRef.current = 0;
         setPlaces(nextPlaces);
-        void AsyncStorage.setItem(
-          PLACES_DISK_CACHE_PREFIX + key,
-          JSON.stringify(nextPlaces.slice(0, 120))
-        ).catch(() => {});
+        saveDiskCache(key, nextPlaces);
       } catch {
         if (seq === fetchSeqRef.current) {
           // Keep existing cached places and retry on next region change
@@ -173,7 +198,7 @@ export function useNearbyPlaces(
             retryCountRef.current += 1;
             retryTimerRef.current = setTimeout(() => {
               retryTimerRef.current = null;
-              void fetchPlacesRef.current?.(box, criteria, key, clearBeforeMerge);
+              void fetchPlacesRef.current?.(box, criteria, key, clearBeforeMerge, replaceOnSuccess);
             }, delayMs);
           }
         }
@@ -192,9 +217,10 @@ export function useNearbyPlaces(
     const warmHit = warmPlacesByCriteria.get(criteriaKey);
     if (warmHit && warmHit.length > 0) return;
     let active = true;
+    const revision = diskCacheRevision;
     void AsyncStorage.getItem(PLACES_DISK_CACHE_PREFIX + criteriaKey)
       .then((raw) => {
-        if (!active || !raw) return;
+        if (!active || !raw || revision !== diskCacheRevision) return;
         const parsed = JSON.parse(raw) as PlaceDto[];
         if (!Array.isArray(parsed) || parsed.length === 0) return;
         const cache = ensureCache(criteriaKey);
@@ -216,6 +242,7 @@ export function useNearbyPlaces(
     criteriaRef.current = discoveryCriteria;
     const clearBeforeMerge = lastCriteriaKeyRef.current !== criteriaKey;
     if (clearBeforeMerge) {
+      needsRevalidationRef.current = true;
       lastCriteriaKeyRef.current = criteriaKey;
       lastFetchedBox.current = null;
       lastFetchCappedRef.current = false;
@@ -229,7 +256,8 @@ export function useNearbyPlaces(
     }
 
     if (bbox) {
-      void fetchPlaces(bbox, discoveryCriteria, criteriaKey, clearBeforeMerge);
+      const replaceOnSuccess = needsRevalidationRef.current;
+      void fetchPlaces(bbox, discoveryCriteria, criteriaKey, clearBeforeMerge, replaceOnSuccess);
     } else {
       const cache = ensureCache(criteriaKey);
       setPlaces(Array.from(cache.values()));
@@ -245,13 +273,31 @@ export function useNearbyPlaces(
     };
   }, [bbox, criteriaKey, discoveryCriteria, ensureCache, fetchPlaces]);
 
-  const refresh = useCallback(() => {
+  const refresh = useCallback((replaceOnSuccess = false) => {
     lastFetchedBox.current = null;
     lastFetchCappedRef.current = false;
+    if (replaceOnSuccess) needsRevalidationRef.current = true;
     if (bbox) {
-      void fetchPlaces(bbox, criteriaRef.current, lastCriteriaKeyRef.current, false);
+      void fetchPlaces(bbox, criteriaRef.current, lastCriteriaKeyRef.current, false, needsRevalidationRef.current);
     }
   }, [bbox, fetchPlaces]);
+
+  const removePlace = useCallback((id: string) => {
+    fetchSeqRef.current++;
+    lastFetchedBox.current = null;
+    lastFetchCappedRef.current = false;
+    const key = lastCriteriaKeyRef.current;
+    const cache = ensureCache(key);
+    cache.delete(id);
+    const nextPlaces = Array.from(cache.values());
+    warmPlacesByCriteria.clear();
+    warmPlacesByCriteria.set(key, nextPlaces);
+    invalidateDiskCaches();
+    saveDiskCache(key, nextPlaces);
+    setPlaces(nextPlaces);
+    setSelectedId((current) => current === id ? null : current);
+    setLoading(false);
+  }, [ensureCache]);
 
   const upsertPlace = useCallback(
     (updated: PlaceDto) => {
@@ -277,5 +323,6 @@ export function useNearbyPlaces(
     error,
     refresh,
     upsertPlace,
+    removePlace,
   };
 }

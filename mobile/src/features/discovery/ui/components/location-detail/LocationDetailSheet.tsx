@@ -27,7 +27,7 @@ import Animated, {
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Colors } from '@/shared/theme';
 import {
-  fetchPlaceById,
+  fetchPublicPlaceById,
   fetchPlaceEvidence,
   fetchPlaceSurroundings,
   type DiscoveryMatchingLabel,
@@ -85,6 +85,7 @@ interface LocationDetailSheetProps {
   isFavorite?: boolean;
   onToggleFavorite?: (place: PlaceDto) => void;
   onPlaceRefreshed?: (fresh: PlaceDto) => void;
+  onPlaceUnavailable?: (id: string) => void;
   onClose: () => void;
   onContribute?: (place: PlaceDto) => void;
   onReportIssue?: (place: PlaceDto) => void;
@@ -311,6 +312,7 @@ export function LocationDetailSheet({
   isFavorite = false,
   onToggleFavorite,
   onPlaceRefreshed,
+  onPlaceUnavailable,
   onClose,
   onContribute,
   onReportIssue,
@@ -349,9 +351,12 @@ export function LocationDetailSheet({
   const [surroundings, setSurroundings] = useState<PlaceSurroundingsDto | null>(null);
   const [reasonsExpanded, setReasonsExpanded] = useState(false);
   const [livePlace, setLivePlace] = useState<PlaceDto>(place);
+  const [placeRefreshError, setPlaceRefreshError] = useState(false);
   const [liveRefreshTick, setLiveRefreshTick] = useState(0);
   const onPlaceRefreshedRef = useRef(onPlaceRefreshed);
   onPlaceRefreshedRef.current = onPlaceRefreshed;
+  const onPlaceUnavailableRef = useRef(onPlaceUnavailable);
+  onPlaceUnavailableRef.current = onPlaceUnavailable;
 
   useEffect(() => {
     setLivePlace(place);
@@ -1035,10 +1040,15 @@ export function LocationDetailSheet({
     void loadTimeline();
 
     const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(place.id);
-    if (isUuid) {
-      void fetchPlaceById(place.id)
+    if (isUuid && !place.isLocalFallback) {
+      void fetchPublicPlaceById(place.id)
         .then((fresh) => {
-          if (!active || !fresh) return;
+          if (!active) return;
+          if (!fresh) {
+            onPlaceUnavailableRef.current?.(place.id);
+            return;
+          }
+          setPlaceRefreshError(false);
           setLivePlace((prev) => ({
             ...prev,
             ...fresh,
@@ -1049,7 +1059,12 @@ export function LocationDetailSheet({
           }));
           onPlaceRefreshedRef.current?.(fresh);
         })
-        .catch(() => { });
+        .catch((error) => {
+          if (active) {
+            console.warn('[LocationDetail] Cannot refresh location', error);
+            setPlaceRefreshError(true);
+          }
+        });
 
       void fetchPlaceSurroundings(place.id)
         .then((res) => {
@@ -1065,7 +1080,7 @@ export function LocationDetailSheet({
     return () => {
       active = false;
     };
-  }, [liveRefreshTick, place.id]);
+  }, [liveRefreshTick, place.id, place.isLocalFallback]);
 
   // Slide up from bottom and reset subview when place changes
   useEffect(() => {
@@ -1389,6 +1404,11 @@ export function LocationDetailSheet({
               onOpenDirections={handleOpenDirections}
               onClose={dismissSheet}
             />
+            {placeRefreshError && (
+              <Text accessibilityRole="alert" style={{ color: '#b91c1c', marginHorizontal: 20, marginTop: 8 }}>
+                Không thể cập nhật địa điểm. Thông tin hiển thị có thể đã cũ.
+              </Text>
+            )}
 
             {matchingBadgeMeta ? (
               <View

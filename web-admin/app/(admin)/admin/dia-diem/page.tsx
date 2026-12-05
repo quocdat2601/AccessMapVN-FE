@@ -12,7 +12,7 @@ import {
   Search,
   ShieldAlert,
 } from "lucide-react";
-import { apiRequest } from "@/shared/api/api-client";
+import { ApiError, apiRequest } from "@/shared/api/api-client";
 import { MutationAttempt, wf04Error } from "@/entities/community-moderation/api/wf04";
 import { displayLabel, featureLabels, locationOriginLabels, locationStatusLabels, publishedStatusLabels } from "@/entities/community-moderation/lib/presentation";
 import { Badge } from "@/shared/ui/badge";
@@ -474,11 +474,9 @@ export default function AdminLocationsPage() {
   const [scopeReason, setScopeReason] = useState("");
 
   // Lifecycle state
-  const [lifecycleAction, setLifecycleAction] = useState<
-    "ConfirmClosure" | "ConfirmReopening" | "ConfirmStructuralChange" | "ConfirmReplacement" | "Hide" | "Unhide"
-  >("ConfirmClosure");
-  const [lifecycleReplacementId, setLifecycleReplacementId] = useState("");
   const [lifecycleReason, setLifecycleReason] = useState("");
+  const [restoreStatusNeeded, setRestoreStatusNeeded] = useState(false);
+  const [restoreStatus, setRestoreStatus] = useState<"" | "Active" | "Provisional">("");
 
   // Merge state
   const [mergeTargetId, setMergeTargetId] = useState("");
@@ -492,7 +490,11 @@ export default function AdminLocationsPage() {
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
-      setLifecycleReplacementId("");
+      setLifecycleReason("");
+      setRestoreStatusNeeded(false);
+      setRestoreStatus("");
+      setActionError(null);
+      setActionSuccess(null);
       setMergeTargetId("");
       setMergePreview(null);
     }, 0);
@@ -695,8 +697,20 @@ export default function AdminLocationsPage() {
     setActionError(null);
     setActionSuccess(null);
 
+    const lifecycleAction = detail.status === "Hidden" ? "Unhide"
+      : detail.status === "Active" || detail.status === "Provisional" ? "Hide"
+      : null;
+    if (!lifecycleAction) {
+      setActionError("Không thể thay đổi hiển thị địa điểm ở trạng thái hiện tại.");
+      return;
+    }
+
     if (lifecycleReason.trim().length < 10) {
       setActionError("Lý do chuyển trạng thái vòng đời phải tối thiểu 10 ký tự.");
+      return;
+    }
+    if (lifecycleAction === "Unhide" && restoreStatusNeeded && !restoreStatus) {
+      setActionError("Hãy chọn trạng thái khôi phục trước khi hiện lại địa điểm.");
       return;
     }
 
@@ -709,23 +723,28 @@ export default function AdminLocationsPage() {
           reportId: null,
           sourceProposalId: null,
           affectedScopeIds: null,
-          replacementLocationId:
-            lifecycleAction === "ConfirmReplacement" && lifecycleReplacementId.trim()
-              ? lifecycleReplacementId.trim()
-              : null,
+          replacementLocationId: null,
           expectedMetadataVersion: detail.metadataVersion,
           reason: lifecycleReason.trim(),
+          ...(lifecycleAction === "Unhide" && restoreStatusNeeded ? { restoreStatus } : {}),
       };
       const result = await mutationAttempt.current.run(`lifecycle:${detail.id}`, body, (idempotencyKey) =>
         apiRequest(`/api/v1/admin/locations/${encodeURIComponent(detail.id)}/lifecycle`, {
           method: "PATCH", body, idempotencyKey,
         }));
       if (!result) return;
-      setActionSuccess(`Đã thực hiện ${lifecycleAction} cho địa điểm ${detail.name}.`);
+      setActionSuccess(`Đã ${lifecycleAction === "Hide" ? "ẩn" : "hiện lại"} địa điểm ${detail.name}.`);
       setLifecycleReason("");
+      setRestoreStatusNeeded(false);
+      setRestoreStatus("");
       triggerReload();
     } catch (cause) {
-      setActionError(cause instanceof Error ? cause.message : "Không thể thay đổi trạng thái vòng đời.");
+      if (cause instanceof ApiError && cause.code === "HIDDEN_LOCATION_ORIGIN_UNKNOWN") {
+        setRestoreStatusNeeded(true);
+        setActionError("Không xác định được trạng thái trước khi ẩn. Hãy chọn trạng thái khôi phục phù hợp.");
+      } else {
+        setActionError(wf04Error(cause));
+      }
     } finally {
       setIsSubmitting(false);
     }
@@ -899,7 +918,6 @@ export default function AdminLocationsPage() {
                   type="button"
                   onClick={() => {
                     if (loc.id !== selectedId) {
-                      setLifecycleReplacementId("");
                       setMergeTargetId("");
                       setMergePreview(null);
                     }
@@ -1169,45 +1187,38 @@ export default function AdminLocationsPage() {
                 </CardContent>
               </Card>
 
-              <div className="grid gap-4 md:grid-cols-2">
+              <div className="grid gap-4">
                 <Card>
                   <CardHeader>
-                    <CardTitle className="text-base">Vòng đời Địa điểm</CardTitle>
-                    <CardDescription>Đóng cửa, mở lại, cải tạo kết cấu hoặc thay thế bằng cơ sở mới</CardDescription>
+                    <CardTitle className="text-base">Hiển thị địa điểm</CardTitle>
+                    <CardDescription>Ẩn hoặc hiện lại địa điểm trên bản đồ mà không xóa dữ liệu tiện ích.</CardDescription>
                   </CardHeader>
                   <CardContent>
+                    {detail.status === "Hidden" || detail.status === "Active" || detail.status === "Provisional" ? (
                     <form onSubmit={handleLifecycleSubmit} className="space-y-3">
-                      <select
-                        value={lifecycleAction}
-                        onChange={(e) => setLifecycleAction(e.target.value as typeof lifecycleAction)}
-                        className="h-9 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm"
-                      >
-                        <option value="ConfirmClosure">Đóng cửa vĩnh viễn</option>
-                        <option value="ConfirmReopening">Mở cửa hoạt động lại</option>
-                        <option value="Hide">Ẩn địa điểm tạm thời</option>
-                        <option value="Unhide">Hiện lại địa điểm đã ẩn tạm</option>
-                        <option value="ConfirmStructuralChange">Cải tạo / thay đổi kết cấu</option>
-                        <option value="ConfirmReplacement">Thay thế bằng địa điểm mới</option>
-                      </select>
-                      {(lifecycleAction === "ConfirmClosure" || lifecycleAction === "ConfirmReopening") && (
-                        <p className="text-xs text-amber-700">Đóng cửa ngừng các tiện ích hiện tại; khi mở lại, địa điểm chờ xác minh và tiện ích cũ không tự khôi phục.</p>
-                      )}
-                      {(lifecycleAction === "Hide" || lifecycleAction === "Unhide") && (
-                        <p className="text-xs text-slate-600">Ẩn tạm không ngừng các tiện ích. Chỉ có thể hiện lại địa điểm được ẩn bằng thao tác này.</p>
-                      )}
-                      {lifecycleAction === "ConfirmReplacement" && (
-                        <LocationPicker key={detail.id} selectedId={detail.id} value={lifecycleReplacementId} onChange={setLifecycleReplacementId} />
+                      <p className="text-xs text-slate-600">{detail.status === "Hidden" ? "Địa điểm đang bị ẩn. Hiện lại sẽ khôi phục trạng thái trước khi ẩn." : "Ẩn tạm thời sẽ giữ nguyên thông tin và tiện ích đã có."}</p>
+                      {detail.status === "Hidden" && restoreStatusNeeded && (
+                        <label className="block space-y-1 text-xs text-slate-700">
+                          <span>Chọn trạng thái khôi phục khi không có lịch sử trước khi ẩn</span>
+                          <select value={restoreStatus} onChange={(e) => setRestoreStatus(e.target.value as typeof restoreStatus)} className="h-9 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm">
+                            <option value="">Chọn trạng thái...</option>
+                            <option value="Active">Đang hoạt động</option>
+                            <option value="Provisional">Chờ xác minh</option>
+                          </select>
+                          <span className="block text-slate-500">Chọn theo tình trạng thực tế; hệ thống sẽ lưu lựa chọn và lý do.</span>
+                        </label>
                       )}
                       <input
                         value={lifecycleReason}
                         onChange={(e) => setLifecycleReason(e.target.value)}
-                        placeholder="Lý do chuyển trạng thái (>= 10 ký tự)..."
+                        placeholder="Lý do thay đổi hiển thị (ít nhất 10 ký tự)..."
                         className="h-9 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm"
                       />
                       <Button type="submit" size="sm" disabled={isSubmitting} className="w-full">
-                        Áp dụng trạng thái vòng đời
+                        {detail.status === "Hidden" ? "Hiện lại địa điểm" : "Ẩn địa điểm"}
                       </Button>
                     </form>
+                    ) : <p className="text-xs text-slate-500">Không thể ẩn hoặc hiện lại địa điểm ở trạng thái {displayLabel(locationStatusLabels, detail.status)}.</p>}
                   </CardContent>
                 </Card>
 

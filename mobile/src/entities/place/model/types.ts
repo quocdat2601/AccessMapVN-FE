@@ -62,6 +62,7 @@ export interface AccessScope {
 
 export interface PlaceDto {
   id: string;
+  isLocalFallback?: boolean;
   name: string;
   category: PoiCategory;
   address?: string | null;

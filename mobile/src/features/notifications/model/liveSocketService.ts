@@ -86,6 +86,11 @@ export function startLiveSocket(userId?: string): () => void {
       return;
     }
 
+    if (msg.type === 'connected') {
+      emitLiveSync({ scope: 'map', eventType: 'SocketConnected' });
+      return;
+    }
+
     if (msg.type === 'notification') {
       if (userId) {
         void syncNotificationsFromBackend(userId, { announceNew: true });
