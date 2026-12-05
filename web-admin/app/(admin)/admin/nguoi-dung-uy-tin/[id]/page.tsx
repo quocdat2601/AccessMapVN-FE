@@ -31,7 +31,9 @@ import {
 import { apiRequest } from "@/shared/api/api-client";
 import {
   getAdminMetrics,
+  getContributionEvent,
   MutationAttempt,
+  type ContributionEvent,
   wf04Error,
 } from "@/entities/community-moderation/api/wf04";
 import { accountStatusLabels, commentStatusLabels, displayLabel, reportReasonLabels, reportStatusLabels, scoreReasonLabels, scoreTypeLabels } from "@/entities/community-moderation/lib/presentation";
@@ -54,9 +56,39 @@ interface AdminUserDetailResponse {
   accountStandingScore: number;
   contributionAccuracyRate: number | null;
   reputationPoints: number;
+  statsVersion: number;
 }
 
 type DetailTab = "submissions" | "comments" | "reports" | "scores";
+
+const violationLabels: Record<string, string> = {
+  AttributableFalseSubmission: "Gửi thông tin sai sự thật có chủ đích",
+  Fabrication: "Bằng chứng giả mạo / chỉnh sửa",
+  MaliciousReport: "Báo cáo sai lệch có chủ đích",
+  SpamAdvertising: "Nội dung rác / quảng cáo",
+  HarassmentHate: "Quấy rối / thù ghét",
+  PrivacyThreat: "Đe dọa quyền riêng tư",
+  CoordinatedManipulation: "Thao túng có tổ chức",
+  Other: "Khác",
+};
+const evidenceLabels: Record<string, string> = {
+  Submission: "Hồ sơ đóng góp",
+  SubmissionMedia: "Ảnh hoặc video",
+  SubmissionClaim: "Thông tin đóng góp",
+  InaccurateInformationReport: "Báo cáo sai lệch",
+  ReportStatusHistory: "Quyết định báo cáo",
+  ReportEvidence: "Bằng chứng báo cáo",
+  CommunityComment: "Bình luận",
+  CommentModerationHistory: "Quyết định bình luận",
+  ContributionEvent: "Sự kiện",
+  UserScoreHistory: "Lịch sử điểm",
+};
+const eventStatusLabels: Record<string, string> = {
+  Pending: "Chờ xử lý",
+  Credited: "Đã xử lý",
+  HeldForReview: "Chờ xem xét",
+  Cancelled: "Đã hủy",
+};
 
 export default function UserProfileDetailPage() {
   const params = useParams<{ id: string }>();
@@ -76,17 +108,42 @@ function UserProfileDetail({ userId }: { userId: string }) {
 
   const [adjustOpen, setAdjustOpen] = useState(false);
   const [adjustAction, setAdjustAction] = useState<
-    "ConfirmViolation" | "RevokeReward" | "RestoreReward"
-  >("ConfirmViolation");
-  const [violationCategory, setViolationCategory] = useState(
-    "AttributableFalseSubmission",
-  );
+    "ManualAdjust" | "ConfirmViolation" | "RevokeReward" | "RestoreReward" | "ReverseStandingEffect"
+  >("ManualAdjust");
+  const [manualScoreType, setManualScoreType] = useState<"AccountStanding" | "ReputationPoints">("AccountStanding");
+  const [violationCategory, setViolationCategory] = useState("");
   const [adjustAmount, setAdjustAmount] = useState("10");
   const [adjustReason, setAdjustReason] = useState("");
-  const [selectedSubmissionId, setSelectedSubmissionId] = useState("");
-  const [sourceEventId, setSourceEventId] = useState("");
-  const [expectedVersion, setExpectedVersion] = useState("1");
+  const [selectedHistoryId, setSelectedHistoryId] = useState("");
+  const [selectedConductEventId, setSelectedConductEventId] = useState("");
+  const [selectedEvent, setSelectedEvent] = useState<ContributionEvent | null>(null);
+  const [selectedEvidence, setSelectedEvidence] = useState("");
+  const [eventLoading, setEventLoading] = useState(false);
+  const [eventError, setEventError] = useState<string | null>(null);
   const adjustAttempt = useRef(new MutationAttempt());
+
+  useEffect(() => {
+    if (adjustAction !== "ConfirmViolation" || !selectedConductEventId) return;
+    const controller = new AbortController();
+    const eventId = selectedConductEventId;
+    async function loadSource() {
+      setEventLoading(true);
+      setEventError(null);
+      try {
+        const source = await getContributionEvent(eventId, controller.signal);
+        if (controller.signal.aborted) return;
+        if (source.eventId !== eventId || source.subjectUserId !== userId) throw new Error("Sự kiện không thuộc người dùng này.");
+        setSelectedEvent(source);
+        setViolationCategory(source.conductCategories?.[0] ?? "");
+      } catch (cause) {
+        if (!controller.signal.aborted) { setSelectedEvent(null); setEventError(wf04Error(cause)); }
+      } finally {
+        if (!controller.signal.aborted) setEventLoading(false);
+      }
+    }
+    void loadSource();
+    return () => controller.abort();
+  }, [adjustAction, selectedConductEventId, userId]);
 
   const loadAll = useCallback(async () => {
     if (!userId) return;
@@ -162,24 +219,49 @@ function UserProfileDetail({ userId }: { userId: string }) {
       return;
     }
 
-    const isStanding = adjustAction === "ConfirmViolation";
+    const manual = adjustAction === "ManualAdjust";
+    const isStanding = adjustAction === "ConfirmViolation" || adjustAction === "ReverseStandingEffect";
+    const source = activity?.scoreHistory.find((item) => item.historyId === selectedHistoryId);
+    if (!manual && adjustAction !== "ConfirmViolation" && !source) {
+      setError("Hãy chọn một sự kiện trong lịch sử điểm của người dùng.");
+      return;
+    }
+    const evidence = selectedEvent?.evidenceRefs.find((ref) => `${ref.sourceType}:${ref.sourceId}` === selectedEvidence);
+    if (adjustAction === "ConfirmViolation" &&
+        (!selectedEvent || selectedEvent.eventId !== selectedConductEventId || !evidence ||
+         !selectedEvent.conductCategories?.includes(violationCategory))) {
+      setError("Hãy chọn sự kiện, loại vi phạm và bằng chứng hợp lệ.");
+      return;
+    }
+    const amount = Number(adjustAmount);
+    if ((manual || adjustAction === "RevokeReward" || adjustAction === "RestoreReward") &&
+        (!Number.isInteger(amount) || amount < -2147483648 || amount > 2147483647 ||
+         (manual ? amount === 0 : amount <= 0))) {
+      setError(manual ? "Nhập số nguyên khác 0 trong giới hạn cho phép." : "Nhập số điểm nguyên dương hợp lệ.");
+      return;
+    }
+    if (manual && (!Number.isSafeInteger(profile.statsVersion) || profile.statsVersion < 1)) {
+      setError("Không có phiên bản điểm hiện tại. Hãy tải lại hồ sơ.");
+      return;
+    }
     const bodyPayload: Record<string, unknown> = {
       userId: profile.userId,
-      scoreType: isStanding ? "AccountStanding" : "ReputationPoints",
+      scoreType: manual ? manualScoreType : isStanding ? "AccountStanding" : "ReputationPoints",
       action: adjustAction,
-      expectedVersion: Math.max(1, Number(expectedVersion) || 1),
+      expectedVersion: manual ? profile.statsVersion : adjustAction === "ConfirmViolation" ? selectedEvent!.version : source!.eventVersion,
       reason: adjustReason.trim(),
     };
-    if (sourceEventId.trim()) bodyPayload.sourceEventId = sourceEventId.trim();
-    if (!isStanding) {
-      bodyPayload.amount = Math.max(1, Number(adjustAmount) || 1);
-    } else {
+    if (adjustAction === "ConfirmViolation" && selectedEvent) {
+      bodyPayload.sourceEventId = selectedEvent.eventId;
+    } else if (source && !manual) {
+      bodyPayload.sourceEventId = source.eventId;
+      bodyPayload.originalHistoryEntryId = source.historyId;
+    }
+    if (manual || adjustAction === "RevokeReward" || adjustAction === "RestoreReward") {
+      bodyPayload.amount = amount;
+    } else if (adjustAction === "ConfirmViolation") {
       bodyPayload.confirmedViolationCategory = violationCategory;
-      if (selectedSubmissionId) {
-        bodyPayload.evidenceRefs = [
-          { sourceType: "Submission", sourceId: selectedSubmissionId },
-        ];
-      }
+      bodyPayload.evidenceRefs = [evidence];
     }
 
     setActionBusy(true);
@@ -198,10 +280,12 @@ function UserProfileDetail({ userId }: { userId: string }) {
           ),
       );
       if (!res) return;
-      setActionMsg("Đã lưu điều chỉnh điểm cho người dùng.");
+      setActionMsg(manual ? "Đã điều chỉnh điểm cho người dùng." : "Đã gửi yêu cầu điều chỉnh điểm để xử lý.");
       setAdjustReason("");
-      setSourceEventId("");
-      setSelectedSubmissionId("");
+      setSelectedHistoryId("");
+      setSelectedConductEventId("");
+      setSelectedEvent(null);
+      setSelectedEvidence("");
       setAdjustOpen(false);
       await loadAll();
     } catch (err) {
@@ -395,6 +479,11 @@ function UserProfileDetail({ userId }: { userId: string }) {
                   {(
                     [
                       {
+                        id: "ManualAdjust",
+                        title: "Chỉnh điểm trực tiếp",
+                        desc: "Cộng hoặc trừ điểm kèm lý do.",
+                      },
+                      {
                         id: "ConfirmViolation",
                         title: "Xác nhận vi phạm",
                         desc: "Trừ điểm uy tín (tối đa 100).",
@@ -409,14 +498,19 @@ function UserProfileDetail({ userId }: { userId: string }) {
                         title: "Khôi phục điểm danh vọng",
                         desc: "Hoàn lại điểm danh vọng đã thu hồi.",
                       },
+                      {
+                        id: "ReverseStandingEffect",
+                        title: "Hoàn tác điểm uy tín",
+                        desc: "Điều chỉnh theo lịch sử điểm uy tín.",
+                      },
                     ] as const
-                  ).map((opt) => {
+                  ).filter((opt) => opt.id === "ManualAdjust").map((opt) => {
                     const active = adjustAction === opt.id;
                     return (
                       <button
                         key={opt.id}
                         type="button"
-                        onClick={() => setAdjustAction(opt.id)}
+                        onClick={() => { setAdjustAction(opt.id); setSelectedHistoryId(""); setSelectedConductEventId(""); setSelectedEvent(null); setSelectedEvidence(""); setEventError(null); }}
                         className={`rounded-xl border p-3 text-left transition ${
                           active
                             ? "border-[#047857] bg-emerald-50/70 ring-1 ring-[#047857]"
@@ -436,7 +530,20 @@ function UserProfileDetail({ userId }: { userId: string }) {
                   })}
                 </div>
 
-                {adjustAction === "ConfirmViolation" ? (
+                {adjustAction === "ManualAdjust" ? (
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <label className="text-xs font-bold text-slate-700">Loại điểm
+                      <select value={manualScoreType} onChange={(e) => setManualScoreType(e.target.value as typeof manualScoreType)} className="mt-1 h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm">
+                        <option value="AccountStanding">Điểm uy tín (0–100)</option>
+                        <option value="ReputationPoints">Điểm danh vọng (không âm)</option>
+                      </select>
+                    </label>
+                    <label className="text-xs font-bold text-slate-700">Số điểm cộng/trừ
+                      <input type="number" step={1} required value={adjustAmount} onChange={(e) => setAdjustAmount(e.target.value)} className="mt-1 h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm" />
+                      <span className="mt-1 block font-normal text-slate-500">Nhập số âm để trừ điểm.</span>
+                    </label>
+                  </div>
+                ) : adjustAction === "ConfirmViolation" ? (
                   <div className="grid gap-3 sm:grid-cols-2">
                     <div>
                       <label className="mb-1 block text-xs font-bold text-slate-700">
@@ -447,45 +554,23 @@ function UserProfileDetail({ userId }: { userId: string }) {
                         onChange={(e) => setViolationCategory(e.target.value)}
                         className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs outline-none focus:border-teal-600"
                       >
-                        <option value="AttributableFalseSubmission">
-                          Gửi thông tin sai sự thật có chủ đích
-                        </option>
-                        <option value="ManipulatedEvidence">
-                          Bằng chứng giả mạo / chỉnh sửa
-                        </option>
-                        <option value="FalseReporting">
-                          Báo cáo sai lệch có chủ đích
-                        </option>
-                        <option value="SpamOrAbuse">
-                          Gửi nội dung rác hoặc quấy rối
-                        </option>
+                        <option value="">Chọn loại vi phạm...</option>
+                        {(selectedEvent?.conductCategories ?? []).map((category) => <option key={category} value={category}>{violationLabels[category] ?? category}</option>)}
                       </select>
                     </div>
                     <div>
-                      <label className="mb-1 block text-xs font-bold text-slate-700">
-                        Hồ sơ đóng góp liên quan (nếu có)
-                      </label>
-                      <select
-                        value={selectedSubmissionId}
-                        onChange={(e) =>
-                          setSelectedSubmissionId(e.target.value)
-                        }
-                        className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs outline-none focus:border-teal-600"
-                      >
-                        <option value="">Không gắn hồ sơ cụ thể</option>
-                        {(activity?.submissions ?? []).map((sub) => (
-                          <option
-                            key={sub.submissionId}
-                            value={sub.submissionId}
-                          >
-                            {sub.locationName || sub.businessCode} ({displayLabel(submissionStatusLabels, sub.status)}
-                            )
-                          </option>
-                        ))}
+                      <label className="mb-1 block text-xs font-bold text-slate-700">Bằng chứng thuộc sự kiện</label>
+                      <select value={selectedEvidence} onChange={(event) => setSelectedEvidence(event.target.value)} className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs">
+                        <option value="">Chọn bằng chứng...</option>
+                        {(selectedEvent?.evidenceRefs ?? []).filter((ref) => evidenceLabels[ref.sourceType]).map((ref, index) =>
+                          <option key={`${ref.sourceType}:${ref.sourceId}`} value={`${ref.sourceType}:${ref.sourceId}`}>{evidenceLabels[ref.sourceType]} {index + 1}</option>)}
                       </select>
+                      {eventLoading && <p className="mt-1 text-slate-500">Đang kiểm tra căn cứ...</p>}
+                      {eventError && <p className="mt-1 text-red-700">{eventError}</p>}
+                      {selectedEvent && !selectedEvent.conductCategories?.length && <p className="mt-1 text-slate-500">Sự kiện này không có căn cứ vi phạm hợp lệ hoặc bạn đã tham gia xử lý nguồn.</p>}
                     </div>
                   </div>
-                ) : (
+                ) : adjustAction !== "ReverseStandingEffect" ? (
                   <div className="max-w-xs">
                     <label className="mb-1 block text-xs font-bold text-slate-700">
                       Số điểm danh vọng{" "}
@@ -502,6 +587,33 @@ function UserProfileDetail({ userId }: { userId: string }) {
                       className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm outline-none focus:border-teal-600"
                     />
                   </div>
+                ) : null}
+
+                {adjustAction === "ConfirmViolation" ? (
+                  <label className="block text-xs font-bold text-slate-700">Chọn sự kiện làm căn cứ
+                    <select value={selectedConductEventId} onChange={(e) => { setSelectedConductEventId(e.target.value); setSelectedEvent(null); setSelectedEvidence(""); setViolationCategory(""); setEventError(null); }} required className="mt-1 h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs">
+                      <option value="">Chọn sự kiện gần đây...</option>
+                      {(activity?.recentConductSources ?? []).map((item) => <option key={item.eventId} value={item.eventId}>
+                        {formatVietnamDateTime(item.createdAt)} · {item.eventType === "ReportResolved" ? "Báo cáo" : item.eventType === "AccountViolationConfirmed" ? "Xử lý vi phạm" : "Đóng góp"} · {displayLabel(eventStatusLabels, item.status)}
+                      </option>)}
+                    </select>
+                    <span className="mt-1 block font-normal text-slate-500">Tối đa 15 sự kiện gần nhất; hệ thống kiểm tra loại vi phạm và bằng chứng hợp lệ.</span>
+                  </label>
+                ) : adjustAction !== "ManualAdjust" && (
+                  <label className="block text-xs font-bold text-slate-700">Chọn lịch sử điểm làm căn cứ
+                    <select value={selectedHistoryId} onChange={(e) => { setSelectedHistoryId(e.target.value); setSelectedEvent(null); setSelectedEvidence(""); setViolationCategory(""); setEventError(null); }} required className="mt-1 h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs">
+                      <option value="">Chọn sự kiện gần đây...</option>
+                      {(activity?.scoreHistory ?? [])
+                        .filter((item) => {
+                          const publication = ["NewLocationPublished", "ExistingLocationEnriched"].includes(item.eventType);
+                          if (adjustAction === "RevokeReward") return item.scoreType === "ReputationPoints" && item.appliedDelta > 0 && (publication || item.eventType === "ReportResolved");
+                          if (adjustAction === "RestoreReward") return item.scoreType === "ReputationPoints" && item.appliedDelta < 0 && item.eventType === "RewardRevoked";
+                          return item.scoreType === "AccountStanding" && ["ReviewedConductPenalty", "ModerationCaseStandingDeduction", "PublicationStanding"].includes(item.effectKey);
+                        })
+                        .map((item) => <option key={item.historyId} value={item.historyId}>{formatVietnamDateTime(item.appliedAt)} · {displayLabel(scoreTypeLabels, item.scoreType)} · {item.appliedDelta > 0 ? "+" : ""}{item.appliedDelta} · {item.reason}</option>)}
+                    </select>
+                    <span className="mt-1 block font-normal text-slate-500">Hiển thị tối đa 15 mục gần nhất; hệ thống kiểm tra tính hợp lệ của nguồn đã chọn.</span>
+                  </label>
                 )}
 
                 <div>
@@ -516,44 +628,13 @@ function UserProfileDetail({ userId }: { userId: string }) {
                   <textarea
                     required
                     minLength={10}
+                    maxLength={1500}
                     value={adjustReason}
                     onChange={(e) => setAdjustReason(e.target.value)}
                     placeholder="Nhập lý do chi tiết (tối thiểu 10 ký tự)..."
                     className="min-h-20 w-full rounded-lg border border-slate-200 p-3 text-sm outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-100"
                   />
                 </div>
-
-                <details className="rounded-lg border border-slate-200 bg-slate-50/60 px-3 py-2 text-xs text-slate-600">
-                  <summary className="cursor-pointer font-semibold text-slate-700">
-                    Tùy chọn đối soát kỹ thuật (chỉ dùng khi cần tham chiếu mã
-                    sự kiện)
-                  </summary>
-                  <div className="mt-2.5 grid gap-3 sm:grid-cols-2">
-                    <div>
-                      <label className="mb-1 block text-[11px] font-medium text-slate-600">
-                        Mã sự kiện nguồn (SourceEventId - tùy chọn)
-                      </label>
-                      <input
-                        value={sourceEventId}
-                        onChange={(e) => setSourceEventId(e.target.value)}
-                        placeholder="UUID sự kiện nếu có..."
-                        className="h-9 w-full rounded-lg border border-slate-200 bg-white px-3 font-mono text-xs"
-                      />
-                    </div>
-                    <div>
-                      <label className="mb-1 block text-[11px] font-medium text-slate-600">
-                        Phiên bản kiểm tra (ExpectedVersion)
-                      </label>
-                      <input
-                        type="number"
-                        min={1}
-                        value={expectedVersion}
-                        onChange={(e) => setExpectedVersion(e.target.value)}
-                        className="h-9 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs"
-                      />
-                    </div>
-                  </div>
-                </details>
 
                 <div className="flex justify-end gap-2">
                   <Button

@@ -415,10 +415,10 @@ export function EvidenceViewer({
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Badge variant={active.exifStatus === "valid" ? "teal" : "amber"}>
+          {active.exifStatus !== "missing" && <Badge variant={active.exifStatus === "valid" ? "teal" : "amber"}>
             <ShieldCheck className="mr-1 size-3" />
-            EXIF {active.exifStatus === "valid" ? "hợp lệ" : active.exifStatus === "missing" ? "thiếu GPS" : "cần kiểm tra"}
-          </Badge>
+            EXIF {active.exifStatus === "valid" ? "hợp lệ" : "cần kiểm tra"}
+          </Badge>}
           <Button
             variant={showBBoxes && activeBBoxes.length > 0 ? "default" : "outline"}
             size="sm"
@@ -619,7 +619,7 @@ export function EvidenceViewer({
               (s) => s.bboxNormalized && s.bboxNormalized.length === 4,
             ).length;
             const hasCriticalWarning = item.aiFindings.some((f) => f.tone === "critical");
-            const hasExifWarning = item.exifStatus !== "valid";
+            const hasExifWarning = item.exifStatus === "mismatch";
             const isItemSelected = selectedMediaIds?.includes(item.id) ?? false;
             const isItemApproved = approvedMediaIds?.includes(item.id) ?? false;
 
@@ -747,10 +747,10 @@ export function EvidenceViewer({
                   {displayResolution}
                 </span>
               ) : null}
-              <span className="flex items-center gap-1">
+              {active.geotagStatus !== "missing" && <span className="flex items-center gap-1">
                 <MapPinCheck className={active.geotagStatus === "valid" ? "size-3 text-teal-600" : "size-3 text-amber-600"} />
-                Gắn thẻ địa lý {active.geotagStatus === "valid" ? "hợp lệ" : active.geotagStatus === "missing" ? "chưa gắn thẻ EXIF" : "cần đối soát"}
-              </span>
+                Gắn thẻ địa lý {active.geotagStatus === "valid" ? "hợp lệ" : "cần đối soát"}
+              </span>}
             </div>
 
             {/* Contributor User Claims */}

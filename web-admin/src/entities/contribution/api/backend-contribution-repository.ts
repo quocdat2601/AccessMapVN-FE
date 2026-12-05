@@ -284,14 +284,10 @@ async function normalizeSubmissionReviewDetail(raw: Record<string, unknown>): Pr
   const longitude = devLon ?? locLon ?? 0;
   const hasCoords = latitude !== 0 || longitude !== 0;
   const gpsDistanceMeters = typeof raw.gpsDistanceMeters === "number" ? Math.round(raw.gpsDistanceMeters) : 0;
-  const hasMissingExif = originals.some((o) => String(o.exifGpsStatus ?? "").toLowerCase() === "missing");
-  const hasGpsReview = originals.some((o) => o.gpsRequiresReview === true);
   const locationWarning =
     gpsDistanceMeters > 50
       ? `Tọa độ thiết bị lệch ${gpsDistanceMeters} m so với vị trí địa điểm trên bản đồ.`
-      : hasMissingExif && hasGpsReview
-        ? "Ảnh minh chứng chưa gắn tọa độ EXIF GPS; đang đối soát theo vị trí thiết bị."
-        : undefined;
+      : undefined;
 
   const createdMs = Date.parse(createdAtIso);
   const waitingMinutes =

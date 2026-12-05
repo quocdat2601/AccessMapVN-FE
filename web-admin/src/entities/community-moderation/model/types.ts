@@ -404,11 +404,22 @@ export interface AdminUserActivity360 {
   }>;
   scoreHistory: Array<{
     historyId: string;
+    eventId: string;
+    eventVersion: number;
+    eventType: string;
+    effectKey: string;
+    submissionId: string | null;
     scoreType: string;
     appliedDelta: number;
     balanceAfter: number;
     reason: string;
     appliedAt: string;
+  }>;
+  recentConductSources: Array<{
+    eventId: string;
+    eventType: string;
+    status: string;
+    createdAt: string;
   }>;
 }
 

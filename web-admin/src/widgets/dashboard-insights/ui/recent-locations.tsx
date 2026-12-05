@@ -3,18 +3,16 @@ import { ArrowUpRight, MapPin, MapPinned } from "lucide-react";
 import type { DashboardSummary, PublishedLocation } from "@/entities/dashboard";
 import { Badge } from "@/shared/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/shared/ui/card";
-import { Progress } from "@/shared/ui/progress";
 
 export function RecentLocations({ data, summary }: { data: PublishedLocation[]; summary: DashboardSummary }) {
-  const coverage = Math.round((summary.coverageDistricts / summary.coverageDistrictsTotal) * 100);
   return (
     <Card className="h-full">
       <CardHeader className="p-4 pb-2">
-        <div><CardTitle className="flex items-center gap-2"><MapPinned className="size-4 text-slate-400" />Độ phủ dữ liệu</CardTitle><CardDescription>{summary.locationsPublished} địa điểm mới trong kỳ</CardDescription></div>
-        <Badge variant="teal">{coverage}% khu vực</Badge>
+        <div><CardTitle className="flex items-center gap-2"><MapPinned className="size-4 text-slate-400" />Độ phủ dữ liệu</CardTitle><CardDescription>{summary.locationsPublished} địa điểm đang hoạt động có dữ liệu tiếp cận</CardDescription></div>
+        <Badge variant="teal">{summary.coverageDistricts} khu vực</Badge>
       </CardHeader>
       <CardContent className="px-4 pb-4 pt-1">
-        <div className="mb-2"><div className="mb-1.5 flex justify-between text-[11px]"><span className="text-slate-500">Quận/huyện có dữ liệu</span><strong>{summary.coverageDistricts}/{summary.coverageDistrictsTotal}</strong></div><Progress value={coverage} className="h-1.5" /></div>
+        <p className="mb-2 text-[11px] text-slate-500">Số khu vực ước tính từ địa chỉ, không phải tỷ lệ bao phủ địa giới.</p>
         {data.length === 0 ? (
           <p className="py-3 text-xs text-slate-400">Chưa có địa điểm nào xuất bản gần đây.</p>
         ) : (

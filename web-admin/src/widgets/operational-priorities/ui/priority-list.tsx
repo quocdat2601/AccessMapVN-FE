@@ -22,9 +22,10 @@ export function PriorityList({ items, workflow, isLoading }: { items?: PriorityI
           {workflow?.map((item, index) => <span key={item.name} className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${index === 0 ? "bg-teal-50 text-teal-700" : index === 1 ? "bg-sky-50 text-sky-700" : "bg-red-50 text-red-700"}`}>{item.value} {item.name.toLowerCase()}</span>)}
         </CardDescription></div>
         <Badge variant={items && items.length > 0 ? "red" : "teal"} className="shrink-0">
-          {items?.length ?? 0} cần xử lý
+          {items?.length ?? 0} mục hiển thị
         </Badge>
       </CardHeader>
+      <p className="px-4 pt-2 text-[11px] text-slate-500">Chờ phân công và đang xử lý là hồ sơ đóng góp; quá hạn gồm hồ sơ và báo cáo, có thể trùng với các nhóm trên. Danh sách hiển thị tối đa 5 mục.</p>
       <CardContent className="p-2">
         {isLoading || !items ? (
           <div className="space-y-2">{Array.from({ length: 4 }).map((_, index) => <Skeleton key={index} className="h-[76px]" />)}</div>

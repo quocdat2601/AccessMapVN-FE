@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import Link from "next/link";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import {
   CheckCircle2,
   GitMerge,
@@ -12,6 +13,7 @@ import {
   ShieldAlert,
 } from "lucide-react";
 import { apiRequest } from "@/shared/api/api-client";
+import { MutationAttempt, wf04Error } from "@/entities/community-moderation/api/wf04";
 import { displayLabel, featureLabels, locationOriginLabels, locationStatusLabels, publishedStatusLabels } from "@/entities/community-moderation/lib/presentation";
 import { Badge } from "@/shared/ui/badge";
 import { Button } from "@/shared/ui/button";
@@ -82,6 +84,7 @@ interface AdminMetadataHistoryItem {
   reason: string;
   locationVersion: number;
   effectiveAt: string;
+  newValues: Record<string, unknown>;
 }
 
 interface AdminLocationDetail extends AdminLocationListItem {
@@ -136,6 +139,305 @@ function statusBadgeVariant(status: string): "teal" | "amber" | "red" | "blue" |
   }
 }
 
+function LocationPicker({ selectedId, value, onChange }: {
+  selectedId: string;
+  value: string;
+  onChange: (id: string) => void;
+}) {
+  const [query, setQuery] = useState("");
+  const [items, setItems] = useState<AdminLocationListItem[]>([]);
+  const [cursor, setCursor] = useState<string | null>(null);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    if (query.trim().length < 2) return;
+    const timer = window.setTimeout(async () => {
+      setLoading(true);
+      try {
+        const params = new URLSearchParams({ q: query.trim(), limit: "20" });
+        if (cursor) params.set("cursor", cursor);
+        const result = await apiRequest<AdminLocationListResponse>(`/api/v1/admin/locations?${params}`);
+        if (!cancelled) {
+          setItems(result.data.items.filter((item) => item.id !== selectedId && (item.status === "Active" || item.status === "Provisional")));
+          setNextCursor(result.data.nextCursor ?? null);
+          setError(null);
+        }
+      } catch (cause) {
+        if (!cancelled) {
+          setItems([]);
+          setNextCursor(null);
+          setError(cause instanceof Error ? cause.message : "Không thể tìm địa điểm.");
+        }
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    }, 300);
+    return () => { cancelled = true; window.clearTimeout(timer); };
+  }, [query, cursor, selectedId]);
+
+  return (
+    <div className="space-y-2">
+      <input
+        value={query}
+        onChange={(event) => {
+          setQuery(event.target.value);
+          setCursor(null);
+          setItems([]);
+          setNextCursor(null);
+          setError(null);
+          onChange("");
+        }}
+        placeholder="Tìm địa điểm theo tên hoặc địa chỉ..."
+        className="h-9 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs"
+      />
+      {query.trim().length >= 2 && (
+        <>
+          <select value={value} onChange={(event) => onChange(event.target.value)} className="h-9 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs">
+            <option value="">{loading ? "Đang tìm..." : "Chọn địa điểm"}</option>
+            {items.map((item) => <option key={item.id} value={item.id}>{item.name} — {item.formattedAddress || "Chưa có địa chỉ"}</option>)}
+          </select>
+          <div className="flex items-center justify-between text-xs text-slate-500">
+            <span>{error || (!loading && items.length === 0 ? "Không có địa điểm phù hợp trên trang này." : "")}</span>
+            <div className="flex gap-2">
+              {cursor && <button type="button" onClick={() => { setCursor(null); setItems([]); setNextCursor(null); onChange(""); }} className="text-teal-700">Trang đầu</button>}
+              {nextCursor && <button type="button" onClick={() => { setCursor(nextCursor); setItems([]); setNextCursor(null); onChange(""); }} className="text-teal-700">Trang tiếp</button>}
+            </div>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+interface LocationComment {
+  id: string;
+  userId: string;
+  authorDisplayName: string;
+  content: string;
+  version: number;
+  createdAt: string;
+}
+
+interface AdminMediaItem {
+  mediaId: string;
+  url: string;
+  contentType: string;
+  observedAt: string | null;
+  contributorId: string;
+  contributorName: string;
+  featureTypes: string[];
+  hidden: boolean;
+}
+
+function LocationMedia({ locationId, status, reloadToken, onChanged }: {
+  locationId: string;
+  status: string;
+  reloadToken: number;
+  onChanged: () => void;
+}) {
+  const [media, setMedia] = useState<AdminMediaItem[]>([]);
+  const [version, setVersion] = useState<number | null>(null);
+  const [selected, setSelected] = useState<string | null>(null);
+  const [reason, setReason] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [mediaReload, setMediaReload] = useState(0);
+  const attempt = useRef(new MutationAttempt());
+
+  useEffect(() => {
+    let cancelled = false;
+    if (status !== "Active") return;
+    async function load() {
+      setLoading(true);
+      setError(null);
+      try {
+        const result = await apiRequest<{ metadataVersion: number; items: AdminMediaItem[] }>(
+          `/api/v1/admin/locations/${encodeURIComponent(locationId)}/public-media`,
+        );
+        if (!cancelled) { setMedia(result.data.items); setVersion(result.data.metadataVersion); }
+      } catch (cause) {
+        if (!cancelled) { setMedia([]); setVersion(null); setError(wf04Error(cause)); }
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    }
+    void load();
+    return () => { cancelled = true; };
+  }, [locationId, status, reloadToken, mediaReload]);
+
+  async function changeVisibility(item: AdminMediaItem) {
+    if (version === null) return;
+    if (reason.trim().length < 10 || reason.trim().length > 500) {
+      setError("Lý do cần từ 10 đến 500 ký tự.");
+      return;
+    }
+    const body = { hidden: !item.hidden, expectedMetadataVersion: version, reason: reason.trim() };
+    setBusy(true);
+    setError(null);
+    try {
+      const result = await attempt.current.run(`media:${locationId}:${item.mediaId}`, body, (idempotencyKey) =>
+        apiRequest(`/api/v1/admin/locations/${encodeURIComponent(locationId)}/media/${encodeURIComponent(item.mediaId)}/visibility`, {
+          method: "POST", body, idempotencyKey,
+        }));
+      if (!result) return;
+      setSelected(null);
+      setReason("");
+      onChanged();
+    } catch (cause) {
+      setError(wf04Error(cause));
+    } finally { setBusy(false); }
+  }
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="text-base">Ảnh và video công bố tại địa điểm</CardTitle>
+        <CardDescription>Nội dung đang hiển thị và đã ẩn; chỉ thay đổi nội dung thuộc nguồn công bố hiện tại. Liên kết xem có thời hạn ngắn.</CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        {status !== "Active" && <p className="text-xs text-slate-500">Chỉ quản lý ảnh khi địa điểm đang hoạt động.</p>}
+        {status === "Active" && <Button type="button" size="sm" variant="outline" disabled={loading || busy} onClick={() => setMediaReload((value) => value + 1)}>Làm mới ảnh và video</Button>}
+        {error && <p role="alert" className="text-xs text-red-700">{error}</p>}
+        {loading && <p className="text-xs text-slate-500">Đang tải ảnh...</p>}
+        {status === "Active" && !loading && !error && media.length === 0 && <p className="text-xs text-slate-500">Không có ảnh đã duyệt.</p>}
+        {status === "Active" && !loading && <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          {media.map((item) => (
+            <div key={item.mediaId} className="space-y-2 rounded-lg border border-slate-200 p-3 text-xs">
+              {item.contentType.startsWith("video/") ? (
+                <video src={item.url} controls preload="metadata" className="h-36 w-full rounded-md object-contain" />
+              ) : (
+                // Signed URLs must not be sent through the Next image optimizer.
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={item.url} alt="Ảnh minh chứng đã duyệt" className="h-36 w-full rounded-md object-cover" />
+              )}
+              <div className="flex items-center justify-between gap-2">
+                <Link href={`/admin/nguoi-dung-uy-tin/${encodeURIComponent(item.contributorId)}`} className="font-semibold text-teal-700 hover:underline">{item.contributorName}</Link>
+                <Badge variant={item.hidden ? "red" : "teal"}>{item.hidden ? "Đã ẩn" : "Đang hiển thị"}</Badge>
+              </div>
+              <p className="text-slate-500">{item.featureTypes.length ? item.featureTypes.map((feature) => displayLabel(featureLabels, feature)).join(", ") : "Minh chứng tiếp cận"}</p>
+              {selected === item.mediaId ? (
+                <div className="space-y-2">
+                  <input value={reason} onChange={(event) => setReason(event.target.value)} maxLength={500} placeholder="Lý do (10–500 ký tự)" className="h-9 w-full rounded-lg border border-slate-200 px-3" />
+                  <div className="flex gap-2">
+                    <Button type="button" size="sm" disabled={busy} onClick={() => void changeVisibility(item)}>Xác nhận</Button>
+                    <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => { setSelected(null); setReason(""); }}>Hủy</Button>
+                  </div>
+                </div>
+              ) : <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => { setSelected(item.mediaId); setReason(""); }}>{item.hidden ? "Hiện lại" : "Ẩn nội dung"}</Button>}
+            </div>
+          ))}
+        </div>}
+      </CardContent>
+    </Card>
+  );
+}
+
+function LocationComments({ locationId }: { locationId: string }) {
+  const [page, setPage] = useState(1);
+  const [items, setItems] = useState<LocationComment[]>([]);
+  const [totalPages, setTotalPages] = useState(1);
+  const [reload, setReload] = useState(0);
+  const [reason, setReason] = useState("");
+  const [selected, setSelected] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const attempt = useRef(new MutationAttempt());
+
+  useEffect(() => {
+    let cancelled = false;
+    async function load() {
+      setLoading(true);
+      try {
+        const params = new URLSearchParams({ locationId, status: "Visible", page: String(page), pageSize: "20" });
+        const result = await apiRequest<{ items: LocationComment[]; totalPages: number }>(`/api/v1/admin/comments?${params}`);
+        if (!cancelled) {
+          if (page > result.data.totalPages) {
+            setPage(result.data.totalPages);
+            return;
+          }
+          setItems(result.data.items);
+          setTotalPages(result.data.totalPages);
+          setError(null);
+        }
+      } catch (cause) {
+        if (!cancelled) { setItems([]); setError(wf04Error(cause)); }
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    }
+    void load();
+    return () => { cancelled = true; };
+  }, [locationId, page, reload]);
+
+  async function hide(comment: LocationComment) {
+    const trimmed = reason.trim();
+    if (trimmed.length < 10 || trimmed.length > 1500) {
+      setError("Lý do ẩn bình luận phải có từ 10 đến 1500 ký tự.");
+      return;
+    }
+    const body = { decision: "Hide", expectedVersion: comment.version, reason: trimmed };
+    setBusy(true);
+    setError(null);
+    try {
+      const result = await attempt.current.run(`comment:${locationId}:${comment.id}`, body, (idempotencyKey) =>
+        apiRequest(`/api/v1/admin/locations/${encodeURIComponent(locationId)}/comments/${encodeURIComponent(comment.id)}/moderation`, {
+          method: "POST", body, idempotencyKey,
+        }));
+      if (!result) return;
+      setSelected(null);
+      setReason("");
+      setReload((value) => value + 1);
+    } catch (cause) {
+      setError(wf04Error(cause));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="text-base">Bình luận đã duyệt tại địa điểm</CardTitle>
+        <CardDescription>Gồm cả phản hồi; phản hồi của bình luận gốc đã ẩn có thể không xuất hiện trên bản đồ.</CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        <Link href="/admin/binh-luan-cong-dong" className="text-xs font-medium text-teal-700 hover:underline">Mở trang kiểm duyệt bình luận</Link>
+        {error && <p role="alert" className="text-xs text-red-700">{error}</p>}
+        {loading && <p className="text-xs text-slate-500">Đang tải bình luận...</p>}
+        {!loading && !error && items.length === 0 && <p className="text-xs text-slate-500">Không có bình luận đã duyệt trên trang này.</p>}
+        {!loading && !error && items.map((comment) => (
+          <div key={comment.id} className="space-y-2 rounded-lg border border-slate-200 p-3 text-xs">
+            <div className="flex items-center justify-between gap-2">
+              <Link href={`/admin/nguoi-dung-uy-tin/${encodeURIComponent(comment.userId)}`} className="font-semibold text-teal-700 hover:underline">{comment.authorDisplayName}</Link>
+              <span className="text-slate-500">{new Date(comment.createdAt).toLocaleString("vi-VN")}</span>
+            </div>
+            <p className="whitespace-pre-wrap break-words text-slate-800">{comment.content}</p>
+            {selected === comment.id ? (
+              <div className="space-y-2">
+                <input value={reason} onChange={(event) => setReason(event.target.value)} maxLength={1500} placeholder="Lý do ẩn (10–1500 ký tự)" className="h-9 w-full rounded-lg border border-slate-200 px-3" />
+                <div className="flex gap-2">
+                  <Button type="button" size="sm" disabled={busy} onClick={() => void hide(comment)}>Xác nhận ẩn</Button>
+                  <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => { setSelected(null); setReason(""); }}>Hủy</Button>
+                </div>
+              </div>
+            ) : <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => { setSelected(comment.id); setReason(""); }}>Ẩn bình luận</Button>}
+          </div>
+        ))}
+        <div className="flex items-center justify-between text-xs text-slate-500">
+          <Button type="button" size="sm" variant="outline" disabled={page <= 1 || busy || loading} onClick={() => setPage((value) => value - 1)}>Trang trước</Button>
+          <span>Trang {page} / {totalPages}</span>
+          <Button type="button" size="sm" variant="outline" disabled={page >= totalPages || busy || loading} onClick={() => setPage((value) => value + 1)}>Trang sau</Button>
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
 export default function AdminLocationsPage() {
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
@@ -154,15 +456,11 @@ export default function AdminLocationsPage() {
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionSuccess, setActionSuccess] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [showAdvancedMetaIds, setShowAdvancedMetaIds] = useState(false);
   const [copiedId, setCopiedId] = useState(false);
   const [reloadToken, setReloadToken] = useState(0);
+  const mutationAttempt = useRef(new MutationAttempt());
 
   // Metadata patch state
-  const [metaDecision, setMetaDecision] = useState<"Approve" | "Dismiss">("Approve");
-  const [metaProposalId, setMetaProposalId] = useState("");
-  const [metaReportId, setMetaReportId] = useState("");
-  const [metaSubmissionId, setMetaSubmissionId] = useState("");
   const [metaName, setMetaName] = useState("");
   const [metaAddress, setMetaAddress] = useState("");
   const [metaLat, setMetaLat] = useState("");
@@ -177,9 +475,8 @@ export default function AdminLocationsPage() {
 
   // Lifecycle state
   const [lifecycleAction, setLifecycleAction] = useState<
-    "ConfirmClosure" | "ConfirmReopening" | "ConfirmStructuralChange" | "ConfirmReplacement"
+    "ConfirmClosure" | "ConfirmReopening" | "ConfirmStructuralChange" | "ConfirmReplacement" | "Hide" | "Unhide"
   >("ConfirmClosure");
-  const [lifecycleSourceId, setLifecycleSourceId] = useState("");
   const [lifecycleReplacementId, setLifecycleReplacementId] = useState("");
   const [lifecycleReason, setLifecycleReason] = useState("");
 
@@ -192,6 +489,15 @@ export default function AdminLocationsPage() {
   const triggerReload = useCallback(() => {
     setReloadToken((prev) => prev + 1);
   }, []);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setLifecycleReplacementId("");
+      setMergeTargetId("");
+      setMergePreview(null);
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [selectedId]);
 
   useEffect(() => {
     let cancelled = false;
@@ -248,10 +554,6 @@ export default function AdminLocationsPage() {
           setMetaAddress(d.formattedAddress ?? "");
           setMetaLat(String(d.latitude));
           setMetaLng(String(d.longitude));
-          const firstProposal = d.pendingSourceProposals[0];
-          setMetaProposalId(firstProposal?.id ?? "");
-          setMetaReportId(firstProposal?.sourceReportId ?? "");
-          setMetaSubmissionId(firstProposal?.sourceSubmissionId ?? "");
           setMergePreview(null);
         }
       } catch {
@@ -273,10 +575,6 @@ export default function AdminLocationsPage() {
     setActionError(null);
     setActionSuccess(null);
 
-    if (!metaProposalId.trim() && !metaReportId.trim() && !metaSubmissionId.trim()) {
-      setActionError("Cần nhập ít nhất một mã đề xuất, báo cáo hoặc hồ sơ đóng góp để cập nhật thông tin địa điểm.");
-      return;
-    }
     if (metaReason.trim().length < 10) {
       setActionError("Lý do cập nhật thông tin địa điểm cần ít nhất 10 ký tự.");
       return;
@@ -286,26 +584,71 @@ export default function AdminLocationsPage() {
     try {
       const latNum = Number(metaLat);
       const lngNum = Number(metaLng);
-      await apiRequest(`/api/v1/admin/locations/${encodeURIComponent(detail.id)}/metadata`, {
-        method: "PATCH",
-        body: {
-          sourceProposalId: metaProposalId.trim() || null,
-          sourceReportId: metaReportId.trim() || null,
-          sourceSubmissionId: metaSubmissionId.trim() || null,
-          decision: metaDecision,
+      if (!metaLat.trim() || !metaLng.trim() || !Number.isFinite(latNum) || !Number.isFinite(lngNum)) {
+        setActionError("Tọa độ địa điểm không hợp lệ.");
+        return;
+      }
+      const body = {
+          sourceProposalId: null,
+          sourceReportId: null,
+          sourceSubmissionId: null,
+          decision: "Approve",
           name: metaName.trim() || null,
           formattedAddress: metaAddress.trim() || null,
           latitude: Number.isFinite(latNum) ? latNum : null,
           longitude: Number.isFinite(lngNum) ? lngNum : null,
+          confirmScopeId: null,
           expectedMetadataVersion: detail.metadataVersion,
           reason: metaReason.trim(),
-        },
-      });
+      };
+      const result = await mutationAttempt.current.run(`metadata:${detail.id}`, body, (idempotencyKey) =>
+        apiRequest(`/api/v1/admin/locations/${encodeURIComponent(detail.id)}/metadata`, {
+          method: "PATCH", body, idempotencyKey,
+        }));
+      if (!result) return;
       setActionSuccess("Đã lưu quyết định cập nhật thông tin địa điểm.");
       setMetaReason("");
       triggerReload();
     } catch (cause) {
       setActionError(cause instanceof Error ? cause.message : "Không thể cập nhật thông tin địa điểm.");
+    } finally {
+      setIsSubmitting(false);
+    }
+  }
+
+  async function handleProposal(proposal: AdminMetadataHistoryItem, decision: "Approve" | "Dismiss") {
+    if (!detail || isSubmitting) return;
+    setActionError(null);
+    setActionSuccess(null);
+    if (metaReason.trim().length < 10) {
+      setActionError("Nhập lý do tối thiểu 10 ký tự trong phần thông tin địa điểm trước khi xử lý đề xuất.");
+      return;
+    }
+    setIsSubmitting(true);
+    try {
+      const body = {
+          sourceProposalId: proposal.id,
+          sourceReportId: proposal.sourceReportId ?? null,
+          sourceSubmissionId: proposal.sourceSubmissionId ?? null,
+          decision,
+          name: null,
+          formattedAddress: null,
+          latitude: null,
+          longitude: null,
+          confirmScopeId: null,
+          expectedMetadataVersion: detail.metadataVersion,
+          reason: metaReason.trim(),
+      };
+      const result = await mutationAttempt.current.run(`metadata:${detail.id}`, body, (idempotencyKey) =>
+        apiRequest(`/api/v1/admin/locations/${encodeURIComponent(detail.id)}/metadata`, {
+          method: "PATCH", body, idempotencyKey,
+        }));
+      if (!result) return;
+      setActionSuccess(decision === "Approve" ? "Đã áp dụng đề xuất." : "Đã bỏ qua đề xuất.");
+      setMetaReason("");
+      triggerReload();
+    } catch (cause) {
+      setActionError(cause instanceof Error ? cause.message : "Không thể xử lý đề xuất.");
     } finally {
       setIsSubmitting(false);
     }
@@ -352,10 +695,6 @@ export default function AdminLocationsPage() {
     setActionError(null);
     setActionSuccess(null);
 
-    if (!lifecycleSourceId.trim()) {
-      setActionError("Cần nhập mã báo cáo hoặc hồ sơ đóng góp làm căn cứ chuyển trạng thái.");
-      return;
-    }
     if (lifecycleReason.trim().length < 10) {
       setActionError("Lý do chuyển trạng thái vòng đời phải tối thiểu 10 ký tự.");
       return;
@@ -363,19 +702,25 @@ export default function AdminLocationsPage() {
 
     setIsSubmitting(true);
     try {
-      await apiRequest(`/api/v1/admin/locations/${encodeURIComponent(detail.id)}/lifecycle`, {
-        method: "PATCH",
-        body: {
+      const body = {
           action: lifecycleAction,
-          reportId: lifecycleSourceId.trim(),
+          effectiveAt: null,
+          evidenceSubmissionId: null,
+          reportId: null,
+          sourceProposalId: null,
+          affectedScopeIds: null,
           replacementLocationId:
             lifecycleAction === "ConfirmReplacement" && lifecycleReplacementId.trim()
               ? lifecycleReplacementId.trim()
               : null,
           expectedMetadataVersion: detail.metadataVersion,
           reason: lifecycleReason.trim(),
-        },
-      });
+      };
+      const result = await mutationAttempt.current.run(`lifecycle:${detail.id}`, body, (idempotencyKey) =>
+        apiRequest(`/api/v1/admin/locations/${encodeURIComponent(detail.id)}/lifecycle`, {
+          method: "PATCH", body, idempotencyKey,
+        }));
+      if (!result) return;
       setActionSuccess(`Đã thực hiện ${lifecycleAction} cho địa điểm ${detail.name}.`);
       setLifecycleReason("");
       triggerReload();
@@ -552,7 +897,14 @@ export default function AdminLocationsPage() {
                 <button
                   key={loc.id}
                   type="button"
-                  onClick={() => setSelectedId(loc.id)}
+                  onClick={() => {
+                    if (loc.id !== selectedId) {
+                      setLifecycleReplacementId("");
+                      setMergeTargetId("");
+                      setMergePreview(null);
+                    }
+                    setSelectedId(loc.id);
+                  }}
                   className={`w-full rounded-xl border p-3 text-left transition ${
                     selectedId === loc.id
                       ? "border-teal-600 bg-teal-50/70 ring-1 ring-teal-600/20"
@@ -662,13 +1014,6 @@ export default function AdminLocationsPage() {
                         <h3 className="text-sm font-bold text-slate-900">Thông tin địa điểm &amp; Tọa độ chuẩn</h3>
                         <p className="text-xs text-slate-500">Chỉnh sửa trực tiếp tên, địa chỉ, tọa độ hoặc duyệt đề xuất từ cộng đồng</p>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => setShowAdvancedMetaIds((v) => !v)}
-                        className="text-xs font-medium text-teal-700 hover:underline"
-                      >
-                        {showAdvancedMetaIds ? "Ẩn mã căn cứ" : "Gắn mã đề xuất / báo cáo"}
-                      </button>
                     </div>
                     <div className="grid gap-3 sm:grid-cols-2">
                       <div>
@@ -703,38 +1048,8 @@ export default function AdminLocationsPage() {
                           className="h-9 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm font-mono"
                         />
                       </div>
-                      {showAdvancedMetaIds && (
-                        <>
-                          <div>
-                            <label className="mb-1 block text-xs font-semibold text-slate-600">Mã đề xuất chỉnh sửa (tùy chọn)</label>
-                            <input
-                              value={metaProposalId}
-                              onChange={(e) => setMetaProposalId(e.target.value)}
-                              placeholder="Mã đề xuất (nếu có)…"
-                              className="h-9 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs font-mono"
-                            />
-                          </div>
-                          <div>
-                            <label className="mb-1 block text-xs font-semibold text-slate-600">Mã báo cáo / hồ sơ căn cứ (tùy chọn)</label>
-                            <input
-                              value={metaReportId}
-                              onChange={(e) => setMetaReportId(e.target.value)}
-                              placeholder="Mã báo cáo căn cứ…"
-                              className="h-9 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs font-mono"
-                            />
-                          </div>
-                        </>
-                      )}
                     </div>
-                    <div className="grid gap-3 sm:grid-cols-[190px_1fr]">
-                      <select
-                        value={metaDecision}
-                        onChange={(e) => setMetaDecision(e.target.value as "Approve" | "Dismiss")}
-                        className="h-9 rounded-lg border border-slate-200 bg-white px-3 text-sm"
-                      >
-                        <option value="Approve">Phê duyệt và lưu</option>
-                        <option value="Dismiss">Bác bỏ đề xuất</option>
-                      </select>
+                    <div className="grid gap-3">
                       <input
                         value={metaReason}
                         onChange={(e) => setMetaReason(e.target.value)}
@@ -749,6 +1064,24 @@ export default function AdminLocationsPage() {
                       </Button>
                     </div>
                   </form>
+
+                  {detail.pendingSourceProposals.length > 0 && (
+                    <div className="space-y-2">
+                      <h3 className="text-sm font-bold text-slate-900">Đề xuất đang chờ</h3>
+                      {detail.pendingSourceProposals.map((proposal) => (
+                        <div key={proposal.id} className="space-y-2 rounded-lg border border-amber-200 bg-amber-50/40 p-3 text-xs">
+                          <p>{proposal.reason}</p>
+                          <p className="break-words text-slate-600">
+                            {Object.entries(proposal.newValues).map(([key, value]) => `${key}: ${String(value)}`).join(" · ")}
+                          </p>
+                          <div className="flex gap-2">
+                            <Button type="button" size="sm" disabled={isSubmitting} onClick={() => void handleProposal(proposal, "Approve")}>Áp dụng đề xuất</Button>
+                            <Button type="button" size="sm" variant="outline" disabled={isSubmitting} onClick={() => void handleProposal(proposal, "Dismiss")}>Bỏ qua</Button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
 
                   <div className="space-y-2">
                     <h3 className="flex items-center gap-1.5 text-sm font-bold text-slate-900">
@@ -851,22 +1184,19 @@ export default function AdminLocationsPage() {
                       >
                         <option value="ConfirmClosure">Đóng cửa vĩnh viễn</option>
                         <option value="ConfirmReopening">Mở cửa hoạt động lại</option>
+                        <option value="Hide">Ẩn địa điểm tạm thời</option>
+                        <option value="Unhide">Hiện lại địa điểm đã ẩn tạm</option>
                         <option value="ConfirmStructuralChange">Cải tạo / thay đổi kết cấu</option>
                         <option value="ConfirmReplacement">Thay thế bằng địa điểm mới</option>
                       </select>
-                      <input
-                        value={lifecycleSourceId}
-                        onChange={(e) => setLifecycleSourceId(e.target.value)}
-                        placeholder="Mã báo cáo sai lệch căn cứ (UUID bắt buộc)..."
-                        className="h-9 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs font-mono"
-                      />
+                      {(lifecycleAction === "ConfirmClosure" || lifecycleAction === "ConfirmReopening") && (
+                        <p className="text-xs text-amber-700">Đóng cửa ngừng các tiện ích hiện tại; khi mở lại, địa điểm chờ xác minh và tiện ích cũ không tự khôi phục.</p>
+                      )}
+                      {(lifecycleAction === "Hide" || lifecycleAction === "Unhide") && (
+                        <p className="text-xs text-slate-600">Ẩn tạm không ngừng các tiện ích. Chỉ có thể hiện lại địa điểm được ẩn bằng thao tác này.</p>
+                      )}
                       {lifecycleAction === "ConfirmReplacement" && (
-                        <input
-                          value={lifecycleReplacementId}
-                          onChange={(e) => setLifecycleReplacementId(e.target.value)}
-                          placeholder="Mã địa điểm mới thay thế (UUID)..."
-                          className="h-9 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs font-mono"
-                        />
+                        <LocationPicker key={detail.id} selectedId={detail.id} value={lifecycleReplacementId} onChange={setLifecycleReplacementId} />
                       )}
                       <input
                         value={lifecycleReason}
@@ -881,7 +1211,7 @@ export default function AdminLocationsPage() {
                   </CardContent>
                 </Card>
 
-                <Card>
+                <div hidden><Card>
                   <CardHeader>
                     <CardTitle className="flex items-center gap-2 text-base">
                       <GitMerge className="size-4 text-teal-700" />
@@ -890,30 +1220,9 @@ export default function AdminLocationsPage() {
                     <CardDescription>Gộp địa điểm đang chọn vào một địa điểm chính thức khác và xử lý xung đột tiện ích</CardDescription>
                   </CardHeader>
                   <CardContent className="space-y-3">
-                    <select
-                      value={locations.some((l) => l.id === mergeTargetId && l.id !== detail.id) ? mergeTargetId : ""}
-                      onChange={(e) => {
-                        if (e.target.value) setMergeTargetId(e.target.value);
-                      }}
-                      className="h-9 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs text-slate-700"
-                    >
-                      <option value="">Chọn nhanh địa điểm đích giữ lại...</option>
-                      {locations
-                        .filter((l) => l.id !== detail.id && l.status !== "Merged")
-                        .map((l) => (
-                          <option key={l.id} value={l.id}>
-                            {l.name} ({displayLabel(locationStatusLabels, l.status)})
-                          </option>
-                        ))}
-                    </select>
-                    <div className="flex gap-2">
-                      <input
-                        value={mergeTargetId}
-                        onChange={(e) => setMergeTargetId(e.target.value)}
-                        placeholder="Hoặc dán UUID địa điểm đích giữ lại..."
-                        className="h-9 flex-1 rounded-lg border border-slate-200 bg-white px-3 text-xs font-mono"
-                      />
-                      <Button type="button" size="sm" variant="outline" disabled={isSubmitting} onClick={() => void handleMergePreview()}>
+                    <LocationPicker key={detail.id} selectedId={detail.id} value={mergeTargetId} onChange={(id) => { setMergeTargetId(id); setMergePreview(null); }} />
+                    <div className="flex justify-end">
+                      <Button type="button" size="sm" variant="outline" disabled={isSubmitting || !mergeTargetId} onClick={() => void handleMergePreview()}>
                         Xem trước
                       </Button>
                     </div>
@@ -954,8 +1263,11 @@ export default function AdminLocationsPage() {
                       </form>
                     )}
                   </CardContent>
-                </Card>
+                </Card></div>
               </div>
+
+              <LocationMedia key={`media:${detail.id}`} locationId={detail.id} status={detail.status} reloadToken={reloadToken} onChanged={triggerReload} />
+              <LocationComments key={`comments:${detail.id}`} locationId={detail.id} />
 
               {detail.metadataHistory.length > 0 && (
                 <Card>

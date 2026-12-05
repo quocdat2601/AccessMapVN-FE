@@ -16,6 +16,7 @@ export interface ContributionEvent {
   status: string;
   version: number;
   evidenceRefs: EvidenceRef[];
+  conductCategories?: string[] | null;
 }
 
 export interface VoteEvidenceInput {
@@ -198,6 +199,16 @@ export class MutationAttempt {
 
 const errors: Record<string, string> = {
   ACCOUNT_METRICS_UNAVAILABLE: "Chưa thể tải chỉ số tài khoản. Vui lòng thử lại.",
+  SCORE_LIMIT_EXCEEDED: "Điểm uy tín phải từ 0 đến 100 và điểm danh vọng không được âm.",
+  STATS_VERSION_CHANGED: "Điểm đã thay đổi. Hãy tải lại hồ sơ và kiểm tra trước khi điều chỉnh.",
+  SELF_ADJUSTMENT_FORBIDDEN: "Không thể tự điều chỉnh điểm của chính mình.",
+  STALE_METADATA_VERSION: "Địa điểm đã thay đổi. Hãy tải lại trước khi tiếp tục.",
+  MEDIA_SOURCE_CHANGED: "Nguồn ảnh đã thay đổi. Hãy tải lại danh sách.",
+  PUBLIC_MEDIA_UNAVAILABLE: "Không thể tải ảnh đã duyệt. Vui lòng thử lại.",
+  MEDIA_VISIBILITY_UNCHANGED: "Ảnh đã có trạng thái này. Hãy tải lại danh sách.",
+  MEDIA_LOCATION_NOT_ACTIVE: "Chỉ có thể quản lý ảnh khi địa điểm đang hoạt động.",
+  PUBLIC_MEDIA_NOT_FOUND: "Ảnh không còn thuộc nội dung công bố hiện tại.",
+  SELF_REVIEW_FORBIDDEN: "Không thể kiểm duyệt ảnh do chính mình đăng.",
   VOTE_CASE_EVIDENCE_CHANGED: "Bằng chứng đã thay đổi. Hãy xem lại vụ việc trước khi xác nhận.",
   DISTINCT_VOTE_ACT_REVIEW_REQUIRED: "Danh sách vụ việc liên quan đã thay đổi. Hãy xem lại các quyết định trước.",
   VOTE_INCIDENT_ALREADY_CONFIRMED: "Phiếu thuộc vụ việc đã được xác nhận.",
