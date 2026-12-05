@@ -66,6 +66,27 @@ try {
   assert.ok('WrongAddressOrPin' in moderationPres.reportReasonLabels);
   assert.ok('RecordPublication' in moderationPres.disputeDecisionLabels);
   assert.ok('CreateAdvisory' in moderationPres.disputeDecisionLabels);
+  for (const [type, label] of [
+    ['AccountStanding', 'Điểm uy tín'],
+    ['AccountStandingScore', 'Điểm uy tín'],
+    ['ReputationPoints', 'Điểm danh vọng'],
+  ]) {
+    assert.equal(moderationPres.displayLabel(moderationPres.scoreTypeLabels, type), label);
+  }
+  for (const [reason, label] of [
+    ['Qualified publication source applied under retained event policy.', 'Thưởng đóng góp được công bố đủ điều kiện'],
+    ['Reviewed canonical factual report issue applied.', 'Thưởng báo cáo sai lệch đã được xác minh'],
+    ['Authorized bounded reward adjustment applied.', 'Đã áp dụng điều chỉnh điểm danh vọng được phê duyệt.'],
+    ['Independent reversal of the actual applied standing deduction.', 'Đã đảo hiệu lực khoản trừ điểm uy tín đã áp dụng.'],
+    ['Authorized discretionary moderation case deduction.', 'Đã trừ điểm uy tín theo quyết định kiểm duyệt.'],
+    ['Explicit reviewed comment conduct source applied.', 'Đã áp dụng xử lý vi phạm bình luận sau khi xem xét.'],
+    ['Explicit reviewed report conduct applied.', 'Đã áp dụng xử lý vi phạm báo cáo sau khi xem xét.'],
+    ['Explicit source-backed independent Admin conduct decision applied.', 'Đã áp dụng quyết định xử lý vi phạm độc lập của quản trị viên dựa trên minh chứng.'],
+    ['Independent review confirmed coordinated vote manipulation.', 'Đã xác nhận hành vi thao túng phiếu bầu có phối hợp qua xem xét độc lập.'],
+    ['  Reviewed by the local moderation team.  ', '  Reviewed by the local moderation team.  '],
+  ]) {
+    assert.equal(moderationPres.displayLabel(moderationPres.scoreReasonLabels, reason), label);
+  }
   console.log('  ✅ Community moderation presentation helpers (PASSED)');
 
   // 2. Contribution waiting time & status metadata
