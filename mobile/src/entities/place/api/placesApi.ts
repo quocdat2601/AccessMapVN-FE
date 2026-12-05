@@ -354,7 +354,10 @@ export async function fetchPlacesInBBox(
       throw new Error('NO_VALID_SEARCH_ITEMS');
     }
     items = collected;
-  } catch {
+  } catch (err) {
+    if (err instanceof ApiError && (err.status === 429 || err.status === 408 || err.status === 0)) {
+      throw err;
+    }
     const legacyRaw = await apiClient.get<any[]>('/api/v1/places', {
       params: {
         minLng: bbox.west,

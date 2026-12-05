@@ -2,25 +2,27 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const webAdminRoot = path.resolve(__dirname, '..');
 const require = createRequire(import.meta.url);
 const ts = require(require.resolve('typescript', { paths: [webAdminRoot, path.resolve(webAdminRoot, '..')] }));
 
-async function importTsModule(relativePath, imports = {}) {
+async function importTsModule(relativePath, imports = {}, jsx = false) {
   const fullPath = path.join(webAdminRoot, relativePath);
   let source = fs.readFileSync(fullPath, 'utf8');
   for (const [specifier, url] of Object.entries(imports)) source = source.replace(specifier, url);
-  const { outputText } = ts.transpileModule(source, {
+  let { outputText } = ts.transpileModule(source, {
     fileName: fullPath,
     compilerOptions: {
       module: ts.ModuleKind.ESNext,
       target: ts.ScriptTarget.ES2022,
       esModuleInterop: true,
+      ...(jsx ? { jsx: ts.JsxEmit.ReactJSX } : {}),
     },
   });
+  if (jsx) outputText = outputText.replace('react/jsx-runtime', pathToFileURL(require.resolve('react/jsx-runtime')).href);
   const encoded = Buffer.from(outputText, 'utf8').toString('base64');
   return import(`data:text/javascript;base64,${encoded}`);
 }
@@ -119,10 +121,323 @@ try {
 
   await runWf04Tests();
   await runClaimAssessmentApprovalTests();
+  await runDisputeCandidateTests();
+  await runDisputeRetryTests();
+  await runDisputeEvidenceTests();
+  await runDisputePageRenderTests();
   console.log('\nAll web-admin unit tests passed.');
 } catch (error) {
   console.error('\nWeb-admin unit test suite failed:', error);
   process.exit(1);
+}
+
+async function runDisputePageRenderTests() {
+  const React = require('react');
+  const { renderToStaticMarkup } = require('react-dom/server');
+  const { groupDisputeMedia } = await importTsModule('src/entities/community-moderation/lib/dispute-evidence.ts');
+  const symbol = Symbol.for('dispute-page-fixture');
+  const fixture = { groupDisputeMedia, detail: null };
+  globalThis[symbol] = fixture;
+  const moduleUrl = (source) => 'data:text/javascript;base64,' + Buffer.from(source).toString('base64');
+  const reactUrl = pathToFileURL(require.resolve('react')).href;
+  const componentStub = moduleUrl(`
+    import React from '${reactUrl}';
+    const make = tag => ({ children, variant, ...props }) => React.createElement(tag, props, children);
+    export const Badge = make('span'), Button = make('button'), Card = make('section'),
+      CardContent = make('div'), CardHeader = make('div'), CardTitle = make('h2'),
+      EmptyState = make('div'), Skeleton = make('div');
+    export default make('a');
+  `);
+  const iconsStub = moduleUrl(`
+    import React from '${reactUrl}';
+    const icon = () => React.createElement('span');
+    export const ArrowLeft = icon, Camera = icon, ExternalLink = icon, MapPin = icon,
+      Scale = icon, ShieldCheck = icon, Video = icon;
+  `);
+  const entitiesStub = moduleUrl(`
+    export const disputeDecisionLabels = {}, disputeStatusLabels = {}, featureLabels = {},
+      publishedStatusLabels = {}, reportReasonLabels = {}, reportStatusLabels = {};
+    export const formatAdminDate = value => value ?? '';
+  `);
+  const presentationStub = moduleUrl(`
+    export const advisoryStatusLabels = {}, disputeReasonLabels = {};
+    export const displayLabel = (_labels, value) => value;
+  `);
+  const hookStub = moduleUrl(`
+    export const useDisputeDetail = () => globalThis[Symbol.for('dispute-page-fixture')].detail;
+  `);
+  const groupingStub = moduleUrl(`
+    export const groupDisputeMedia = globalThis[Symbol.for('dispute-page-fixture')].groupDisputeMedia;
+  `);
+  const imports = {
+    'next/link': componentStub,
+    'lucide-react': iconsStub,
+    '@/entities/community-moderation/lib/dispute-evidence': groupingStub,
+    '@/entities/community-moderation/lib/presentation': presentationStub,
+    '@/entities/community-moderation': entitiesStub,
+    '@/features/community-moderation/model/use-dispute-detail': hookStub,
+    '@/shared/ui/badge': componentStub,
+    '@/shared/ui/button': componentStub,
+    '@/shared/ui/card': componentStub,
+    '@/shared/ui/empty-state': componentStub,
+    '@/shared/ui/skeleton': componentStub,
+  };
+  try {
+    const { DisputeDetailPage } = await importTsModule('src/views/community-moderation/ui/dispute-detail-page.tsx', {
+      'from "react"': `from "${reactUrl}"`,
+      ...imports,
+    }, true);
+    const reports = ['a', 'b'].map((name) => ({
+      id: `report-${name}`, version: 3, reporterDisplayName: name, status: 'LinkedToDispute',
+      reason: 'Other', description: `Report ${name}`, createdAt: '2026-01-01',
+      evidence: [{ mediaIds: [`media-${name}`], mediaUrls: [`https://example.test/report-${name}.jpg`] }],
+    }));
+    const votes = ['a', 'b'].map((name) => ({
+      id: `vote-${name}`, voterDisplayName: name, voteType: 'Changed', createdAt: '2026-01-01',
+      evidenceMediaIds: [`media-${name}`], evidenceMediaUrls: [`https://example.test/vote-${name}.jpg`],
+    }));
+    fixture.detail = {
+      data: { id: 'case-a', locationId: 'place-a', featureType: 'Ramp', featureVersion: 1,
+        status: 'Open', openReason: 'Other', openedAt: '2026-01-01', votes, relatedReports: reports, decisions: [] },
+      isLoading: false, isMutating: false, error: null, conflict: false,
+    };
+    const markup = renderToStaticMarkup(React.createElement(DisputeDetailPage, { id: 'case-a' }));
+    assert.equal((markup.match(/<img /g) ?? []).length, 2);
+    assert.match(markup, /Báo cáo liên kết \(2\)/);
+    assert.match(markup, /Bình chọn liên kết \(2\)/);
+    assert.match(markup, /Đánh dấu tất cả không hợp lệ/);
+    assert.doesNotMatch(markup, /AI TB|Chỉ số hồ sơ minh chứng|Tạo cảnh báo tạm thời|Yêu cầu minh chứng/);
+    fixture.detail.data.status = 'CorrectionPending';
+    const pending = renderToStaticMarkup(React.createElement(DisputeDetailPage, { id: 'case-a' }));
+    assert.match(pending, /Ghi nhận nếu đính chính đã công bố/);
+    assert.match(pending, /Đưa về xem xét nếu chưa công bố/);
+    fixture.states = [];
+    fixture.index = 0;
+    fixture.detail.data.status = 'Open';
+    fixture.detail.decide = async (input) => { fixture.saved = input; return true; };
+    const reactHookStub = moduleUrl(`
+      const f = globalThis[Symbol.for('dispute-page-fixture')];
+      export function useState(initial) {
+        const index = f.index++;
+        if (!(index in f.states)) f.states[index] = initial;
+        return [f.states[index], value => { f.states[index] = typeof value === 'function' ? value(f.states[index]) : value; }];
+      }
+      export function useMemo(callback) { return callback(); }
+    `);
+    const { DisputeDetailPage: renderPage } = await importTsModule('src/views/community-moderation/ui/dispute-detail-page.tsx', {
+      'from "react"': `from "${reactHookStub}"`, ...imports,
+    }, true);
+    function render() { fixture.index = 0; return renderPage({ id: 'case-a' }); }
+    function find(tree, predicate) {
+      if (Array.isArray(tree)) {
+        for (const child of tree) { const result = find(child, predicate); if (result) return result; }
+      } else if (React.isValidElement(tree)) {
+        if (predicate(tree)) return tree;
+        return find(tree.props.children, predicate);
+      }
+      return null;
+    }
+    function byLabel(label) {
+      const element = find(render(), (node) => node.props['aria-label'] === label);
+      assert.ok(element, `Missing ${label}`);
+      return element;
+    }
+    const bulk = find(render(), (node) => node.props.children === 'Đánh dấu tất cả không hợp lệ');
+    assert.ok(bulk);
+    bulk.props.onClick();
+    assert.equal(byLabel('Kết quả báo cáo report-a').props.value, 'ConfirmedInvalid');
+    assert.equal(byLabel('Kết quả báo cáo report-b').props.value, 'ConfirmedInvalid');
+    byLabel('Kết quả báo cáo report-a').props.onChange({ target: { value: 'ConfirmedValid' } });
+    for (const report of reports) {
+      byLabel(`Phân loại kết luận ${report.id}`).props.onChange({ target: { value: 'Other' } });
+      byLabel(`Lý do kết quả báo cáo ${report.id}`).props.onChange({ target: { value: 'Reviewed evidence carefully' } });
+    }
+    find(render(), (node) => node.props.id === 'dispute-reason').props.onChange({ target: { value: 'Reviewed the dispute carefully' } });
+    reports[0].version = 4;
+    assert.equal(byLabel('Kết quả báo cáo report-a').props.value, '');
+    reports[0].version = 3;
+    await find(render(), (node) => node.type === 'form').props.onSubmit({ preventDefault() {} });
+    assert.equal(fixture.saved.decision, 'RetainBaseline');
+    assert.deepEqual(fixture.saved.reportOutcomes.map((item) => [item.reportId, item.expectedVersion, item.verificationOutcome]), [
+      ['report-a', 3, 'ConfirmedValid'], ['report-b', 3, 'ConfirmedInvalid'],
+    ]);
+    fixture.states = [];
+    fixture.detail.data.status = 'CorrectionPending';
+    find(render(), (node) => node.props.id === 'pending-action').props.onChange({ target: { value: 'ResumeReview' } });
+    find(render(), (node) => node.props.id === 'dispute-reason').props.onChange({ target: { value: 'Correction still needs review' } });
+    await find(render(), (node) => node.type === 'form').props.onSubmit({ preventDefault() {} });
+    assert.equal(fixture.saved.decision, 'ResumeReview');
+    assert.equal(fixture.saved.reportOutcomes, undefined);
+    console.log('  Dispute page render fixtures passed.');
+  } finally {
+    delete globalThis[symbol];
+  }
+}
+
+async function runDisputeEvidenceTests() {
+  const { groupDisputeMedia } = await importTsModule('src/entities/community-moderation/lib/dispute-evidence.ts');
+  const reports = [
+    { id: 'report-a', reporterDisplayName: 'A', evidence: [{ mediaIds: ['media-a'], mediaUrls: ['report-url-a'] }] },
+    { id: 'report-b', reporterDisplayName: 'B', evidence: [{ mediaIds: ['media-b'], mediaUrls: ['report-url-b'] }] },
+  ];
+  const votes = [
+    { id: 'vote-a', voterDisplayName: 'A', evidenceMediaIds: ['media-a'], evidenceMediaUrls: ['vote-url-a'] },
+    { id: 'vote-b', voterDisplayName: 'B', evidenceMediaIds: ['media-b'], evidenceMediaUrls: ['vote-url-b'] },
+  ];
+  const grouped = groupDisputeMedia(reports, votes);
+  assert.equal(grouped.length, 2);
+  assert.deepEqual(grouped.map((item) => item.sources.map((source) => `${source.type}:${source.id}`)), [
+    ['report:report-a', 'vote:vote-a'], ['report:report-b', 'vote:vote-b'],
+  ]);
+  assert.equal(grouped[0].url, 'report-url-a');
+  const missing = groupDisputeMedia(
+    [{ id: 'report-c', evidence: [{ mediaIds: ['shared'], mediaUrls: [''] }, { mediaUrls: ['same-url'] }] }],
+    [{ id: 'vote-c', evidenceMediaIds: ['shared'], evidenceMediaUrls: ['accessible'], evidenceMediaTypes: ['Video'] },
+      { id: 'vote-d', evidenceMediaUrls: ['same-url'] }],
+  );
+  assert.equal(missing.length, 3);
+  assert.equal(missing[0].url, 'accessible');
+  assert.equal(missing[0].isVideo, true);
+  assert.equal(missing[0].sources.length, 2);
+  assert.notEqual(missing[1].key, missing[2].key);
+  console.log('  Dispute media identity and source grouping fixtures passed.');
+}
+
+async function runDisputeRetryTests() {
+  const symbol = Symbol.for('dispute-retry-fixture');
+  const fixture = {
+    states: [], refs: [], stateIndex: 0, refIndex: 0, effects: 0, calls: [],
+    repository: {
+      async getDispute() {
+        return { data: { status: 'Open', version: 1, linkedReportIds: [] }, etag: '"1"' };
+      },
+      async decideDispute(id, input, etag, key) {
+        fixture.calls.push({ id, decision: input.decision, etag, key });
+        if (fixture.calls.length === 1) throw new Error('Connection lost after starting review');
+        if (fixture.calls.length === 2) return { data: { status: 'UnderReview', version: 2 }, etag: '"2"' };
+        if (fixture.calls.length === 3) throw new Error('Decision failed');
+        return { data: { status: 'AwaitingMoreInfo', version: 3 }, etag: '"3"' };
+      },
+    },
+  };
+  globalThis[symbol] = fixture;
+  const moduleUrl = (source) => 'data:text/javascript;base64,' + Buffer.from(source).toString('base64');
+  const reactStub = moduleUrl(`
+    const f = globalThis[Symbol.for('dispute-retry-fixture')];
+    export function useState(initial) {
+      const index = f.stateIndex++;
+      if (!(index in f.states)) f.states[index] = initial;
+      return [f.states[index], value => {
+        f.states[index] = typeof value === 'function' ? value(f.states[index]) : value;
+      }];
+    }
+    export function useRef(initial) {
+      const index = f.refIndex++;
+      return f.refs[index] ??= { current: initial };
+    }
+    export function useCallback(callback) { return callback; }
+    export function useEffect(effect) { if (f.effects++ === 0) effect(); }
+  `);
+  const entityStub = moduleUrl(`
+    export const communityModerationRepository = globalThis[Symbol.for('dispute-retry-fixture')].repository;
+    export const formatEtagFromVersion = version => version === undefined ? undefined : '"' + version + '"';
+  `);
+  const apiStub = moduleUrl('export class ApiError extends Error {}');
+  try {
+    const { useDisputeDetail: getDisputeDetail } = await importTsModule(
+      'src/features/community-moderation/model/use-dispute-detail.ts',
+      { 'from "react"': `from "${reactStub}"`, '@/entities/community-moderation': entityStub, '@/shared/api/api-client': apiStub },
+    );
+    function render() {
+      fixture.stateIndex = 0;
+      fixture.refIndex = 0;
+      return getDisputeDetail('case-a');
+    }
+    render();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const input = { decision: 'RequestEvidence', reason: 'Need additional evidence' };
+    assert.equal(await render().decide(input), false);
+    assert.equal(await render().decide(input), false);
+    const afterFailure = render();
+    assert.equal(afterFailure.data.status, 'UnderReview');
+    assert.equal(afterFailure.etag, '"2"');
+    assert.equal(afterFailure.error, 'Decision failed');
+    assert.equal(await afterFailure.decide(input), true);
+    assert.deepEqual(fixture.calls.map((call) => call.decision), [
+      'StartReview', 'StartReview', 'RequestEvidence', 'RequestEvidence',
+    ]);
+    assert.equal(fixture.calls[0].key, fixture.calls[1].key);
+    assert.equal(fixture.calls[2].key, fixture.calls[3].key);
+    assert.equal(fixture.calls[3].etag, '"2"');
+    console.log('  Dispute review partial-failure and retry fixtures passed.');
+  } finally {
+    delete globalThis[symbol];
+  }
+}
+
+async function runDisputeCandidateTests() {
+  const key = Symbol.for('dispute-candidate-fixture');
+  const fixture = { calls: [], reply: null };
+  globalThis[key] = fixture;
+  const stub = 'data:text/javascript;base64,' + Buffer.from(`
+    const fixture = globalThis[Symbol.for('dispute-candidate-fixture')];
+    export async function apiRequest(path, options) {
+      fixture.calls.push({ path, options });
+      return fixture.reply;
+    }
+  `).toString('base64');
+  try {
+    const { communityModerationRepository: repository } = await importTsModule(
+      'src/entities/community-moderation/api/community-moderation-repository.ts',
+      { '@/shared/api/api-client': stub },
+    );
+    fixture.reply = { data: {
+      items: [{
+        report: { reportId: 'report-a', version: 3, status: 'UnderReview', createdAt: '2026-01-02T00:00:00Z' },
+        reporterId: 'user-a', reason: 'IncorrectFeature', actorInvolved: true,
+      }],
+      nextCursor: 'next-page',
+    } };
+    const page = await repository.getDisputeReportCandidates('feature-a', 7, 'prior-page');
+    assert.deepEqual(page, {
+      items: [{ id: 'report-a', version: 3, status: 'UnderReview', createdAt: '2026-01-02T00:00:00Z',
+        reporterId: 'user-a', reason: 'IncorrectFeature', actorInvolved: true }],
+      nextCursor: 'next-page',
+    });
+    const url = new URL(fixture.calls[0].path, 'http://localhost');
+    assert.equal(url.searchParams.get('disputeFeatureId'), 'feature-a');
+    assert.equal(url.searchParams.get('disputeFeatureVersion'), '7');
+    assert.equal(url.searchParams.get('cursor'), 'prior-page');
+    const reports = [{ reportId: 'report-a', expectedVersion: 3 }, { reportId: 'report-b', expectedVersion: 2 }];
+    fixture.reply = { data: { caseId: 'case-a', version: 1 } };
+    await repository.createDisputeOverride({
+      locationFeatureId: 'feature-a', observedFeatureVersion: 7, reason: 'Review evidence', reportId: 'report-a', reports,
+    }, 'retry-key');
+    assert.equal(fixture.calls[1].options.idempotencyKey, 'retry-key');
+    assert.deepEqual(fixture.calls[1].options.body.reports, reports);
+    fixture.reply = { data: {
+      report: { report: { reportId: 'report-a', locationId: 'place-a', version: 3, status: 'LinkedToDispute' }, reason: 'IncorrectFeature', linkedDisputeCaseId: 'case-a' },
+      linkedSubmissionId: 'original-submission',
+      evidence: [{ evidenceId: 'evidence-a', linkedSubmissionId: 'supplement-submission', createdAt: '2026-01-02T00:00:00Z' }],
+      history: [],
+    } };
+    const report = await repository.getReport('report-a');
+    assert.equal(report.data.linkedSubmissionId, 'original-submission');
+    assert.equal(report.data.linkedDisputeCaseId, 'case-a');
+    assert.equal(report.data.evidence[0].linkedSubmissionId, 'supplement-submission');
+    const reportOutcomes = [
+      { reportId: 'report-a', expectedVersion: 3, verificationOutcome: 'ConfirmedValid', findingType: 'Other', reason: 'Reviewed evidence' },
+      { reportId: 'report-b', expectedVersion: 3, verificationOutcome: 'Duplicate', findingType: 'Other', reason: 'Duplicate report' },
+    ];
+    fixture.reply = { data: { caseId: 'case-a', version: 2 } };
+    await repository.decideDispute('case-a', { decision: 'RetainBaseline', reason: 'Reviewed evidence', reportOutcomes }, '"1"', 'close-key');
+    assert.equal(fixture.calls[3].options.etag, '"1"');
+    assert.equal(fixture.calls[3].options.idempotencyKey, 'close-key');
+    assert.deepEqual(fixture.calls[3].options.body.reportOutcomes, reportOutcomes);
+    console.log('  Dispute candidate pagination and atomic-open transport fixtures passed.');
+  } finally {
+    delete globalThis[key];
+  }
 }
 
 async function runClaimAssessmentApprovalTests() {

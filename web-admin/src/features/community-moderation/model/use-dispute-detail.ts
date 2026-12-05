@@ -1,12 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   communityModerationRepository,
   formatEtagFromVersion,
   type DisputeDecisionInput,
   type DisputeDetail,
-  type DisputeRelatedReport,
 } from "@/entities/community-moderation";
 import { ApiError } from "@/shared/api/api-client";
 
@@ -18,6 +17,8 @@ export function useDisputeDetail(id: string) {
   const [isLoading, setIsLoading] = useState(true);
   const [isMutating, setIsMutating] = useState(false);
   const [revision, setRevision] = useState(0);
+  const pendingDecision = useRef<{ payload: string; key: string } | null>(null);
+  const pendingStartReview = useRef<{ id: string; etag: string; key: string } | null>(null);
 
   const reload = useCallback(() => {
     setIsLoading(true);
@@ -36,51 +37,36 @@ export function useDisputeDetail(id: string) {
         const response = await communityModerationRepository.getDispute(id, controller.signal);
         const dispute = response.data;
 
-        let relatedReports: DisputeRelatedReport[] = dispute.relatedReports ?? [];
-        if (relatedReports.length === 0 && dispute.locationId) {
-          try {
-            const reportsQueue = await communityModerationRepository.getReports(
-              { page: 1, pageSize: 30 },
-              controller.signal,
-            );
-            const matchingItems = reportsQueue.items.filter(
-              (r) =>
-                r.locationId === dispute.locationId &&
-                (!r.featureType || r.featureType === dispute.featureType),
-            );
-            const fullReports = await Promise.all(
-              matchingItems.slice(0, 6).map(async (item) => {
-                try {
-                  const detailResp = await communityModerationRepository.getReport(
-                    item.id,
-                    controller.signal,
-                  );
-                  const d = detailResp.data;
-                  return {
-                    id: d.id,
-                    reporterDisplayName: d.reporterDisplayName || "Người báo cáo thực địa",
-                    reason: d.reason,
-                    description: d.description,
-                    status: d.status,
-                    createdAt: d.createdAt,
-                    evidence: d.evidence ?? [],
-                  } satisfies DisputeRelatedReport;
-                } catch {
-                  return {
-                    id: item.id,
-                    reporterDisplayName: "Người báo cáo thực địa",
-                    reason: item.reason,
-                    description: item.description,
-                    status: item.status,
-                    createdAt: item.createdAt,
-                    evidence: [],
-                  } satisfies DisputeRelatedReport;
-                }
-              }),
-            );
-            relatedReports = fullReports;
-          } catch {}
-        }
+        const relatedReports = await Promise.all(dispute.linkedReportIds.map(async (reportId) => {
+          const { data: report } = await communityModerationRepository.getReport(reportId, controller.signal);
+          const evidence = await Promise.all(report.evidence.map(async (item) => {
+            const results = await Promise.allSettled((item.mediaIds ?? []).map(async (mediaId) => {
+              const access = await communityModerationRepository.getEvidenceAccess(reportId, mediaId, controller.signal);
+              if (!access.data.accessUrl) throw new Error("Không thể tải đường dẫn minh chứng báo cáo.");
+              return access.data.accessUrl;
+            }));
+            if (controller.signal.aborted) throw new DOMException("Aborted", "AbortError");
+            const mediaUrls = results.map((result) => result.status === "fulfilled" ? result.value : "");
+            return {
+              ...item,
+              mediaUrls,
+              mediaLoadError: results.some((result) => result.status === "rejected")
+                ? "Không thể tải một số tệp minh chứng báo cáo."
+                : undefined,
+            };
+          }));
+          return {
+            id: report.id,
+            version: report.version,
+            linkedSubmissionId: report.linkedSubmissionId,
+            reporterDisplayName: report.reporterDisplayName,
+            reason: report.reason,
+            description: report.description,
+            status: report.status,
+            createdAt: report.createdAt,
+            evidence,
+          };
+        }));
 
         setData({ ...dispute, relatedReports });
         setEtag(response.etag ?? formatEtagFromVersion(dispute.version));
@@ -131,7 +117,11 @@ export function useDisputeDetail(id: string) {
       setConflict(false);
       try {
         let currentEtag = etag;
-        if (data?.status === "Open" && input.decision !== "StartReview") {
+        const closing = input.decision === "RetainBaseline" || input.decision === "RecordPublication";
+        if (disputeStatus === "Open" && input.decision !== "StartReview" && !closing) {
+          if (pendingStartReview.current?.id !== id || pendingStartReview.current.etag !== currentEtag) {
+            pendingStartReview.current = { id, etag: currentEtag, key: crypto.randomUUID() };
+          }
           const startRes = await communityModerationRepository.decideDispute(
             id,
             {
@@ -139,19 +129,60 @@ export function useDisputeDetail(id: string) {
               reason: "Tiếp nhận phân xử hồ sơ tranh chấp.",
             },
             currentEtag,
+            pendingStartReview.current.key,
           );
           currentEtag = startRes.etag ?? formatEtagFromVersion(startRes.data.version) ?? currentEtag;
+          pendingStartReview.current = null;
+          setEtag(currentEtag);
+          setData((previous) => previous ? {
+            ...previous,
+            status: startRes.data.status,
+            version: startRes.data.version,
+          } : previous);
         }
-        const response = await communityModerationRepository.decideDispute(id, input, currentEtag);
+        const payload = JSON.stringify({ input, etag: currentEtag });
+        if (pendingDecision.current?.payload !== payload) {
+          pendingDecision.current = { payload, key: crypto.randomUUID() };
+        }
+        const response = await communityModerationRepository.decideDispute(id, input, currentEtag, pendingDecision.current.key);
+        pendingDecision.current = null;
         setEtag(response.etag ?? formatEtagFromVersion(response.data.version));
         reload();
         return true;
       } catch (reason) {
-        if (reason instanceof ApiError && reason.isConcurrencyConflict) {
-          setConflict(true);
-          setError("Tranh chấp đã được quản trị viên khác cập nhật. Dữ liệu mới nhất đang được tải lại.");
-          reload();
-          return false;
+        if (reason instanceof ApiError) {
+          if (reason.code === "INVOLVED_DISPUTE_REVIEW_FORBIDDEN" || reason.code === "INVOLVED_REPORT_REVIEW_FORBIDDEN") {
+            setError("Không thể xử lý tranh chấp vì tài khoản của bạn có liên quan đến báo cáo, lượt bình chọn, hồ sơ đóng góp hoặc minh chứng. Hãy nhờ quản trị viên khác không liên quan xử lý.");
+            return false;
+          }
+          if (reason.code === "REPORTER_ISSUE_ALREADY_DECIDED") {
+            setError("Một người đã có kết luận cho cùng vấn đề. Hãy xem lại và đánh dấu báo cáo trùng nếu phù hợp.");
+            return false;
+          }
+          if (reason.code === "REPORT_ISSUE_CHANGED") {
+            setError("Các báo cáo đã có lịch sử kết luận thuộc những vấn đề khác nhau; cần xem lại từng báo cáo trước khi khép tranh chấp.");
+            return false;
+          }
+          if (reason.code === "CORRECTION_NOT_PUBLISHED") {
+            setError("Hồ sơ đính chính chưa thực sự được công bố cho tiện ích này. Hãy duyệt xuất bản trước khi xác nhận.");
+            return false;
+          }
+          if (reason.code === "INVALID_DISPUTE_TRANSITION") {
+            setError("Không thể áp dụng quyết định ở trạng thái tranh chấp hiện tại. Hãy tải lại và kiểm tra hồ sơ.");
+            return false;
+          }
+          if (reason.code === "DISPUTE_REPORT_OUTCOMES_REQUIRED" || reason.code === "REPORT_DISPUTE_LINK_CHANGED") {
+            pendingDecision.current = null;
+            setError("Danh sách hoặc trạng thái báo cáo liên kết đã thay đổi. Hãy tải lại và kiểm tra trước khi lưu.");
+            return false;
+          }
+          if (reason.isConcurrencyConflict) {
+            pendingDecision.current = null;
+            setConflict(true);
+            silentReload();
+            setError("Tranh chấp hoặc báo cáo đã được cập nhật. Dữ liệu mới nhất đang được tải lại.");
+            return false;
+          }
         }
         setError(reason instanceof Error ? reason.message : "Không thể lưu quyết định.");
         return false;
@@ -159,7 +190,7 @@ export function useDisputeDetail(id: string) {
         setIsMutating(false);
       }
     },
-    [data?.status, etag, id, reload],
+    [disputeStatus, etag, id, reload, silentReload],
   );
 
   return { data, etag, error, conflict, isLoading, isMutating, reload, decide };

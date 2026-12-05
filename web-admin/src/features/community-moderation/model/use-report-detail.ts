@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   communityModerationRepository,
   formatEtagFromVersion,
@@ -18,6 +18,7 @@ export function useReportDetail(id: string) {
   const [isLoading, setIsLoading] = useState(true);
   const [isMutating, setIsMutating] = useState(false);
   const [revision, setRevision] = useState(0);
+  const disputeAttempt = useRef<{ signature: string; key: string } | null>(null);
   const reload = useCallback(() => {
     setIsLoading(true);
     setError(null);
@@ -153,7 +154,7 @@ export function useReportDetail(id: string) {
   );
 
   const openAndLinkDispute = useCallback(
-    async (reason: string): Promise<{ caseId: string; linked: boolean } | null> => {
+    async (reason: string, reports: Array<{ reportId: string; expectedVersion: number }>): Promise<{ caseId: string } | null> => {
       if (!data?.locationFeatureId || !data.observedFeatureVersion) {
         setError("Báo cáo này chưa gắn với tiện ích đã công bố nên chưa thể mở tranh chấp.");
         return null;
@@ -161,65 +162,35 @@ export function useReportDetail(id: string) {
       setIsMutating(true);
       setError(null);
       try {
-        const res = await communityModerationRepository.createDisputeOverride({
+        const input = {
           locationFeatureId: data.locationFeatureId,
           observedFeatureVersion: data.observedFeatureVersion,
           reason: reason.trim(),
-          evidenceSubmissionId: data.linkedSubmissionId,
           reportId: data.id,
-        });
-        const raw = res.data as unknown as { caseId?: string; id?: string };
-        const caseId = raw.caseId ?? raw.id ?? null;
-        if (!caseId) return null;
-
-        let linked = false;
-        if (etag && (data.status === "Submitted" || data.status === "UnderReview")) {
-          try {
-            let currentVersion = data.version;
-            let currentEtag = etag;
-            if (data.status === "Submitted") {
-              const startRes = await communityModerationRepository.transitionReport(
-                id,
-                {
-                  decision: "StartReview",
-                  expectedVersion: currentVersion,
-                  note: "Tiếp nhận xem xét và mở hồ sơ tranh chấp.",
-                },
-                currentEtag,
-              );
-              currentVersion = startRes.data.version ?? currentVersion + 1;
-              currentEtag = startRes.etag ?? formatEtagFromVersion(currentVersion) ?? currentEtag;
-            }
-            const linkNote =
-              reason.trim().length >= 10
-                ? reason.trim()
-                : `Liên kết báo cáo với hồ sơ tranh chấp ${caseId.slice(0, 8)}.`;
-            const linkRes = await communityModerationRepository.transitionReport(
-              id,
-              {
-                decision: "LinkDispute",
-                expectedVersion: currentVersion,
-                note: linkNote,
-                disputeCaseId: caseId,
-              },
-              currentEtag,
-            );
-            setEtag(linkRes.etag ?? formatEtagFromVersion(linkRes.data.version));
-            linked = true;
-          } catch {
-            // Dispute created even if auto-link was skipped; still return caseId for direct navigation
-          }
+          reports: [...reports].sort((a, b) => a.reportId.localeCompare(b.reportId)),
+        };
+        const signature = JSON.stringify(input);
+        if (disputeAttempt.current?.signature !== signature) {
+          disputeAttempt.current = { signature, key: crypto.randomUUID() };
         }
+        const res = await communityModerationRepository.createDisputeOverride(input, disputeAttempt.current.key);
+        const caseId = res.data.caseId;
+        if (!caseId) throw new Error("Phản hồi tạo tranh chấp không có mã hồ sơ.");
+        disputeAttempt.current = null;
         silentReload();
-        return { caseId, linked };
+        return { caseId };
       } catch (reasonErr: unknown) {
-        setError(reasonErr instanceof Error ? reasonErr.message : "Không thể mở hồ sơ tranh chấp.");
+        if (reasonErr instanceof ApiError && reasonErr.code === "INVOLVED_DISPUTE_REVIEW_FORBIDDEN") {
+          setError("Không thể mở tranh chấp vì tài khoản của bạn có liên quan đến báo cáo, lượt bình chọn, hồ sơ đóng góp hoặc minh chứng. Hãy nhờ quản trị viên khác không liên quan xử lý.");
+        } else {
+          setError(reasonErr instanceof Error ? reasonErr.message : "Không thể mở hồ sơ tranh chấp.");
+        }
         return null;
       } finally {
         setIsMutating(false);
       }
     },
-    [data, etag, id, silentReload],
+    [data, silentReload],
   );
 
   return {

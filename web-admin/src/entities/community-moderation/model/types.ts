@@ -125,7 +125,9 @@ export interface DisputeVoteSummary {
   voterReputationTier?: string;
   voterReputationScore?: number;
   evidenceMediaIds?: string[];
+  evidenceMediaTypes?: string[];
   evidenceMediaUrls?: string[];
+  mediaLoadError?: string;
   aiConfidence?: number;
   gpsDistanceMeters?: number;
   aiSummary?: string;
@@ -133,6 +135,8 @@ export interface DisputeVoteSummary {
 
 export interface DisputeRelatedReport {
   id: string;
+  version: number;
+  linkedSubmissionId?: string;
   reporterDisplayName?: string;
   reason: ReportReason;
   description: string;
@@ -162,6 +166,7 @@ export interface TemporaryAdvisory {
 }
 
 export interface DisputeDetail extends DisputeQueueItem {
+  baselineStatus?: PublishedFeatureStatus;
   votes: DisputeVoteSummary[];
   decisions: DisputeDecisionRecord[];
   advisory?: TemporaryAdvisory;
@@ -173,6 +178,7 @@ export interface DisputeDetail extends DisputeQueueItem {
   eligibleVoterCount?: number;
   freshnessFactor?: number;
   relatedReports?: DisputeRelatedReport[];
+  linkedReportIds: string[];
 }
 
 export interface DisputeDecisionInput {
@@ -184,6 +190,15 @@ export interface DisputeDecisionInput {
   advisoryReason?: string;
   advisoryEvidenceReference?: string;
   revokeAdvisoryId?: string;
+  hideMediaIds?: string[];
+  reportOutcomes?: Array<{
+    reportId: string;
+    expectedVersion: number;
+    verificationOutcome: "ConfirmedValid" | "ConfirmedInvalid" | "Duplicate";
+    findingType: "IncorrectAtObservation" | "ChangedSinceObservation" | "Other";
+    reason: string;
+    publishMediaIds?: string[];
+  }>;
 }
 
 export interface ReportQueueItem {
@@ -204,10 +219,14 @@ export interface ReportQueueItem {
 
 export interface ReportEvidence {
   id: string;
+  linkedSubmissionId?: string;
   description?: string;
   mediaIds?: string[];
   mediaUrl?: string;
   mediaContentType?: string;
+  mediaContentTypes?: string[];
+  mediaUrls?: string[];
+  mediaLoadError?: string;
   aiConfidence?: number;
   gpsDistanceMeters?: number;
   aiSummary?: string;
@@ -232,6 +251,8 @@ export interface ReportHistoryEntry {
 }
 
 export interface ReportDetail extends ReportQueueItem {
+  targetType?: string;
+  actorInvolved?: boolean;
   reporterDisplayName?: string;
   locationFeatureId?: string;
   proposedAddress?: string;
@@ -269,6 +290,16 @@ export interface ReportDetail extends ReportQueueItem {
   evidence: ReportEvidence[];
   history: ReportHistoryEntry[];
   version: number;
+}
+
+export interface DisputeReportCandidate {
+  id: string;
+  version: number;
+  reporterId: string;
+  status: ReportStatus;
+  reason: ReportReason;
+  createdAt: string;
+  actorInvolved: boolean;
 }
 
 export interface ReportTransitionInput {

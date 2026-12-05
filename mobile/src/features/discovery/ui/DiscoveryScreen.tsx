@@ -752,7 +752,21 @@ export function DiscoveryScreen({
       {/* UI Overlays */}
       <View style={styles.overlayTop}>
         <HeaderBar />
-        {(placesError || visibilityError) && <Text accessibilityRole="alert" style={{ color: '#b91c1c', backgroundColor: 'white', padding: 8 }}>Không thể cập nhật bản đồ. Dữ liệu cũ có thể chưa được cập nhật.</Text>}
+        {(placesError || visibilityError) && (
+          <TouchableOpacity
+            accessibilityRole="alert"
+            activeOpacity={0.8}
+            onPress={() => {
+              setVisibilityError(false);
+              refresh(true);
+            }}
+            style={{ backgroundColor: '#FEF2F2', borderBottomWidth: 1, borderBottomColor: '#FECACA', paddingHorizontal: 12, paddingVertical: 8 }}
+          >
+            <Text style={{ color: '#B91C1C', fontSize: 12.5, fontWeight: '600' }}>
+              Không thể cập nhật bản đồ. Dữ liệu cũ có thể chưa được cập nhật. Nhấn để thử lại.
+            </Text>
+          </TouchableOpacity>
+        )}
         <View style={styles.searchWrapper}>
           <SearchBar
             value={searchQuery}

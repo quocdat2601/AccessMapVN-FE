@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ArrowLeft, AlertTriangle, Bot, Camera, CheckCircle2, ExternalLink, GitCompareArrows, MapPin, MessageSquare, Scale, ShieldCheck, Video } from "lucide-react";
 import {
   featureLabels,
@@ -9,6 +9,8 @@ import {
   publishedStatusLabels,
   reportReasonLabels,
   reportStatusLabels,
+  communityModerationRepository,
+  type DisputeReportCandidate,
   type PublishedFeatureStatus,
   type ReportDecision,
   type ReportFindingType,
@@ -16,6 +18,7 @@ import {
 } from "@/entities/community-moderation";
 import { displayLabel, locationStatusLabels } from "@/entities/community-moderation/lib/presentation";
 import { useReportDetail } from "@/features/community-moderation/model/use-report-detail";
+import { ApiError } from "@/shared/api/api-client";
 import { Badge } from "@/shared/ui/badge";
 import { Button } from "@/shared/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/shared/ui/card";
@@ -70,6 +73,13 @@ export function ReportDetailPage({ id }: { id: string }) {
   const [note, setNote] = useState("");
   const [actionFeedback, setActionFeedback] = useState<string | null>(null);
   const [createdDisputeId, setCreatedDisputeId] = useState<string | null>(null);
+  const [showDisputePicker, setShowDisputePicker] = useState(false);
+  const [disputeCandidates, setDisputeCandidates] = useState<DisputeReportCandidate[]>([]);
+  const [candidateCursor, setCandidateCursor] = useState<string | null>(null);
+  const [candidateLoading, setCandidateLoading] = useState(false);
+  const [candidateError, setCandidateError] = useState<string | null>(null);
+  const [selectedReports, setSelectedReports] = useState<Array<{ reportId: string; expectedVersion: number }>>([]);
+  const candidateRequest = useRef<AbortController | null>(null);
   const [address, setAddress] = useState("");
   const [latitude, setLatitude] = useState("");
   const [longitude, setLongitude] = useState("");
@@ -156,21 +166,61 @@ export function ReportDetailPage({ id }: { id: string }) {
     }
   }
 
-  async function handleOpenDispute() {
+  useEffect(() => () => candidateRequest.current?.abort(), [id]);
+
+  async function loadDisputeCandidates(cursor?: string) {
+    if (!detail.data?.locationFeatureId || !detail.data.observedFeatureVersion) return;
+    candidateRequest.current?.abort();
+    const controller = new AbortController();
+    candidateRequest.current = controller;
+    setCandidateLoading(true);
+    setCandidateError(null);
+    try {
+      const page = await communityModerationRepository.getDisputeReportCandidates(
+        detail.data.locationFeatureId,
+        detail.data.observedFeatureVersion,
+        cursor,
+        controller.signal,
+      );
+      if (controller.signal.aborted) return;
+      setDisputeCandidates((previous) => cursor ? [...previous, ...page.items] : page.items);
+      setCandidateCursor(page.nextCursor);
+    } catch (error) {
+      if (!controller.signal.aborted) {
+        if (error instanceof ApiError && error.code === "INVALID_REPORT_PAGE") {
+          setCandidateError("Backend từ chối bộ lọc báo cáo (INVALID_REPORT_PAGE). Nếu backend đang chạy bản cũ, hãy build và khởi động lại backend rồi thử lại.");
+        } else if (error instanceof ApiError && error.code === "FEATURE_VERSION_CHANGED") {
+          setCandidateError("Tiện ích đã được cập nhật sang phiên bản khác. Hãy tải lại báo cáo để kiểm tra.");
+        } else {
+          setCandidateError(error instanceof Error ? error.message : "Không thể tải báo cáo phù hợp.");
+        }
+      }
+    } finally {
+      if (!controller.signal.aborted) setCandidateLoading(false);
+    }
+  }
+
+  function showCandidates() {
     if (!detail.data) return;
+    setSelectedReports([{ reportId: detail.data.id, expectedVersion: detail.data.version }]);
+    setDisputeCandidates([]);
+    setCandidateCursor(null);
+    setShowDisputePicker(true);
+    void loadDisputeCandidates();
+  }
+
+  async function handleOpenDispute() {
+    if (!detail.data || selectedReports[0]?.reportId !== detail.data.id || selectedReports.length < 2) return;
     setActionFeedback(null);
     const disputeReason =
       note.trim().length >= 10
         ? note.trim()
         : `Mở tranh chấp từ báo cáo sai lệch: ${detail.data.description.slice(0, 120)}`;
-    const result = await detail.openAndLinkDispute(disputeReason);
+    const result = await detail.openAndLinkDispute(disputeReason, selectedReports);
     if (result?.caseId) {
       setCreatedDisputeId(result.caseId);
-      setActionFeedback(
-        result.linked
-          ? "Đã tạo và liên kết hồ sơ tranh chấp thành công."
-          : "Đã tạo hồ sơ tranh chấp thành công.",
-      );
+      setShowDisputePicker(false);
+      setActionFeedback("Đã mở tranh chấp và liên kết tất cả báo cáo đã chọn.");
     }
   }
 
@@ -899,18 +949,70 @@ export function ReportDetailPage({ id }: { id: string }) {
                     )}
                     {data.locationFeatureId &&
                       data.observedFeatureVersion &&
-                      data.status !== "LinkedToDispute" &&
+                      data.targetType === "Feature" &&
+                      (data.status === "Submitted" || data.status === "UnderReview") &&
+                      !data.isStaleBaseline &&
+                      !data.actorInvolved &&
                       !createdDisputeId && (
                         <Button
                           type="button"
                           variant="outline"
                           className="w-full bg-white"
                           disabled={detail.isMutating}
-                          onClick={() => void handleOpenDispute()}
+                          onClick={showCandidates}
                         >
-                          <Scale className="size-3.5" /> Mở &amp; liên kết hồ sơ tranh chấp
+                          <Scale className="size-3.5" /> Chọn báo cáo để mở tranh chấp
                         </Button>
                       )}
+                    {showDisputePicker && selectedReports[0]?.reportId === data.id && (
+                      <div className="space-y-2 rounded-lg border border-teal-200 bg-white p-3">
+                        <p className="font-semibold">Chọn ít nhất một báo cáo khác cùng tiện ích và phiên bản.</p>
+                        <p>Báo cáo hiện tại đã được chọn. Đã chọn {selectedReports.length}/100 báo cáo.</p>
+                        {disputeCandidates.filter((candidate) => candidate.id !== data.id).map((candidate) => {
+                          const checked = selectedReports.some((item) => item.reportId === candidate.id);
+                          return (
+                            <div key={candidate.id} className="rounded border border-slate-200 p-2">
+                            <label className="flex items-start gap-2">
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                disabled={candidate.actorInvolved || (!checked && selectedReports.length >= 100) || detail.isMutating}
+                                onChange={() => setSelectedReports((previous) => checked
+                                  ? previous.filter((item) => item.reportId !== candidate.id)
+                                  : [...previous, { reportId: candidate.id, expectedVersion: candidate.version }])}
+                              />
+                              <span>
+                                {reportReasonLabels[candidate.reason] ?? candidate.reason} · {reportStatusLabels[candidate.status]}
+                                <br />{formatAdminDate(candidate.createdAt)} · Người báo cáo: {candidate.reporterId.slice(0, 8)}
+                                {candidate.actorInvolved && <span className="block text-amber-700">Bạn có liên quan, không thể chọn.</span>}
+                              </span>
+                            </label>
+                            <Link href={`/admin/bao-cao-sai-lech/${candidate.id}`} target="_blank" className="ml-5 mt-1 inline-block font-semibold text-teal-700 underline">
+                              Xem báo cáo và minh chứng
+                            </Link>
+                            </div>
+                          );
+                        })}
+                        {candidateError && <p className="text-red-700">{candidateError}</p>}
+                        {candidateError && (
+                          <Button type="button" variant="outline" onClick={() => void loadDisputeCandidates(candidateCursor ?? undefined)}>Thử tải lại</Button>
+                        )}
+                        {candidateLoading && <p>Đang tải báo cáo...</p>}
+                        {!candidateLoading && !candidateError && !candidateCursor &&
+                          !disputeCandidates.some((candidate) => candidate.id !== data.id) && (
+                            <p>Chưa có báo cáo khác phù hợp với cùng tiện ích và phiên bản.</p>
+                          )}
+                        {!candidateLoading && candidateCursor && (
+                          <Button type="button" variant="outline" onClick={() => void loadDisputeCandidates(candidateCursor)}>Tải thêm báo cáo</Button>
+                        )}
+                        <div className="flex gap-2">
+                          <Button type="button" disabled={selectedReports.length < 2 || detail.isMutating || candidateLoading || !!candidateError} onClick={() => void handleOpenDispute()}>
+                            {detail.isMutating ? "Đang lưu..." : "Mở tranh chấp"}
+                          </Button>
+                          <Button type="button" variant="outline" onClick={() => { candidateRequest.current?.abort(); setShowDisputePicker(false); }}>Hủy</Button>
+                        </div>
+                      </div>
+                    )}
                     {(createdDisputeId || data.linkedDisputeCaseId) && (
                       <Link
                         href={`/admin/tranh-chap-tiep-can/${createdDisputeId || data.linkedDisputeCaseId}`}

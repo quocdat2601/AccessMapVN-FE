@@ -14,7 +14,7 @@ import type {
   DisputeDecisionInput,
   DisputeDetail,
   DisputeQueueItem,
-  EvidenceAccess,
+  DisputeReportCandidate,
   MetadataCorrectionInput,
   ReportDetail,
   ReportQueueItem,
@@ -117,6 +117,9 @@ function normalizeReportDetail(raw: unknown): ReportDetail {
     : [];
   return {
     ...base,
+    targetType: typeof outer.targetType === "string" ? outer.targetType : undefined,
+    actorInvolved: typeof outer.actorInvolved === "boolean" ? outer.actorInvolved : undefined,
+    linkedDisputeCaseId: typeof outer.linkedDisputeCaseId === "string" ? outer.linkedDisputeCaseId : undefined,
     reporterDisplayName:
       typeof outerRec.reporterDisplayName === "string"
         ? outerRec.reporterDisplayName
@@ -167,8 +170,12 @@ function normalizeReportDetail(raw: unknown): ReportDetail {
       .map((x) => ({ sourceType: String(x.sourceType), sourceId: String(x.sourceId) })),
     evidence: rawEvidence.map((e) => ({
       id: String(e.evidenceId ?? e.id ?? ""),
+      linkedSubmissionId: typeof e.linkedSubmissionId === "string" ? e.linkedSubmissionId : undefined,
       description: typeof e.description === "string" ? e.description : undefined,
       mediaIds: Array.isArray(e.mediaIds) ? e.mediaIds.map(String) : undefined,
+      mediaContentTypes: Array.isArray(e.mediaContentTypes)
+        ? e.mediaContentTypes.map(String)
+        : undefined,
       mediaContentType:
         Array.isArray(e.mediaContentTypes) && typeof e.mediaContentTypes[0] === "string"
           ? e.mediaContentTypes[0]
@@ -232,6 +239,9 @@ function normalizeDisputeDetail(raw: unknown): DisputeDetail {
   if (!raw || typeof raw !== "object") return raw as DisputeDetail;
   const r = raw as Record<string, unknown>;
   const base = normalizeDisputeSummary(raw);
+  if (!Array.isArray(r.linkedReportIds)) {
+    throw new Error("Backend chưa hỗ trợ danh sách báo cáo liên kết. Hãy cập nhật backend.");
+  }
   const rawVotes = Array.isArray(r.linkedVotes)
     ? (r.linkedVotes as Array<Record<string, unknown>>)
     : Array.isArray(r.votes)
@@ -246,6 +256,7 @@ function normalizeDisputeDetail(raw: unknown): DisputeDetail {
     | undefined;
   return {
     ...base,
+    baselineStatus: r.baselineStatus as DisputeDetail["baselineStatus"],
     publishedStatus: (r.currentPublishedStatus ?? base.publishedStatus) as DisputeDetail["publishedStatus"],
     votes: rawVotes.map((v, idx) => ({
       id: String(v.id ?? v.voteId ?? `vote-${idx}`),
@@ -268,6 +279,9 @@ function normalizeDisputeDetail(raw: unknown): DisputeDetail {
         typeof v.voterReputationScore === "number" ? v.voterReputationScore : undefined,
       evidenceMediaIds: Array.isArray(v.evidenceMediaIds)
         ? v.evidenceMediaIds.map(String)
+        : undefined,
+      evidenceMediaTypes: Array.isArray(v.evidenceMediaTypes)
+        ? v.evidenceMediaTypes.map(String)
         : undefined,
       aiConfidence: typeof v.aiConfidence === "number" ? v.aiConfidence : undefined,
       gpsDistanceMeters:
@@ -296,6 +310,8 @@ function normalizeDisputeDetail(raw: unknown): DisputeDetail {
       : undefined,
     relatedReports: rawReports.map((rep, idx) => ({
       id: String(rep.id ?? rep.reportId ?? `rep-${idx}`),
+      version: Number(rep.version),
+      linkedSubmissionId: typeof rep.linkedSubmissionId === "string" ? rep.linkedSubmissionId : undefined,
       reporterDisplayName: typeof rep.reporterDisplayName === "string" ? rep.reporterDisplayName : undefined,
       reason: (rep.reason as ReportQueueItem["reason"]) ?? "Other",
       description: String(rep.description ?? ""),
@@ -303,6 +319,7 @@ function normalizeDisputeDetail(raw: unknown): DisputeDetail {
       createdAt: String(rep.createdAt ?? base.openedAt),
       evidence: Array.isArray(rep.evidence) ? rep.evidence : [],
     })),
+    linkedReportIds: r.linkedReportIds.map(String),
     correctionSubmissionId:
       typeof r.linkedCorrectionSubmissionId === "string"
         ? r.linkedCorrectionSubmissionId
@@ -340,22 +357,25 @@ export const communityModerationRepository = {
       normalized.votes.map(async (vote) => {
         const mediaIds = vote.evidenceMediaIds ?? [];
         if (!mediaIds.length) return vote;
-        const urls = (
-          await Promise.all(
+        const results = await Promise.allSettled(
             mediaIds.map(async (mediaId) => {
-              try {
-                const res = await apiRequest<{ url?: string }>(
-                  `/api/v1/admin/media/${encodeURIComponent(mediaId)}/url`,
-                  { signal },
-                );
-                return res.data?.url ?? "";
-              } catch {
-                return "";
-              }
+              const res = await apiRequest<{ url: string }>(
+                `/api/v1/admin/media/${encodeURIComponent(mediaId)}/url`,
+                { signal },
+              );
+              if (!res.data?.url) throw new Error("Không thể tải đường dẫn minh chứng bình chọn.");
+              return res.data.url;
             }),
-          )
-        ).filter(Boolean);
-        return urls.length ? { ...vote, evidenceMediaUrls: urls } : vote;
+          );
+        if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
+        const urls = results.map((result) => result.status === "fulfilled" ? result.value : "");
+        return {
+          ...vote,
+          evidenceMediaUrls: urls,
+          mediaLoadError: results.some((result) => result.status === "rejected")
+            ? "Không thể tải một số tệp minh chứng bình chọn."
+            : undefined,
+        };
       }),
     );
     return {
@@ -386,6 +406,7 @@ export const communityModerationRepository = {
       reason: string;
       evidenceSubmissionId?: string;
       reportId?: string;
+      reports?: Array<{ reportId: string; expectedVersion: number }>;
     },
     idempotencyKey = crypto.randomUUID(),
   ) {
@@ -397,12 +418,43 @@ export const communityModerationRepository = {
         ? { evidenceSubmissionId: input.evidenceSubmissionId.trim() }
         : {}),
       ...(input.reportId?.trim() ? { reportId: input.reportId.trim() } : {}),
+      ...(input.reports ? { reports: input.reports } : {}),
     };
-    return apiRequest<DisputeDetail>(`/api/v1/admin/community-disputes`, {
+    return apiRequest<{ caseId: string; version: number }>(`/api/v1/admin/community-disputes`, {
       method: "POST",
       body,
       idempotencyKey,
     });
+  },
+
+  async getDisputeReportCandidates(featureId: string, version: number, cursor?: string, signal?: AbortSignal) {
+    const query = new URLSearchParams({
+      disputeFeatureId: featureId,
+      disputeFeatureVersion: String(version),
+      pageSize: "20",
+    });
+    if (cursor) query.set("cursor", cursor);
+    const response = await apiRequest<{
+      items: Array<{
+        report: { reportId: string; version: number; status: DisputeReportCandidate["status"]; createdAt: string };
+        reporterId: string;
+        reason: DisputeReportCandidate["reason"];
+        actorInvolved: boolean;
+      }>;
+      nextCursor: string | null;
+    }>(`/api/v1/admin/reports?${query}`, { signal });
+    return {
+      items: response.data.items.map((item): DisputeReportCandidate => ({
+        id: item.report.reportId,
+        version: item.report.version,
+        status: item.report.status,
+        createdAt: item.report.createdAt,
+        reporterId: item.reporterId,
+        reason: item.reason,
+        actorInvolved: item.actorInvolved,
+      })),
+      nextCursor: response.data.nextCursor,
+    };
   },
 
   async getReports(query: AdminQueueQuery = {}, signal?: AbortSignal) {
@@ -461,9 +513,10 @@ export const communityModerationRepository = {
     };
   },
 
-  async getEvidenceAccess(reportId: string, mediaId: string) {
+  async getEvidenceAccess(reportId: string, mediaId: string, signal?: AbortSignal) {
     const res = await apiRequest<{ mediaId?: string; url?: string; expiresAt?: string }>(
       `/api/v1/admin/reports/${encodeURIComponent(reportId)}/media/${encodeURIComponent(mediaId)}`,
+      { signal },
     );
     return {
       ...res,

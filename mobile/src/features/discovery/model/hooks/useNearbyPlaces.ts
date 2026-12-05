@@ -190,11 +190,10 @@ export function useNearbyPlaces(
         saveDiskCache(key, nextPlaces);
       } catch {
         if (seq === fetchSeqRef.current) {
-          // Keep existing cached places and retry on next region change
+          // Keep existing cached places and retry automatically on transient failures
           setError('Không thể tải địa điểm gần đây');
-          // ponytail: fixed 2-retry backoff for cold-start 503 when cache is empty; upgrade to exponential jitter if needed
-          if (cache.size === 0 && retryCountRef.current < 2) {
-            const delayMs = retryCountRef.current === 0 ? 2000 : 4000;
+          if (retryCountRef.current < 2) {
+            const delayMs = retryCountRef.current === 0 ? 2500 : 5000;
             retryCountRef.current += 1;
             retryTimerRef.current = setTimeout(() => {
               retryTimerRef.current = null;
