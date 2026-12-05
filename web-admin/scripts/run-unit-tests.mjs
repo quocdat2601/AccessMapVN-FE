@@ -118,10 +118,105 @@ try {
   console.log('  ✅ Runtime config helpers (PASSED)');
 
   await runWf04Tests();
+  await runClaimAssessmentApprovalTests();
   console.log('\nAll web-admin unit tests passed.');
 } catch (error) {
   console.error('\nWeb-admin unit test suite failed:', error);
   process.exit(1);
+}
+
+async function runClaimAssessmentApprovalTests() {
+  const dataModule = (source) => 'data:text/javascript;base64,' + Buffer.from(source).toString('base64');
+  const fixtureKey = Symbol.for('wf04-claim-approval-fixture');
+  const detail = { id: 'submission-a', place: {}, claims: [] };
+  const calls = [];
+  globalThis[fixtureKey] = { calls, detail };
+  try {
+    const { validateClaimAssessment } = await importTsModule('src/features/contribution-moderation/model/claim-assessment.ts');
+    const timestamp = '2026-01-02T03:04:05.1234567+00:00';
+    const evidence = [
+      { id: 'photo-a', type: 'image', assessmentObservedAt: timestamp },
+      { id: 'video-a', type: 'video', assessmentObservedAt: timestamp, durationSeconds: 5 },
+    ];
+    const draft = {
+      outcome: 'ConfirmedCorrect',
+      observedAt: timestamp,
+      reason: '  Minh chứng thể hiện rõ hiện trạng.  ',
+      framesByMediaId: { 'photo-a': '', 'video-a': '2.75' },
+    };
+    const { assessment } = validateClaimAssessment('claim-a', draft, evidence, true);
+    assert.deepEqual(assessment, {
+      claimId: 'claim-a',
+      outcome: 'ConfirmedCorrect',
+      observedAt: draft.observedAt,
+      reason: draft.reason.trim(),
+      evidenceRefs: [
+        { mediaId: 'photo-a', frameTimestampSeconds: null },
+        { mediaId: 'video-a', frameTimestampSeconds: 2.75 },
+      ],
+    });
+    for (const outcome of ['ConfirmedIncorrect', 'Inconclusive']) {
+      const input = { ...draft, outcome };
+      assert.ok(validateClaimAssessment('claim-b', input, evidence, true).error);
+      assert.equal(validateClaimAssessment('claim-b', input, evidence, false).assessment.outcome, outcome);
+    }
+    for (const invalid of [
+      { observedAt: '2026-02-30T03:04:05Z' },
+      { observedAt: '2026-01-02T03:04:05+07:00' },
+      { observedAt: '2099-01-01T03:04:05Z' },
+      { reason: 'Quá ngắn' },
+      { reason: 'Minh chứng đã được xem.\nCần đối chiếu.' },
+      { framesByMediaId: {} },
+      { framesByMediaId: { 'old-photo': '' } },
+      { framesByMediaId: { 'video-a': '' } },
+      { framesByMediaId: { 'video-a': '-1' } },
+      { framesByMediaId: { 'video-a': '5.01' } },
+    ]) {
+      assert.ok(validateClaimAssessment('claim-a', { ...draft, ...invalid }, evidence, true).error);
+    }
+    assert.equal(validateClaimAssessment('claim-a', { ...draft, observedAt: '' }, evidence, true).assessment.observedAt, timestamp);
+    assert.ok(validateClaimAssessment('claim-a', draft, [{ ...evidence[0] }, { ...evidence[1], durationSeconds: undefined }], true).error);
+
+    const { backendContributionRepository: repository } = await importTsModule(
+      'src/entities/contribution/api/backend-contribution-repository.ts',
+      {
+        '@/entities/community-moderation/lib/presentation': dataModule('export const displayLabel = () => "";'),
+        '@/shared/lib/format': dataModule('export const formatNumber = String;'),
+        '../lib/presentation': dataModule('export const mediaAssessmentLabels = {}, scopeKindLabels = {}, submissionStatusLabels = {}, timelineReasonLabels = {};'),
+        '../model/types': dataModule('export const ModerationDecision = {};'),
+        '@/shared/api/api-client': dataModule(`
+          const {calls, detail} = globalThis[Symbol.for('wf04-claim-approval-fixture')];
+          export async function apiRequest(path, options) {
+            calls.push({path, options});
+            return { data: detail, etag: '"review-token"' };
+          }
+        `),
+      },
+    );
+    await repository.getById(detail.id);
+    const input = { claimIds: ['claim-a'], mediaIds: ['photo-a'], note: '  Ghi chú duyệt.  ' };
+    await repository.approve(detail.id, { ...input, claimAssessments: [assessment] });
+    const assessed = calls.at(-1);
+    assert.equal(assessed.path, '/api/v1/admin/submissions/submission-a/approve');
+    assert.equal(assessed.options.method, 'POST');
+    assert.equal(assessed.options.etag, '"review-token"');
+    assert.match(assessed.options.idempotencyKey, /^[0-9a-f-]{36}$/);
+    assert.deepEqual(assessed.options.body, {
+      approvedClaimIds: input.claimIds,
+      reason: 'Ghi chú duyệt.',
+      approvedMediaIds: input.mediaIds,
+      claimAssessments: [assessment],
+    });
+    await repository.approve(detail.id, input);
+    assert.deepEqual(calls.at(-1).options.body, {
+      approvedClaimIds: input.claimIds,
+      reason: 'Ghi chú duyệt.',
+      approvedMediaIds: input.mediaIds,
+    });
+    console.log('  WF04 claim assessment validation and approval transport fixtures passed.');
+  } finally {
+    delete globalThis[fixtureKey];
+  }
 }
 
 async function runWf04Tests() {

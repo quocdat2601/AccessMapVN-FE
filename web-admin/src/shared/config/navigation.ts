@@ -42,7 +42,7 @@ export const navigationGroups: NavigationGroup[] = [
     label: "Nền tảng",
     items: [
       { label: "Địa điểm & Hợp nhất", href: "/admin/dia-diem", icon: MapPin },
-      { label: "Người dùng & Uy tín", href: "/admin/nguoi-dung-uy-tin", icon: UsersRound },
+      { label: "Người dùng và uy tín", href: "/admin/nguoi-dung-uy-tin", icon: UsersRound },
       { label: "Báo cáo dữ liệu & Độ phủ", href: "/admin/bao-cao-du-lieu-do-phu", icon: ChartNoAxesCombined },
     ],
   },

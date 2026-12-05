@@ -13,7 +13,7 @@ import {
 
 const MODERATION_ERROR_MESSAGES: Record<string, string> = {
   SELF_REVIEW_FORBIDDEN:
-    "Không thể tự phê duyệt hoặc xử lý hồ sơ do chính tài khoản của bạn gửi lên. Hãy dùng tài khoản Admin khác.",
+    "Không thể tự phê duyệt hoặc xử lý hồ sơ do chính tài khoản của bạn gửi lên. Hãy dùng tài khoản quản trị viên khác.",
   PUBLICATION_EVIDENCE_UNUSABLE:
     "Ảnh/video minh chứng bị AI đánh giá không đạt chất lượng (ví dụ bị mờ) nên chưa đủ điều kiện phê duyệt công bố.",
   ADMIN_SOURCE_EVIDENCE_REQUIRED:
@@ -32,6 +32,8 @@ const MODERATION_ERROR_MESSAGES: Record<string, string> = {
     "Thông tin phê duyệt hoặc hạng mục được chọn chưa hợp lệ.",
   INVALID_APPROVED_CLAIMS:
     "Thông tin phê duyệt hoặc hạng mục được chọn chưa hợp lệ.",
+  INVALID_CLAIM_ASSESSMENT:
+    "Đánh giá nhận định chưa hợp lệ. Kiểm tra mốc quan sát trong bản nộp, minh chứng và kết quả đánh giá.",
   LOCATION_NOT_PUBLISHABLE:
     "Địa điểm hiện chưa ở trạng thái cho phép công bố.",
 };

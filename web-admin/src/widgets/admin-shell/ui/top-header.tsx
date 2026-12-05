@@ -137,7 +137,7 @@ export function TopHeader({ onMenuOpen }: { onMenuOpen: () => void }) {
         <DropdownMenu.Trigger asChild>
           <button className="flex items-center gap-2 rounded-lg p-1 outline-none transition hover:bg-slate-50 focus-visible:ring-2 focus-visible:ring-teal-600" aria-label="Mở menu quản trị viên">
             <Avatar.Root className="grid size-9 place-items-center overflow-hidden rounded-full bg-teal-700 text-xs font-bold text-white"><Avatar.Fallback>{identity.initials}</Avatar.Fallback></Avatar.Root>
-            <div className="hidden text-left xl:block"><p className="max-w-36 truncate text-xs font-semibold text-slate-900">{identity.displayName}</p><p className="text-[10px] text-slate-500">{identity.role}</p></div>
+            <div className="hidden text-left xl:block"><p className="max-w-36 truncate text-xs font-semibold text-slate-900">{identity.displayName}</p><p className="text-[10px] text-slate-500">{identity.role.toLowerCase() === "admin" ? "Quản trị viên" : identity.role}</p></div>
             <ChevronDown className="hidden size-3.5 text-slate-400 xl:block" />
           </button>
         </DropdownMenu.Trigger>

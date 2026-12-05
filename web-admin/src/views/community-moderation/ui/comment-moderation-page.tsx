@@ -19,16 +19,17 @@ import {
   formatEtagFromVersion,
   type AdminReportedCommentItem,
 } from "@/entities/community-moderation";
+import { formatVietnamDateTime } from "@/shared/lib/format";
 import { Badge } from "@/shared/ui/badge";
 import { Button } from "@/shared/ui/button";
 import { Card } from "@/shared/ui/card";
 import { UserActivityDrawer } from "@/widgets/user-activity-drawer/ui/user-activity-drawer";
 
 const CATEGORY_LABELS: Record<string, string> = {
-  SpamAdvertising: "Quảng cáo / Spam / Web lạ",
-  HarassmentHate: "Ngôn từ thô tục / Xúc phạm",
+  SpamAdvertising: "Quảng cáo, tin rác hoặc liên kết ngoài",
+  HarassmentHate: "Ngôn từ thô tục hoặc xúc phạm",
   PrivacyThreat: "Xâm phạm quyền riêng tư",
-  CoordinatedManipulation: "Sai sự thật / Thao túng",
+  CoordinatedManipulation: "Thông tin sai sự thật hoặc thao túng",
   Other: "Lý do khác",
 };
 
@@ -277,7 +278,7 @@ export function CommentModerationPage() {
                   )}
 
                   <p className="mt-2 text-[11px] text-slate-400">
-                    Đăng lúc: {new Date(selectedItem.createdAt).toLocaleString("vi-VN")} · Phiên bản v{selectedItem.commentVersion}
+                    Đăng lúc: {formatVietnamDateTime(selectedItem.createdAt)} · Phiên bản {selectedItem.commentVersion}
                   </p>
                 </div>
 
@@ -307,7 +308,7 @@ export function CommentModerationPage() {
                               </Link>
                             </div>
                             <span className="text-[11px] text-slate-400">
-                              {new Date(rep.createdAt).toLocaleString("vi-VN")}
+                              {formatVietnamDateTime(rep.createdAt)}
                             </span>
                           </div>
                           <p className="mt-1.5 text-slate-800">{rep.description}</p>

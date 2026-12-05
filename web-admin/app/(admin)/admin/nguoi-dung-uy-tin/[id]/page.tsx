@@ -2,7 +2,13 @@
 
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+} from "react";
 import {
   ArrowLeft,
   Award,
@@ -23,7 +29,14 @@ import {
   type AdminUserActivity360,
 } from "@/entities/community-moderation";
 import { apiRequest } from "@/shared/api/api-client";
-import { getAdminMetrics, MutationAttempt, wf04Error } from "@/entities/community-moderation/api/wf04";
+import {
+  getAdminMetrics,
+  MutationAttempt,
+  wf04Error,
+} from "@/entities/community-moderation/api/wf04";
+import { accountStatusLabels, commentStatusLabels, displayLabel, reportReasonLabels, reportStatusLabels, scoreReasonLabels, scoreTypeLabels } from "@/entities/community-moderation/lib/presentation";
+import { submissionStatusLabels } from "@/entities/contribution/lib/presentation";
+import { formatAccuracy, formatNumber, formatVietnamDateTime } from "@/shared/lib/format";
 import { Badge } from "@/shared/ui/badge";
 import { Button } from "@/shared/ui/button";
 import { Card } from "@/shared/ui/card";
@@ -62,8 +75,12 @@ function UserProfileDetail({ userId }: { userId: string }) {
   const [actionMsg, setActionMsg] = useState<string | null>(null);
 
   const [adjustOpen, setAdjustOpen] = useState(false);
-  const [adjustAction, setAdjustAction] = useState<"ConfirmViolation" | "RevokeReward" | "RestoreReward">("ConfirmViolation");
-  const [violationCategory, setViolationCategory] = useState("AttributableFalseSubmission");
+  const [adjustAction, setAdjustAction] = useState<
+    "ConfirmViolation" | "RevokeReward" | "RestoreReward"
+  >("ConfirmViolation");
+  const [violationCategory, setViolationCategory] = useState(
+    "AttributableFalseSubmission",
+  );
   const [adjustAmount, setAdjustAmount] = useState("10");
   const [adjustReason, setAdjustReason] = useState("");
   const [selectedSubmissionId, setSelectedSubmissionId] = useState("");
@@ -97,7 +114,9 @@ function UserProfileDetail({ userId }: { userId: string }) {
 
   async function toggleStatus() {
     if (!profile) return;
-    const reason = statusReason.trim() || "Cập nhật trạng thái tài khoản từ trang hồ sơ chi tiết.";
+    const reason =
+      statusReason.trim() ||
+      "Cập nhật trạng thái tài khoản từ trang hồ sơ chi tiết.";
     if (reason.length < 10) {
       setError("Lý do thay đổi trạng thái cần tối thiểu 10 ký tự.");
       return;
@@ -107,19 +126,26 @@ function UserProfileDetail({ userId }: { userId: string }) {
     setActionMsg(null);
     try {
       const nextStatus = profile.status === "Active" ? "Disabled" : "Active";
-      await apiRequest(`/api/v1/admin/users/${encodeURIComponent(profile.userId)}/status`, {
-        method: "PATCH",
-        body: {
-          status: nextStatus,
-          reason,
-          expectedProfileVersion: profile.profileVersion,
+      await apiRequest(
+        `/api/v1/admin/users/${encodeURIComponent(profile.userId)}/status`,
+        {
+          method: "PATCH",
+          body: {
+            status: nextStatus,
+            reason,
+            expectedProfileVersion: profile.profileVersion,
+          },
         },
-      });
+      );
       setStatusReason("");
-      setActionMsg(`Đã chuyển trạng thái tài khoản sang ${nextStatus}.`);
+      setActionMsg(`Đã chuyển trạng thái tài khoản sang ${displayLabel(accountStatusLabels, nextStatus)}.`);
       await loadAll();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Không thể cập nhật trạng thái tài khoản.");
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Không thể cập nhật trạng thái tài khoản.",
+      );
     } finally {
       setActionBusy(false);
     }
@@ -150,21 +176,29 @@ function UserProfileDetail({ userId }: { userId: string }) {
     } else {
       bodyPayload.confirmedViolationCategory = violationCategory;
       if (selectedSubmissionId) {
-        bodyPayload.evidenceRefs = [{ sourceType: "Submission", sourceId: selectedSubmissionId }];
+        bodyPayload.evidenceRefs = [
+          { sourceType: "Submission", sourceId: selectedSubmissionId },
+        ];
       }
     }
 
     setActionBusy(true);
     try {
-      const res = await adjustAttempt.current.run("profile-reputation-adjustment", bodyPayload, (idempotencyKey) =>
-        apiRequest<{ eventId: string; status: string }>("/api/v1/admin/reputation-adjustments", {
-          method: "POST",
-          body: bodyPayload,
-          idempotencyKey,
-        }),
+      const res = await adjustAttempt.current.run(
+        "profile-reputation-adjustment",
+        bodyPayload,
+        (idempotencyKey) =>
+          apiRequest<{ eventId: string; status: string }>(
+            "/api/v1/admin/reputation-adjustments",
+            {
+              method: "POST",
+              body: bodyPayload,
+              idempotencyKey,
+            },
+          ),
       );
       if (!res) return;
-      setActionMsg("Đã lưu điều chỉnh điểm / uy tín cho người dùng.");
+      setActionMsg("Đã lưu điều chỉnh điểm cho người dùng.");
       setAdjustReason("");
       setSourceEventId("");
       setSelectedSubmissionId("");
@@ -177,8 +211,12 @@ function UserProfileDetail({ userId }: { userId: string }) {
     }
   }
 
-  const sentReports = (activity?.reports ?? []).filter((r) => r.direction === "Sent");
-  const receivedReports = (activity?.reports ?? []).filter((r) => r.direction !== "Sent");
+  const sentReports = (activity?.reports ?? []).filter(
+    (r) => r.direction === "Sent",
+  );
+  const receivedReports = (activity?.reports ?? []).filter(
+    (r) => r.direction !== "Sent",
+  );
 
   return (
     <div className="mx-auto w-full max-w-[1200px] space-y-5 p-4 sm:p-6">
@@ -187,22 +225,33 @@ function UserProfileDetail({ userId }: { userId: string }) {
           href="/admin/nguoi-dung-uy-tin"
           className="inline-flex items-center gap-1.5 text-sm font-semibold text-teal-700 hover:underline"
         >
-          <ArrowLeft className="size-4" /> Quay lại danh sách Người dùng &amp; Uy tín
+          <ArrowLeft className="size-4" /> Quay lại danh sách Người dùng và uy tín
         </Link>
-        <Button variant="outline" size="sm" onClick={() => void loadAll()} disabled={loading}>
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => void loadAll()}
+          disabled={loading}
+        >
           <RefreshCw className="size-4" /> Làm mới
         </Button>
       </div>
 
       {error && (
-        <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">{error}</div>
+        <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+          {error}
+        </div>
       )}
       {actionMsg && (
-        <div className="rounded-lg border border-teal-200 bg-teal-50 px-3 py-2 text-xs text-teal-800">{actionMsg}</div>
+        <div className="rounded-lg border border-teal-200 bg-teal-50 px-3 py-2 text-xs text-teal-800">
+          {actionMsg}
+        </div>
       )}
 
       {loading && !profile ? (
-        <Card className="p-8 text-center text-sm text-slate-500">Đang tải hồ sơ chi tiết người dùng...</Card>
+        <Card className="p-8 text-center text-sm text-slate-500">
+          Đang tải hồ sơ chi tiết người dùng...
+        </Card>
       ) : profile ? (
         <>
           <Card className="p-5 border-slate-200">
@@ -213,24 +262,37 @@ function UserProfileDetail({ userId }: { userId: string }) {
                 </div>
                 <div className="space-y-1">
                   <div className="flex flex-wrap items-center gap-2">
-                    <h1 className="text-xl font-extrabold text-slate-950">{profile.name}</h1>
-                    <Badge variant={profile.status === "Active" ? "teal" : "red"}>{profile.status}</Badge>
-                    <Badge variant="neutral">v{profile.profileVersion}</Badge>
+                    <h1 className="text-xl font-extrabold text-slate-950">
+                      {profile.name}
+                    </h1>
+                    <Badge
+                      variant={profile.status === "Active" ? "teal" : "red"}
+                    >
+                      {displayLabel(accountStatusLabels, profile.status)}
+                    </Badge>
+                    <Badge variant="neutral">Phiên bản {profile.profileVersion}</Badge>
                   </div>
                   <div className="flex flex-wrap items-center gap-4 text-xs text-slate-600">
                     <span className="inline-flex items-center gap-1">
-                      <Mail className="size-3.5 text-slate-400" /> {profile.email}
-                      {profile.emailVerified && <CheckCircle2 className="size-3.5 text-teal-600" />}
+                      <Mail className="size-3.5 text-slate-400" />{" "}
+                      {profile.email}
+                      {profile.emailVerified && (
+                        <CheckCircle2 className="size-3.5 text-teal-600" />
+                      )}
                     </span>
                     {profile.phoneNumber && (
                       <span className="inline-flex items-center gap-1">
-                        <Phone className="size-3.5 text-slate-400" /> {profile.phoneNumber}
-                        {profile.phoneVerified && <CheckCircle2 className="size-3.5 text-teal-600" />}
+                        <Phone className="size-3.5 text-slate-400" />{" "}
+                        {profile.phoneNumber}
+                        {profile.phoneVerified && (
+                          <CheckCircle2 className="size-3.5 text-teal-600" />
+                        )}
                       </span>
                     )}
                   </div>
                   <p className="font-mono text-[11px] text-slate-400">
-                    ID: {profile.userId} · Tham gia: {new Date(profile.createdAt).toLocaleString("vi-VN")}
+                    ID: {profile.userId} · Tham gia:{" "}
+                    {formatVietnamDateTime(profile.createdAt)}
                   </p>
                 </div>
               </div>
@@ -270,25 +332,36 @@ function UserProfileDetail({ userId }: { userId: string }) {
 
             <div className="mt-5 grid gap-3 sm:grid-cols-4">
               <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3">
-                <p className="text-xs font-semibold text-slate-500">Điểm chấp hành</p>
-                <p className="mt-1 text-xl font-extrabold text-slate-950">{profile.accountStandingScore}/100</p>
+                <p className="text-xs font-semibold text-slate-500">
+                  Điểm uy tín
+                </p>
+                <p className="mt-1 text-xl font-extrabold text-slate-950">
+                  {profile.accountStandingScore}/100
+                </p>
               </div>
               <div className="rounded-xl border border-teal-200 bg-teal-50/50 p-3">
-                <p className="text-xs font-semibold text-teal-800">Điểm uy tín đóng góp</p>
-                <p className="mt-1 text-xl font-extrabold text-teal-900">{profile.reputationPoints}</p>
-              </div>
-              <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3">
-                <p className="text-xs font-semibold text-slate-500">Độ chính xác đóng góp</p>
-                <p className="mt-1 text-xl font-extrabold text-slate-950">
-                  {typeof profile.contributionAccuracyRate === "number"
-                    ? `${(profile.contributionAccuracyRate * 100).toFixed(1)}%`
-                    : "Chưa có"}
+                <p className="text-xs font-semibold text-teal-800">
+                  Điểm danh vọng
+                </p>
+                <p className="mt-1 text-xl font-extrabold text-teal-900">
+                  {formatNumber(profile.reputationPoints)}
                 </p>
               </div>
               <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3">
-                <p className="text-xs font-semibold text-slate-500">Tổng bài đóng góp / Bình luận</p>
+                <p className="text-xs font-semibold text-slate-500">
+                  Độ tin cậy đóng góp
+                </p>
+                <p className="mt-1 text-base font-extrabold leading-snug text-slate-950 sm:text-lg">
+                  {formatAccuracy(profile.contributionAccuracyRate)}
+                </p>
+              </div>
+              <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3">
+                <p className="text-xs font-semibold text-slate-500">
+                  Tổng bài đóng góp / Bình luận
+                </p>
                 <p className="mt-1 text-xl font-extrabold text-slate-950">
-                  {activity?.submissions.length ?? 0} / {activity?.comments.length ?? 0}
+                  {activity?.submissions.length ?? 0} /{" "}
+                  {activity?.comments.length ?? 0}
                 </p>
               </div>
             </div>
@@ -300,13 +373,19 @@ function UserProfileDetail({ userId }: { userId: string }) {
                 <div>
                   <h2 className="flex items-center gap-2 text-base font-extrabold text-slate-950">
                     <SlidersHorizontal className="size-4 text-[#047857]" />
-                    Điều chỉnh điểm &amp; Uy tín cho {profile.name}
+                    Điều chỉnh điểm cho {profile.name}
                   </h2>
                   <p className="mt-0.5 text-xs text-slate-500">
-                    Mọi thay đổi đều được ghi vào lịch sử điểm và yêu cầu lý do kiểm duyệt rõ ràng.
+                    Mọi thay đổi đều được ghi vào lịch sử điểm và yêu cầu lý do
+                    kiểm duyệt rõ ràng.
                   </p>
                 </div>
-                <Button type="button" size="sm" variant="ghost" onClick={() => setAdjustOpen(false)}>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => setAdjustOpen(false)}
+                >
                   Đóng
                 </Button>
               </div>
@@ -318,17 +397,17 @@ function UserProfileDetail({ userId }: { userId: string }) {
                       {
                         id: "ConfirmViolation",
                         title: "Xác nhận vi phạm",
-                        desc: "Trừ điểm chấp hành (tối đa 100).",
+                        desc: "Trừ điểm uy tín (tối đa 100).",
                       },
                       {
                         id: "RevokeReward",
-                        title: "Thu hồi điểm EXP",
+                        title: "Thu hồi điểm danh vọng",
                         desc: "Trừ bớt điểm danh vọng đã cộng.",
                       },
                       {
                         id: "RestoreReward",
-                        title: "Khôi phục điểm EXP",
-                        desc: "Cộng trả lại điểm danh vọng.",
+                        title: "Khôi phục điểm danh vọng",
+                        desc: "Hoàn lại điểm danh vọng đã thu hồi.",
                       },
                     ] as const
                   ).map((opt) => {
@@ -344,10 +423,14 @@ function UserProfileDetail({ userId }: { userId: string }) {
                             : "border-slate-200 bg-white hover:bg-slate-50"
                         }`}
                       >
-                        <p className={`text-xs font-bold ${active ? "text-emerald-950" : "text-slate-900"}`}>
+                        <p
+                          className={`text-xs font-bold ${active ? "text-emerald-950" : "text-slate-900"}`}
+                        >
                           {opt.title}
                         </p>
-                        <p className="mt-0.5 text-[11px] text-slate-500">{opt.desc}</p>
+                        <p className="mt-0.5 text-[11px] text-slate-500">
+                          {opt.desc}
+                        </p>
                       </button>
                     );
                   })}
@@ -364,10 +447,18 @@ function UserProfileDetail({ userId }: { userId: string }) {
                         onChange={(e) => setViolationCategory(e.target.value)}
                         className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs outline-none focus:border-teal-600"
                       >
-                        <option value="AttributableFalseSubmission">Gửi thông tin sai sự thật có chủ đích</option>
-                        <option value="ManipulatedEvidence">Bằng chứng giả mạo / chỉnh sửa</option>
-                        <option value="FalseReporting">Báo cáo sai lệch có chủ đích</option>
-                        <option value="SpamOrAbuse">Spam / Quấy rối hệ thống</option>
+                        <option value="AttributableFalseSubmission">
+                          Gửi thông tin sai sự thật có chủ đích
+                        </option>
+                        <option value="ManipulatedEvidence">
+                          Bằng chứng giả mạo / chỉnh sửa
+                        </option>
+                        <option value="FalseReporting">
+                          Báo cáo sai lệch có chủ đích
+                        </option>
+                        <option value="SpamOrAbuse">
+                          Gửi nội dung rác hoặc quấy rối
+                        </option>
                       </select>
                     </div>
                     <div>
@@ -376,13 +467,19 @@ function UserProfileDetail({ userId }: { userId: string }) {
                       </label>
                       <select
                         value={selectedSubmissionId}
-                        onChange={(e) => setSelectedSubmissionId(e.target.value)}
+                        onChange={(e) =>
+                          setSelectedSubmissionId(e.target.value)
+                        }
                         className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs outline-none focus:border-teal-600"
                       >
-                        <option value="">-- Không gắn hồ sơ cụ thể --</option>
+                        <option value="">Không gắn hồ sơ cụ thể</option>
                         {(activity?.submissions ?? []).map((sub) => (
-                          <option key={sub.submissionId} value={sub.submissionId}>
-                            {sub.locationName || sub.businessCode} ({sub.status})
+                          <option
+                            key={sub.submissionId}
+                            value={sub.submissionId}
+                          >
+                            {sub.locationName || sub.businessCode} ({displayLabel(submissionStatusLabels, sub.status)}
+                            )
                           </option>
                         ))}
                       </select>
@@ -391,7 +488,10 @@ function UserProfileDetail({ userId }: { userId: string }) {
                 ) : (
                   <div className="max-w-xs">
                     <label className="mb-1 block text-xs font-bold text-slate-700">
-                      Số điểm EXP {adjustAction === "RevokeReward" ? "thu hồi" : "khôi phục"}
+                      Số điểm danh vọng{" "}
+                      {adjustAction === "RevokeReward"
+                        ? "thu hồi"
+                        : "khôi phục"}
                     </label>
                     <input
                       type="number"
@@ -409,7 +509,9 @@ function UserProfileDetail({ userId }: { userId: string }) {
                     <label className="text-xs font-bold text-slate-700">
                       Lý do điều chỉnh <span className="text-red-600">*</span>
                     </label>
-                    <span className="text-[11px] text-slate-500">{adjustReason.trim().length}/10+ ký tự</span>
+                    <span className="text-[11px] text-slate-500">
+                      {adjustReason.trim().length}/10+ ký tự
+                    </span>
                   </div>
                   <textarea
                     required
@@ -423,7 +525,8 @@ function UserProfileDetail({ userId }: { userId: string }) {
 
                 <details className="rounded-lg border border-slate-200 bg-slate-50/60 px-3 py-2 text-xs text-slate-600">
                   <summary className="cursor-pointer font-semibold text-slate-700">
-                    Tùy chọn đối soát kỹ thuật (chỉ dùng khi cần tham chiếu mã sự kiện)
+                    Tùy chọn đối soát kỹ thuật (chỉ dùng khi cần tham chiếu mã
+                    sự kiện)
                   </summary>
                   <div className="mt-2.5 grid gap-3 sm:grid-cols-2">
                     <div>
@@ -453,10 +556,17 @@ function UserProfileDetail({ userId }: { userId: string }) {
                 </details>
 
                 <div className="flex justify-end gap-2">
-                  <Button type="button" variant="outline" onClick={() => setAdjustOpen(false)}>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => setAdjustOpen(false)}
+                  >
                     Hủy
                   </Button>
-                  <Button type="submit" disabled={actionBusy || adjustReason.trim().length < 10}>
+                  <Button
+                    type="submit"
+                    disabled={actionBusy || adjustReason.trim().length < 10}
+                  >
                     {actionBusy ? "Đang lưu..." : "Xác nhận điều chỉnh"}
                   </Button>
                 </div>
@@ -467,14 +577,26 @@ function UserProfileDetail({ userId }: { userId: string }) {
           <div className="flex flex-wrap gap-2">
             {(
               [
-                { id: "submissions", label: `Hồ sơ đã đăng (${activity?.submissions.length ?? 0})`, icon: FileText },
-                { id: "comments", label: `Bình luận (${activity?.comments.length ?? 0})`, icon: MessageSquare },
+                {
+                  id: "submissions",
+                  label: `Hồ sơ đã đóng góp (${activity?.submissions.length ?? 0})`,
+                  icon: FileText,
+                },
+                {
+                  id: "comments",
+                  label: `Bình luận (${activity?.comments.length ?? 0})`,
+                  icon: MessageSquare,
+                },
                 {
                   id: "reports",
                   label: `Báo cáo gửi/nhận (${(activity?.reports ?? []).length})`,
                   icon: Flag,
                 },
-                { id: "scores", label: `Lịch sử điểm (${activity?.scoreHistory.length ?? 0})`, icon: Award },
+                {
+                  id: "scores",
+                  label: `Lịch sử điểm (${activity?.scoreHistory.length ?? 0})`,
+                  icon: Award,
+                },
               ] as const
             ).map((t) => {
               const Icon = t.icon;
@@ -499,7 +621,9 @@ function UserProfileDetail({ userId }: { userId: string }) {
             {tab === "submissions" && (
               <div className="space-y-2.5">
                 {!activity?.submissions.length ? (
-                  <p className="text-sm text-slate-500">Người dùng chưa đăng hồ sơ đóng góp nào.</p>
+                  <p className="text-sm text-slate-500">
+                    Người dùng chưa đăng hồ sơ đóng góp nào.
+                  </p>
                 ) : (
                   activity.submissions.map((sub) => (
                     <div
@@ -508,14 +632,17 @@ function UserProfileDetail({ userId }: { userId: string }) {
                     >
                       <div>
                         <p className="font-semibold text-slate-900">
-                          {sub.locationName || sub.businessCode || sub.submissionId}
+                          {sub.locationName ||
+                            sub.businessCode ||
+                            sub.submissionId}
                         </p>
                         <p className="text-xs text-slate-500">
-                          {sub.businessCode} · {new Date(sub.createdAt).toLocaleString("vi-VN")}
+                          {sub.businessCode} ·{" "}
+                          {formatVietnamDateTime(sub.createdAt)}
                         </p>
                       </div>
                       <div className="flex items-center gap-2">
-                        <Badge variant="neutral">{sub.status}</Badge>
+                        <Badge variant="neutral">{displayLabel(submissionStatusLabels, sub.status)}</Badge>
                         <Link
                           href={`/admin/ho-so-dong-gop/${encodeURIComponent(sub.submissionId)}`}
                           className="text-xs font-semibold text-teal-700 hover:underline"
@@ -532,22 +659,33 @@ function UserProfileDetail({ userId }: { userId: string }) {
             {tab === "comments" && (
               <div className="space-y-2.5">
                 {!activity?.comments.length ? (
-                  <p className="text-sm text-slate-500">Người dùng chưa có bình luận nào.</p>
+                  <p className="text-sm text-slate-500">
+                    Người dùng chưa có bình luận nào.
+                  </p>
                 ) : (
                   activity.comments.map((c) => (
-                    <div key={c.commentId} className="rounded-xl border border-slate-200 p-3">
+                    <div
+                      key={c.commentId}
+                      className="rounded-xl border border-slate-200 p-3"
+                    >
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-xs font-semibold text-slate-700">
                           {c.locationName || "Địa điểm"}
                         </span>
                         <div className="flex items-center gap-1.5">
-                          {c.reportCount > 0 && <Badge variant="red">{c.reportCount} báo cáo</Badge>}
-                          <Badge variant={c.status === "Hidden" ? "red" : "teal"}>{c.status}</Badge>
+                          {c.reportCount > 0 && (
+                            <Badge variant="red">{c.reportCount} báo cáo</Badge>
+                          )}
+                          <Badge
+                            variant={c.status === "Hidden" ? "red" : "teal"}
+                          >
+                            {displayLabel(commentStatusLabels, c.status)}
+                          </Badge>
                         </div>
                       </div>
                       <p className="mt-1 text-sm text-slate-900">{c.body}</p>
                       <p className="mt-1 text-[11px] text-slate-400">
-                        {new Date(c.createdAt).toLocaleString("vi-VN")}
+                        {formatVietnamDateTime(c.createdAt)}
                       </p>
                     </div>
                   ))
@@ -559,16 +697,24 @@ function UserProfileDetail({ userId }: { userId: string }) {
               <div className="grid gap-4 md:grid-cols-2">
                 <div className="space-y-2">
                   <h3 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-slate-500">
-                    <Flag className="size-3.5 text-amber-600" /> Báo cáo đã gửi ({sentReports.length})
+                    <Flag className="size-3.5 text-amber-600" /> Báo cáo đã gửi
+                    ({sentReports.length})
                   </h3>
                   {!sentReports.length ? (
-                    <p className="text-xs text-slate-400">Chưa gửi báo cáo nào.</p>
+                    <p className="text-xs text-slate-400">
+                      Chưa gửi báo cáo nào.
+                    </p>
                   ) : (
                     sentReports.map((r) => (
-                      <div key={r.reportId} className="rounded-lg border border-slate-200 p-2.5 text-xs">
+                      <div
+                        key={r.reportId}
+                        className="rounded-lg border border-slate-200 p-2.5 text-xs"
+                      >
                         <div className="flex items-center justify-between">
-                          <span className="font-semibold text-slate-800">{r.reason}</span>
-                          <Badge variant="neutral">{r.status}</Badge>
+                          <span className="font-semibold text-slate-800">
+                            {displayLabel(reportReasonLabels, r.reason)}
+                          </span>
+                          <Badge variant="neutral">{displayLabel(reportStatusLabels, r.status)}</Badge>
                         </div>
                         <p className="mt-1 text-slate-600">{r.description}</p>
                       </div>
@@ -577,16 +723,24 @@ function UserProfileDetail({ userId }: { userId: string }) {
                 </div>
                 <div className="space-y-2">
                   <h3 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-slate-500">
-                    <ShieldAlert className="size-3.5 text-red-600" /> Bị người khác báo cáo ({receivedReports.length})
+                    <ShieldAlert className="size-3.5 text-red-600" /> Bị người
+                    khác báo cáo ({receivedReports.length})
                   </h3>
                   {!receivedReports.length ? (
-                    <p className="text-xs text-slate-400">Chưa bị báo cáo lần nào.</p>
+                    <p className="text-xs text-slate-400">
+                      Chưa bị báo cáo lần nào.
+                    </p>
                   ) : (
                     receivedReports.map((r) => (
-                      <div key={r.reportId} className="rounded-lg border border-red-200 bg-red-50/40 p-2.5 text-xs">
+                      <div
+                        key={r.reportId}
+                        className="rounded-lg border border-red-200 bg-red-50/40 p-2.5 text-xs"
+                      >
                         <div className="flex items-center justify-between">
-                          <span className="font-semibold text-red-900">{r.reason}</span>
-                          <Badge variant="red">{r.status}</Badge>
+                          <span className="font-semibold text-red-900">
+                            {displayLabel(reportReasonLabels, r.reason)}
+                          </span>
+                          <Badge variant="red">{displayLabel(reportStatusLabels, r.status)}</Badge>
                         </div>
                         <p className="mt-1 text-slate-700">{r.description}</p>
                       </div>
@@ -599,7 +753,9 @@ function UserProfileDetail({ userId }: { userId: string }) {
             {tab === "scores" && (
               <div className="space-y-2">
                 {!activity?.scoreHistory.length ? (
-                  <p className="text-sm text-slate-500">Chưa có biến động điểm uy tín nào.</p>
+                  <p className="text-sm text-slate-500">
+                    Chưa có biến động điểm.
+                  </p>
                 ) : (
                   activity.scoreHistory.map((s) => (
                     <div
@@ -607,14 +763,21 @@ function UserProfileDetail({ userId }: { userId: string }) {
                       className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 px-3 py-2 text-xs"
                     >
                       <div>
-                        <span className="font-semibold text-slate-800">{s.reason}</span>
-                        <span className="ml-2 text-slate-400">({s.scoreType})</span>
+                        <span className="font-semibold text-slate-800">
+                          {displayLabel(scoreReasonLabels, s.reason)}
+                        </span>
+                        <span className="ml-2 text-slate-400">
+                          ({displayLabel(scoreTypeLabels, s.scoreType)})
+                        </span>
                         <p className="text-[11px] text-slate-400">
-                          {new Date(s.appliedAt).toLocaleString("vi-VN")}
+                          {formatVietnamDateTime(s.appliedAt)}
                         </p>
                       </div>
                       <Badge variant={s.appliedDelta >= 0 ? "teal" : "red"}>
-                        {s.appliedDelta >= 0 ? `+${s.appliedDelta}` : s.appliedDelta} ({s.balanceAfter})
+                        {s.appliedDelta >= 0
+                          ? `+${s.appliedDelta}`
+                          : s.appliedDelta}{" "}
+                        ({formatNumber(s.balanceAfter)})
                       </Badge>
                     </div>
                   ))

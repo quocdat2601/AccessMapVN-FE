@@ -14,6 +14,8 @@ import {
 } from "lucide-react";
 import { backendContributionRepository } from "@/entities/contribution/api/backend-contribution-repository";
 import type { ContributionQueueResponse } from "@/entities/contribution";
+import { accountStatusLabels, displayLabel, locationStatusLabels } from "@/entities/community-moderation/lib/presentation";
+import { formatNumber } from "@/shared/lib/format";
 import { contributionStatusMeta, formatDateTime } from "@/entities/contribution/lib/presentation";
 import {
   communityModerationRepository,
@@ -304,11 +306,11 @@ export function AdminGlobalSearch({
                         <div className="min-w-0">
                           <p className="truncate text-xs font-bold text-slate-900">{u.name}</p>
                           <p className="truncate text-[11px] text-slate-500">
-                            {u.email} · Uy tín: {u.accountStandingScore}/100 · Danh vọng: {u.reputationPoints} EXP
+                            {u.email} · Điểm uy tín {u.accountStandingScore}/100 · Điểm danh vọng {formatNumber(u.reputationPoints)}
                           </p>
                         </div>
                         <Badge variant={u.status === "Active" ? "teal" : "red"} className="shrink-0">
-                          {u.status === "Active" ? "Hoạt động" : u.status}
+                          {displayLabel(accountStatusLabels, u.status)}
                         </Badge>
                       </Link>
                     ))}
@@ -441,7 +443,7 @@ export function AdminGlobalSearch({
                           )}
                         </div>
                         <Badge variant="neutral" className="shrink-0">
-                          {loc.status}
+                          {displayLabel(locationStatusLabels, loc.status)}
                         </Badge>
                       </Link>
                     ))}
