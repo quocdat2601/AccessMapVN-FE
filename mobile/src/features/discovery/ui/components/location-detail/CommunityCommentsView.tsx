@@ -19,13 +19,15 @@ import { ApiError, AuthenticationRequiredError } from '@/shared/api/client';
 import { KeyboardSafeModal } from '@/shared/ui/KeyboardSafeModal';
 import {
   deleteCommunityComment,
+  fetchCommunityCommentFeed,
+  fetchCommunityCommentReplies,
   reportCommunityComment,
+  setCommunityCommentReaction,
   submitCommunityComment,
   updateCommunityComment,
   type CommentViolationCategory,
 } from '@/features/community';
-import { getDisplayCommunityReviews } from './CommunityReviewsSection';
-import type { CommunityReview } from './types';
+import { toCommunityReview, type CommunityReview } from './types';
 
 const MAX_COMMENT_LENGTH = 1500;
 const HOURLY_COMMENT_LIMIT = 10;
@@ -79,12 +81,6 @@ const QUICK_TAGS = [
 
 type CommentFilter = 'all' | 'helpful' | 'newest' | 'mine';
 
-interface ReactionState {
-  upvoted?: boolean;
-  liked?: boolean;
-  disliked?: boolean;
-}
-
 interface CensorConfirmState {
   mode: 'create' | 'edit';
   rawBody: string;
@@ -100,14 +96,17 @@ interface CommunityCommentsViewProps {
   locationCategory?: string;
   reviews: CommunityReview[];
   isLoading?: boolean;
+  loadError?: boolean;
   showDemoContent?: boolean;
   isVerified?: boolean;
   onBack: () => void;
   onCommentAdded: (review: CommunityReview) => void;
   onCommentUpdated?: (review: CommunityReview) => void;
   onCommentDeleted?: (commentId: string) => void;
+  onHelpfulFeedLoaded?: (reviews: CommunityReview[]) => void;
   onRefreshComments?: () => Promise<void>;
   onRequireLogin: (featureLabel: string) => void;
+  active?: boolean;
 }
 
 function getRemainingEditMinutes(rev: CommunityReview): number {
@@ -122,26 +121,46 @@ function getRemainingEditMinutes(rev: CommunityReview): number {
   return diff > 0 ? Math.ceil(diff / 60000) : 0;
 }
 
+function logCommentLoadError(source: 'feed' | 'replies', error: unknown) {
+  console.warn(`[CommunityComments] ${source} load failed`, error instanceof ApiError
+    ? { status: error.status, code: error.code, correlationId: error.correlationId }
+    : { type: error instanceof Error ? error.name : 'UnknownError' });
+}
+
 export function CommunityCommentsView({
   locationId,
   locationName,
   locationCategory,
   reviews,
   isLoading = false,
+  loadError = false,
   showDemoContent = false,
   isVerified = false,
   onBack,
   onCommentAdded,
   onCommentUpdated,
   onCommentDeleted,
+  onHelpfulFeedLoaded,
   onRefreshComments,
   onRequireLogin,
+  active = true,
 }: CommunityCommentsViewProps) {
   const { user } = useAuth();
   const insets = useSafeAreaInsets();
   const composerInputRef = useRef<TextInput>(null);
   const [filter, setFilter] = useState<CommentFilter>('all');
-  const [reactions, setReactions] = useState<Record<string, ReactionState>>({});
+  const feedKey = `${locationId}:${user?.id ?? 'guest'}:${filter}`;
+  const currentFeedKey = useRef(feedKey);
+  currentFeedKey.current = feedKey;
+  const [feed, setFeed] = useState<{key: string; items: CommunityReview[]; nextCursor: string | null}>({key: '', items: [], nextCursor: null});
+  const [feedLoading, setFeedLoading] = useState(false);
+  const [feedError, setFeedError] = useState(false);
+  const [replies, setReplies] = useState<Record<string, {items: CommunityReview[]; nextCursor: string | null}>>({});
+  const [replyLoading, setReplyLoading] = useState<Record<string, boolean>>({});
+  const pendingReplyLoads = useRef(new Set<string>());
+  const feedRequest = useRef(0);
+  const [pendingReactions, setPendingReactions] = useState<Record<string, boolean>>({});
+  const pendingReactionIds = useRef(new Set<string>());
   const [commentBody, setCommentBody] = useState('');
   const [inlineError, setInlineError] = useState<string | null>(null);
   const [successBanner, setSuccessBanner] = useState<string | null>(null);
@@ -179,53 +198,138 @@ export function CommunityCommentsView({
   const [reportError, setReportError] = useState<string | null>(null);
   const [isSendingReport, setIsSendingReport] = useState(false);
 
-  const reactionsStorageKey = `@accessmap_comment_reactions_${user?.id ?? 'guest'}_${locationId}`;
   const rateLimitStorageKey = `@accessmap_comment_timestamps_${user?.id ?? 'guest'}`;
 
-  useEffect(() => {
-    let isMounted = true;
-    async function loadReactions() {
-      try {
-        const raw = await AsyncStorage.getItem(reactionsStorageKey);
-        if (raw && isMounted) {
-          setReactions(JSON.parse(raw));
-        }
-      } catch {}
+  const loadFeed = useCallback(async (cursor: string | null = null, minimumItems = 20) => {
+    const request = ++feedRequest.current;
+    const key = feedKey;
+    setFeedLoading(true);
+    try {
+      const sort = filter === 'newest' ? 'newest' : filter === 'mine' ? 'mine' : 'helpful';
+      let page = await fetchCommunityCommentFeed(locationId, sort, 20, cursor);
+      const items = page.items.map(toCommunityReview);
+      while (!cursor && items.length < minimumItems && page.nextCursor) {
+        page = await fetchCommunityCommentFeed(locationId, sort, 20, page.nextCursor);
+        items.push(...page.items.map(toCommunityReview));
+      }
+      if (currentFeedKey.current !== key || request !== feedRequest.current) return;
+      setFeed((previous) => ({
+        key,
+        items: cursor && previous.key === key ? [...previous.items, ...items] : items,
+        nextCursor: page.nextCursor ?? null,
+      }));
+      setFeedError(false);
+      if (!cursor && sort === 'helpful') onHelpfulFeedLoaded?.(items.slice(0, 20));
+    } catch (error) {
+      if (currentFeedKey.current !== key || request !== feedRequest.current) return;
+      logCommentLoadError('feed', error);
+      setFeedError(true);
+      throw error;
+    } finally {
+      if (currentFeedKey.current === key && request === feedRequest.current) setFeedLoading(false);
     }
-    void loadReactions();
-    return () => {
-      isMounted = false;
-    };
-  }, [reactionsStorageKey]);
+  }, [feedKey, filter, locationId, onHelpfulFeedLoaded]);
+
+  useEffect(() => {
+    if (!active) return;
+    if (filter === 'mine' && !user?.id) {
+      setFilter('all');
+      return;
+    }
+    setReplies({});
+    setFeedError(false);
+    void loadFeed().catch(() => {});
+    const requests = feedRequest;
+    return () => { requests.current++; };
+  }, [active, feedKey, filter, loadFeed, user?.id]);
+
+  const loadReplies = useCallback(async (rootId: string, cursor: string | null = null, minimumItems = 20) => {
+    const key = feedKey;
+    const requestKey = `${key}:${rootId}`;
+    if (pendingReplyLoads.current.has(requestKey)) return;
+    pendingReplyLoads.current.add(requestKey);
+    setReplyLoading((previous) => ({...previous, [rootId]: true}));
+    try {
+      let page = await fetchCommunityCommentReplies(locationId, rootId, 20, cursor);
+      const items = page.items.map(toCommunityReview);
+      while (!cursor && items.length < minimumItems && page.nextCursor) {
+        page = await fetchCommunityCommentReplies(locationId, rootId, 20, page.nextCursor);
+        items.push(...page.items.map(toCommunityReview));
+      }
+      if (currentFeedKey.current !== key) return;
+      setReplies((previous) => ({
+        ...previous,
+        [rootId]: {items: cursor ? [...(previous[rootId]?.items ?? []), ...items] : items, nextCursor: page.nextCursor ?? null},
+      }));
+      setExpandedReplyGroups((previous) => ({...previous, [rootId]: true}));
+    } catch (error) {
+      logCommentLoadError('replies', error);
+      throw error;
+    } finally {
+      pendingReplyLoads.current.delete(requestKey);
+      if (currentFeedKey.current === key) setReplyLoading((previous) => ({...previous, [rootId]: false}));
+    }
+  }, [feedKey, locationId]);
+
+  const updateDisplayedReview = useCallback((review: CommunityReview) => {
+    setFeed((previous) => ({...previous, items: previous.items.map((item) => item.id === review.id ? review : item)}));
+    setReplies((previous) => Object.fromEntries(Object.entries(previous).map(([root, page]) => [
+      root, {...page, items: page.items.map((item) => item.id === review.id ? review : item)},
+    ])));
+    onCommentUpdated?.(review);
+  }, [onCommentUpdated]);
 
   const toggleReaction = useCallback(
-    async (reviewId: string, type: 'upvoted' | 'liked' | 'disliked') => {
-      setReactions((prev) => {
-        const current = prev[reviewId] ?? {};
-        const nextForReview: ReactionState = { ...current };
-
-        if (type === 'upvoted') {
-          nextForReview.upvoted = !current.upvoted;
-          if (nextForReview.upvoted) nextForReview.disliked = false;
-        } else if (type === 'disliked') {
-          nextForReview.disliked = !current.disliked;
-          if (nextForReview.disliked) nextForReview.upvoted = false;
-        } else if (type === 'liked') {
-          nextForReview.liked = !current.liked;
+    async (review: CommunityReview, type: 'Helpful' | 'Disagree') => {
+      if (!user) {
+        onRequireLogin('bày tỏ ý kiến về nhận xét');
+        return;
+      }
+      if (review.status === 'PendingReview' || pendingReactionIds.current.has(review.id)) return;
+      pendingReactionIds.current.add(review.id);
+      setPendingReactions((prev) => ({ ...prev, [review.id]: true }));
+      const previous = review.viewerReaction ?? null;
+      const next = previous === type ? null : type;
+      try {
+        await setCommunityCommentReaction(locationId, review.id, next);
+        updateDisplayedReview({
+          ...review,
+          helpfulCount: review.helpfulCount + Number(next === 'Helpful') - Number(previous === 'Helpful'),
+          disagreeCount: (review.disagreeCount ?? 0) + Number(next === 'Disagree') - Number(previous === 'Disagree'),
+          viewerReaction: next,
+        });
+        try {
+          if (!review.parentCommentId) await loadFeed(null, feed.key === feedKey ? feed.items.length : 20);
+          else await loadReplies(review.parentCommentId, null, replies[review.parentCommentId]?.items.length ?? 20);
+        } catch {
+          Alert.alert('Đã lưu ý kiến', 'Không thể cập nhật số liệu mới nhất. Vui lòng tải lại sau.');
         }
-
-        const updated = { ...prev, [reviewId]: nextForReview };
-        void AsyncStorage.setItem(reactionsStorageKey, JSON.stringify(updated)).catch(() => {});
-        return updated;
-      });
+        if (!review.parentCommentId && (filter === 'newest' || filter === 'mine')) {
+          try {
+            await onRefreshComments?.();
+          } catch {
+            Alert.alert('Đã lưu ý kiến', 'Không thể cập nhật phần xem trước nhận xét. Vui lòng thử lại ở phần xem trước.');
+          }
+        }
+      } catch (error) {
+        if (error instanceof AuthenticationRequiredError || (error instanceof ApiError && error.status === 401)) {
+          onRequireLogin('bày tỏ ý kiến về nhận xét');
+        } else {
+          Alert.alert('Không thể lưu ý kiến', 'Vui lòng thử lại.');
+        }
+      } finally {
+        pendingReactionIds.current.delete(review.id);
+        setPendingReactions((prev) => ({ ...prev, [review.id]: false }));
+      }
     },
-    [reactionsStorageKey]
+    [locationId, loadFeed, loadReplies, feed, feedKey, filter, replies, updateDisplayedReview, onRefreshComments, onRequireLogin, user]
   );
 
-  const allDisplayReviews = useMemo(
-    () => getDisplayCommunityReviews(reviews, showDemoContent, isVerified),
-    [reviews, showDemoContent, isVerified]
-  );
+  const allDisplayReviews = useMemo(() => [
+    ...(feed.key === feedKey ? feed.items : []),
+    ...(feed.key === feedKey ? Object.values(replies).flatMap((page) => page.items) : []),
+    ...reviews.filter((review) => review.status === 'PendingReview'),
+  ], [feed, feedKey, replies, reviews]);
 
   const repliesByRootId = useMemo(() => {
     const map: Record<string, CommunityReview[]> = {};
@@ -247,27 +351,8 @@ export function CommunityCommentsView({
 
   const filteredReviews = useMemo(() => {
     const roots = allDisplayReviews.filter((r) => !r.parentCommentId);
-    if (filter === 'mine') {
-      return roots.filter(
-        (r) => r.isOwn || (repliesByRootId[r.id]?.some((rep) => rep.isOwn) ?? false)
-      );
-    }
-    if (filter === 'helpful') {
-      return [...roots].sort((a, b) => {
-        const aScore = a.helpfulCount + (reactions[a.id]?.upvoted ? 1 : 0);
-        const bScore = b.helpfulCount + (reactions[b.id]?.upvoted ? 1 : 0);
-        return bScore - aScore;
-      });
-    }
-    if (filter === 'newest') {
-      return [...roots].sort((a, b) => {
-        if (a.isOwn && !b.isOwn) return -1;
-        if (!a.isOwn && b.isOwn) return 1;
-        return 0;
-      });
-    }
-    return roots;
-  }, [allDisplayReviews, filter, reactions, repliesByRootId]);
+    return filter === 'mine' ? roots.filter((root) => root.status !== 'PendingReview' || root.isOwn) : roots;
+  }, [allDisplayReviews, filter]);
 
   const handleStartReply = useCallback(
     (target: CommunityReview, rootId: string) => {
@@ -340,8 +425,9 @@ export function CommunityCommentsView({
         author: displayName,
         initials,
         age: 'Vừa xong',
-        helpfulCount: 1,
-        likesCount: 0,
+        helpfulCount: 0,
+        disagreeCount: 0,
+        viewerReaction: null,
         comment: censoredText,
         status: response.status ?? 'Approved',
         isOwn: true,
@@ -355,8 +441,30 @@ export function CommunityCommentsView({
       };
 
       onCommentAdded(newReview);
+      if (response.status === 'Approved' && !replyingTo?.rootId && currentFeedKey.current === feedKey) {
+        setFeed((previous) => ({
+          key: feedKey,
+          items: [newReview, ...(previous.key === feedKey ? previous.items.filter((item) => item.id !== newReview.id) : [])],
+          nextCursor: previous.key === feedKey ? previous.nextCursor : null,
+        }));
+      }
       if (replyingTo?.rootId) {
         setExpandedReplyGroups((prev) => ({ ...prev, [replyingTo.rootId]: true }));
+      }
+      if (response.status === 'Approved') {
+        try {
+          await loadFeed(null, feed.key === feedKey ? feed.items.length : 20);
+          if (replyingTo?.rootId) await loadReplies(replyingTo.rootId, null, replies[replyingTo.rootId]?.items.length ?? 20);
+        } catch {
+          Alert.alert('Đã gửi nhận xét', 'Không thể tải lại danh sách. Vui lòng thử lại.');
+        }
+        if (filter === 'newest' || filter === 'mine') {
+          try {
+            await onRefreshComments?.();
+          } catch {
+            Alert.alert('Đã gửi nhận xét', 'Không thể cập nhật phần xem trước nhận xét. Vui lòng thử lại ở phần xem trước.');
+          }
+        }
       }
       setReplyingTo(null);
 
@@ -374,7 +482,9 @@ export function CommunityCommentsView({
       setCommentBody('');
       setCensorConfirm(null);
       setSuccessBanner(
-        response.wasCensored
+        response.status === 'PendingReview'
+          ? 'Đã gửi nhận xét và đang chờ duyệt.'
+          : response.wasCensored
           ? 'Đã đăng nhận xét với từ vi phạm được che ***. Hệ thống đã ghi nhận báo cáo tự động gửi Quản trị viên.'
           : 'Đã đăng nhận xét thành công! Nhận xét đã hiển thị công khai và có thể chỉnh sửa trong 60 phút.'
       );
@@ -471,7 +581,7 @@ export function CommunityCommentsView({
         confirmCensored && censorConfirm?.censoredPreview
           ? censorConfirm.censoredPreview
           : nextBody.trim();
-      onCommentUpdated?.({
+      updateDisplayedReview({
         ...target,
         comment: finalText,
         version: res.version,
@@ -520,7 +630,23 @@ export function CommunityCommentsView({
           try {
             await deleteCommunityComment(locationId, rev.id);
             onCommentDeleted?.(rev.id);
+            setFeed((previous) => ({...previous, items: previous.items.filter((item) => item.id !== rev.id)}));
+            setReplies((previous) => Object.fromEntries(Object.entries(previous)
+              .filter(([root]) => root !== rev.id)
+              .map(([root, page]) => [root, {...page, items: page.items.filter((item) => item.id !== rev.id)}])));
             setSuccessBanner('Đã xóa nhận xét của bạn.');
+            try {
+              await loadFeed(null, feed.key === feedKey ? feed.items.length : 20);
+            } catch {
+              Alert.alert('Đã xóa nhận xét', 'Không thể cập nhật danh sách. Vui lòng tải lại sau.');
+            }
+            if (filter === 'newest' || filter === 'mine') {
+              try {
+                await onRefreshComments?.();
+              } catch {
+                Alert.alert('Đã xóa nhận xét', 'Không thể cập nhật phần xem trước nhận xét. Vui lòng thử lại ở phần xem trước.');
+              }
+            }
           } catch (error) {
             Alert.alert('Lỗi', error instanceof Error ? error.message : 'Không thể xóa nhận xét.');
           }
@@ -559,10 +685,16 @@ export function CommunityCommentsView({
       setSuccessBanner('Đã gửi báo cáo nhận xét tới Quản trị viên để xem xét.');
     } catch (error) {
       if (error instanceof ApiError && error.status === 409) {
-        void onRefreshComments?.();
-        setReportError(
-          'Phiên bản nhận xét vừa thay đổi. Danh sách đã được làm mới, vui lòng đóng và gửi lại báo cáo.'
-        );
+        try {
+          if (onRefreshComments) {
+            await onRefreshComments();
+            setReportError('Phiên bản nhận xét vừa thay đổi. Danh sách đã được làm mới, vui lòng đóng và gửi lại báo cáo.');
+          } else {
+            setReportError('Phiên bản nhận xét vừa thay đổi. Vui lòng tải lại và gửi lại báo cáo.');
+          }
+        } catch {
+          setReportError('Không thể tải lại nhận xét. Vui lòng thử lại.');
+        }
       } else if (error instanceof ApiError && error.status === 429) {
         setReportError(
           error.code === 'REPORT_BURST_RATE_LIMITED'
@@ -635,7 +767,13 @@ export function CommunityCommentsView({
               <TouchableOpacity
                 key={item.key}
                 style={[styles.filterChip, active && styles.filterChipActive]}
-                onPress={() => setFilter(item.key)}
+                onPress={() => {
+                  if (item.key === 'mine' && !user) {
+                    onRequireLogin('xem nhận xét của bạn');
+                    return;
+                  }
+                  setFilter(item.key);
+                }}
                 activeOpacity={0.8}
               >
                 <Text style={[styles.filterChipText, active && styles.filterChipTextActive]}>
@@ -647,12 +785,24 @@ export function CommunityCommentsView({
         </View>
 
         {/* Comment Feed */}
-        {isLoading && filteredReviews.length === 0 ? (
+        {feedError ? (
+          <View style={styles.emptyFeedBox}>
+            <Text style={styles.emptyFeedTitle}>
+              {filteredReviews.length > 0 ? 'Chưa thể cập nhật nhận xét. Danh sách bên dưới có thể chưa mới nhất.' : 'Không thể tải nhận xét. Vui lòng thử lại.'}
+            </Text>
+            <TouchableOpacity onPress={() => void loadFeed().catch(() => {
+              Alert.alert('Không thể tải nhận xét', 'Vui lòng thử lại.');
+            })}>
+              <Text style={styles.emptyFeedSub}>Thử lại</Text>
+            </TouchableOpacity>
+          </View>
+        ) : null}
+        {feedLoading && filteredReviews.length === 0 && !feedError ? (
           <View style={styles.emptyFeedBox}>
             <ActivityIndicator size="small" color="#006874" />
             <Text style={styles.emptyFeedTitle}>Đang tải nhận xét cộng đồng...</Text>
           </View>
-        ) : filteredReviews.length === 0 ? (
+        ) : filteredReviews.length === 0 && !feedError ? (
           <View style={styles.emptyFeedBox}>
             <MaterialCommunityIcons name="comment-text-multiple-outline" size={32} color="#94A3B8" />
             <Text style={styles.emptyFeedTitle}>
@@ -664,14 +814,11 @@ export function CommunityCommentsView({
               Chia sẻ đánh giá thực tế của bạn ở khung phía trên để giúp cộng đồng di chuyển an toàn hơn.
             </Text>
           </View>
-        ) : (
+        ) : filteredReviews.length > 0 ? (
           filteredReviews.map((rev, idx) => {
-            const revReaction = reactions[rev.id] ?? {};
-            const upvoted = Boolean(revReaction.upvoted);
-            const liked = Boolean(revReaction.liked);
-            const disliked = Boolean(revReaction.disliked);
-            const totalHelpful = rev.helpfulCount + (upvoted ? 1 : 0);
-            const totalLikes = (rev.likesCount ?? 3) + (liked ? 1 : 0);
+            const upvoted = rev.viewerReaction === 'Helpful';
+            const disliked = rev.viewerReaction === 'Disagree';
+            const totalHelpful = rev.helpfulCount;
             const isPending = rev.status === 'PendingReview';
             const remainingEditMin = getRemainingEditMinutes(rev);
             const isEditingThis = editingReview?.id === rev.id;
@@ -714,13 +861,14 @@ export function CommunityCommentsView({
                         {remainingEditMin > 0 && !isEditingThis ? (
                           <TouchableOpacity
                             style={styles.ownerActionBtn}
+                            accessibilityRole="button"
+                            accessibilityLabel={`Sửa nhận xét, còn ${remainingEditMin} phút`}
                             onPress={() => {
                               setEditingReview(rev);
                               setEditBody(rev.comment);
                             }}
                           >
                             <MaterialCommunityIcons name="pencil-outline" size={13} color="#006874" />
-                            <Text style={styles.ownerActionText}>Sửa ({remainingEditMin}p)</Text>
                           </TouchableOpacity>
                         ) : null}
                         <TouchableOpacity
@@ -793,7 +941,8 @@ export function CommunityCommentsView({
                 <View style={styles.reactionBar}>
                   <TouchableOpacity
                     style={[styles.reactionBtn, upvoted && styles.reactionBtnUpvoteActive]}
-                    onPress={() => void toggleReaction(rev.id, 'upvoted')}
+                    onPress={() => void toggleReaction(rev, 'Helpful')}
+                    disabled={Boolean(pendingReactions[rev.id]) || isPending}
                     activeOpacity={0.75}
                     accessibilityRole="button"
                     accessibilityLabel={`Hữu ích (${totalHelpful})`}
@@ -814,39 +963,19 @@ export function CommunityCommentsView({
                   </TouchableOpacity>
 
                   <TouchableOpacity
-                    style={[styles.reactionBtn, liked && styles.reactionBtnLikeActive]}
-                    onPress={() => void toggleReaction(rev.id, 'liked')}
-                    activeOpacity={0.75}
-                    accessibilityRole="button"
-                    accessibilityLabel={`Yêu thích (${totalLikes})`}
-                  >
-                    <MaterialCommunityIcons
-                      name={liked ? 'heart' : 'heart-outline'}
-                      size={13}
-                      color={liked ? '#E11D48' : '#64748B'}
-                    />
-                    <Text
-                      style={[
-                        styles.reactionBtnText,
-                        liked && styles.reactionBtnLikeTextActive,
-                      ]}
-                    >
-                      {totalLikes}
-                    </Text>
-                  </TouchableOpacity>
-
-                  <TouchableOpacity
                     style={[styles.reactionBtn, disliked && styles.reactionBtnDislikeActive]}
-                    onPress={() => void toggleReaction(rev.id, 'disliked')}
+                    onPress={() => void toggleReaction(rev, 'Disagree')}
+                    disabled={Boolean(pendingReactions[rev.id]) || isPending}
                     activeOpacity={0.75}
                     accessibilityRole="button"
-                    accessibilityLabel="Không đồng tình"
+                    accessibilityLabel={`Không đồng tình (${rev.disagreeCount ?? 0})`}
                   >
                     <MaterialCommunityIcons
                       name={disliked ? 'thumb-down' : 'thumb-down-outline'}
                       size={13}
                       color={disliked ? '#B45309' : '#64748B'}
                     />
+                    <Text style={styles.reactionBtnText}>{rev.disagreeCount ?? 0}</Text>
                   </TouchableOpacity>
 
                   {!rev.id.startsWith('demo-') && !rev.id.startsWith('local-') ? (
@@ -858,13 +987,20 @@ export function CommunityCommentsView({
                       accessibilityLabel="Phản hồi nhận xét"
                     >
                       <MaterialCommunityIcons name="reply-outline" size={14} color="#006874" />
-                      <Text style={[styles.reactionBtnText, { color: '#006874' }]}>
-                        Phản hồi{(repliesByRootId[rev.id]?.length ?? 0) > 0 ? ` (${repliesByRootId[rev.id].length})` : ''}
-                      </Text>
+                      {(rev.replyCount ?? 0) > 0 ? (
+                        <Text style={styles.reactionBtnText}>{rev.replyCount}</Text>
+                      ) : null}
                     </TouchableOpacity>
                   ) : null}
                 </View>
 
+                {(rev.replyCount ?? 0) > 0 && !replies[rev.id] ? (
+                  <TouchableOpacity style={styles.expandRepliesBtn}
+                    disabled={Boolean(replyLoading[rev.id])}
+                    onPress={() => void loadReplies(rev.id).catch(() => Alert.alert('Không thể tải phản hồi', 'Vui lòng thử lại.'))}>
+                    <Text style={styles.expandRepliesText}>{replyLoading[rev.id] ? 'Đang tải phản hồi...' : `Xem ${rev.replyCount} phản hồi`}</Text>
+                  </TouchableOpacity>
+                ) : null}
                 {/* Nested 1-level Child Replies (Facebook/YouTube style) */}
                 {(repliesByRootId[rev.id]?.length ?? 0) > 0 ? (() => {
                   const allReplies = repliesByRootId[rev.id];
@@ -874,7 +1010,8 @@ export function CommunityCommentsView({
                   return (
                     <View style={styles.repliesThread}>
                       {visibleReplies.map((rep, repIdx) => {
-                        const repLiked = Boolean(reactions[rep.id]?.liked);
+                        const repHelpful = rep.viewerReaction === 'Helpful';
+                        const repDisagree = rep.viewerReaction === 'Disagree';
                         const repRemMin = getRemainingEditMinutes(rep);
                         const isEditingRep = editingReview?.id === rep.id;
                         return (
@@ -973,32 +1110,52 @@ export function CommunityCommentsView({
                             <View style={styles.replyActionsBar}>
                               <TouchableOpacity
                                 style={styles.replyMiniBtn}
-                                onPress={() => void toggleReaction(rep.id, 'liked')}
+                                onPress={() => void toggleReaction(rep, 'Helpful')}
+                                disabled={Boolean(pendingReactions[rep.id]) || rep.status === 'PendingReview'}
+                                accessibilityRole="button"
+                                accessibilityLabel={`Hữu ích (${rep.helpfulCount})`}
                               >
                                 <MaterialCommunityIcons
-                                  name={repLiked ? 'heart' : 'heart-outline'}
+                                  name={repHelpful ? 'thumb-up' : 'thumb-up-outline'}
                                   size={12}
-                                  color={repLiked ? '#E11D48' : '#64748B'}
+                                  color={repHelpful ? '#007D78' : '#64748B'}
                                 />
-                                <Text style={[styles.replyMiniText, repLiked && { color: '#E11D48' }]}>
-                                  Thích
+                                <Text style={[styles.replyMiniText, repHelpful && { color: '#007D78' }]}>
+                                  {rep.helpfulCount}
+                                </Text>
+                              </TouchableOpacity>
+                              <TouchableOpacity
+                                style={styles.replyMiniBtn}
+                                onPress={() => void toggleReaction(rep, 'Disagree')}
+                                disabled={Boolean(pendingReactions[rep.id]) || rep.status === 'PendingReview'}
+                                accessibilityRole="button"
+                                accessibilityLabel={`Không đồng tình (${rep.disagreeCount ?? 0})`}
+                              >
+                                <MaterialCommunityIcons name={repDisagree ? 'thumb-down' : 'thumb-down-outline'}
+                                  size={12} color={repDisagree ? '#B45309' : '#64748B'} />
+                                <Text style={[styles.replyMiniText, repDisagree && { color: '#B45309' }]}>
+                                  {rep.disagreeCount ?? 0}
                                 </Text>
                               </TouchableOpacity>
                               <TouchableOpacity
                                 style={styles.replyMiniBtn}
                                 onPress={() => handleStartReply(rep, rev.id)}
+                                accessibilityRole="button"
+                                accessibilityLabel="Phản hồi nhận xét"
                               >
                                 <MaterialCommunityIcons name="reply-outline" size={12} color="#006874" />
-                                <Text style={[styles.replyMiniText, { color: '#006874' }]}>
-                                  Phản hồi
-                                </Text>
                               </TouchableOpacity>
                             </View>
                           </View>
                         );
                       })}
 
-                      {hiddenCount > 0 ? (
+                      {replies[rev.id]?.nextCursor && isExpanded ? (
+                        <TouchableOpacity style={styles.expandRepliesBtn} disabled={Boolean(replyLoading[rev.id])}
+                          onPress={() => void loadReplies(rev.id, replies[rev.id].nextCursor).catch(() => Alert.alert('Không thể tải phản hồi', 'Vui lòng thử lại.'))}>
+                          <Text style={styles.expandRepliesText}>{replyLoading[rev.id] ? 'Đang tải...' : 'Tải thêm phản hồi'}</Text>
+                        </TouchableOpacity>
+                      ) : hiddenCount > 0 ? (
                         <TouchableOpacity
                           style={styles.expandRepliesBtn}
                           onPress={() =>
@@ -1029,7 +1186,20 @@ export function CommunityCommentsView({
               </View>
             );
           })
-        )}
+        ) : null}
+        {feed.key === feedKey && feed.nextCursor ? (
+          <TouchableOpacity style={styles.expandRepliesBtn} disabled={feedLoading}
+            onPress={() => void loadFeed(feed.nextCursor).catch(async (error) => {
+              if (error instanceof ApiError && error.code === 'COMMENT_FEED_CHANGED') {
+                Alert.alert('Danh sách đã thay đổi', 'Danh sách sẽ được tải lại từ đầu.');
+                try { await loadFeed(); } catch { setFeedError(true); }
+              } else {
+                Alert.alert('Không thể tải thêm nhận xét', 'Vui lòng thử lại.');
+              }
+            })}>
+            <Text style={styles.expandRepliesText}>{feedLoading ? 'Đang tải...' : 'Tải thêm nhận xét'}</Text>
+          </TouchableOpacity>
+        ) : null}
       </ScrollView>
 
       {/* Pinned Bottom Composer Bar (Facebook Mobile Style) */}
@@ -1772,11 +1942,6 @@ const styles = StyleSheet.create({
     backgroundColor: '#FEF2F2',
     borderColor: '#FECACA',
     paddingHorizontal: 7,
-  },
-  ownerActionText: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: '#006874',
   },
   reportFlagBtn: {
     padding: 6,

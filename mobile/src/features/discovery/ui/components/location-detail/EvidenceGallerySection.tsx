@@ -21,6 +21,8 @@ import { EvidenceItem } from './types';
 interface EvidenceGallerySectionProps {
   evidence: EvidenceItem[];
   isLoading?: boolean;
+  loadError?: boolean;
+  onRetry?: () => void;
   onAddEvidence?: () => void;
   onViewAll?: () => void;
   showDemoContent?: boolean;
@@ -70,6 +72,8 @@ function EvidenceIllustration() {
 export function EvidenceGallerySection({
   evidence = [],
   isLoading = false,
+  loadError = false,
+  onRetry,
   onAddEvidence,
   onViewAll,
   showDemoContent = false,
@@ -295,6 +299,24 @@ export function EvidenceGallerySection({
         )}
       </View>
 
+      {loadError && !isLoading ? (
+        <Pressable
+          style={({ pressed }) => [styles.emptyState, pressed && styles.cardPressed]}
+          onPress={onRetry}
+          accessibilityRole="button"
+          accessibilityLabel="Thử tải lại ảnh và bằng chứng"
+        >
+          <MaterialCommunityIcons name="refresh" size={20} color="#006874" />
+          <View style={styles.emptyCopy}>
+            <Text style={styles.emptyTitle}>
+              {hasItems
+                ? 'Chưa thể cập nhật ảnh mới. Nhấn để thử lại.'
+                : 'Không thể tải ảnh & bằng chứng. Nhấn để thử lại.'}
+            </Text>
+          </View>
+        </Pressable>
+      ) : null}
+
       {isLoading && !hasItems ? (
         <View style={styles.emptyState}>
           <ActivityIndicator size="small" color="#006874" />
@@ -303,7 +325,7 @@ export function EvidenceGallerySection({
             <Text style={styles.emptyText}>Đang lấy hình ảnh minh chứng tiếp cận của địa điểm.</Text>
           </View>
         </View>
-      ) : !hasItems ? (
+      ) : !hasItems && !loadError ? (
         <View style={styles.emptyState}>
           <MaterialCommunityIcons name="camera-plus-outline" size={22} color="#007D78" />
           <View style={styles.emptyCopy}>
@@ -311,7 +333,7 @@ export function EvidenceGallerySection({
             <Text style={styles.emptyText}>Hãy đóng góp ảnh hoặc bằng chứng tiếp cận cho địa điểm này.</Text>
           </View>
         </View>
-      ) : (
+      ) : hasItems ? (
         <ScrollView
           horizontal
           nestedScrollEnabled
@@ -324,7 +346,7 @@ export function EvidenceGallerySection({
             ? evidence.map((item, idx) => renderEvidenceCard(item, idx))
             : renderDemoCard()}
         </ScrollView>
-      )}
+      ) : null}
 
       {/* Fullscreen Swipeable Photo & Video Lightbox Modal */}
       {previewIndex !== null && currentPreviewItem && (

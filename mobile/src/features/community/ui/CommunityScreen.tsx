@@ -12,14 +12,16 @@ import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ContributionHistorySheet } from '@/entities/contribution';
 import { useAuth } from '@/features/auth';
+import type { SavedFavoritePlace } from '@/features/auth/model/favoritesStorage';
 import { LeaderboardContent } from '@/features/auth/ui/LeaderboardModal';
 import { BottomNavBar } from '@/shared/ui/BottomNavBar';
 
 export interface CommunityScreenProps {
   hideBottomNav?: boolean;
+  onSelectContributionPlace?: (place: SavedFavoritePlace) => void;
 }
 
-export function CommunityScreen({ hideBottomNav = false }: CommunityScreenProps = {}) {
+export function CommunityScreen({ hideBottomNav = false, onSelectContributionPlace }: CommunityScreenProps = {}) {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { isGuest } = useAuth();
@@ -77,7 +79,11 @@ export function CommunityScreen({ hideBottomNav = false }: CommunityScreenProps 
         <LeaderboardContent isGuest={isGuest} />
       </View>
 
-      <ContributionHistorySheet visible={showHistory} onClose={() => setShowHistory(false)} />
+      <ContributionHistorySheet
+        visible={showHistory}
+        onClose={() => setShowHistory(false)}
+        onSelectPlace={onSelectContributionPlace}
+      />
 
       {!hideBottomNav && <BottomNavBar activeTab="community" />}
     </View>

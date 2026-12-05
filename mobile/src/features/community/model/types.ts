@@ -88,6 +88,10 @@ export interface PublicCommunityComment {
   editableUntil?: string | null;
   parentCommentId?: string | null;
   replyToAuthorLabel?: string | null;
+  helpfulCount: number;
+  disagreeCount: number;
+  viewerReaction: 'Helpful' | 'Disagree' | null;
+  replyCount: number;
 }
 
 export interface PublicCommunityCommentPage {

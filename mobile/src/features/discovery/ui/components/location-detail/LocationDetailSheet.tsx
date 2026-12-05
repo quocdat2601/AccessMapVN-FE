@@ -33,7 +33,7 @@ import {
   type DiscoveryMatchingLabel,
   type PlaceSurroundingsDto,
 } from '@/entities/place';
-import { apiClient, resolveServiceUrl } from '@/shared/api/client';
+import { apiClient, ApiError, resolveServiceUrl } from '@/shared/api/client';
 import { useAuth } from '@/features/auth';
 import { subscribeLiveSync } from '@/features/notifications';
 import { LoginRequiredModal } from '@/shared/ui/LoginRequiredModal';
@@ -48,7 +48,7 @@ import {
   castCommunityVote,
   fetchCommunityState,
   FeatureVerificationModal,
-  fetchCommunityComments,
+  fetchCommunityCommentFeed,
   type AccessibilityFeatureType,
   type CommunityFeatureInput,
   type CommunityFeatureState,
@@ -76,6 +76,7 @@ import type {
   EvidenceItem,
   FeatureVerificationLevel,
 } from './types';
+import { mergePendingCommentPreview, toCommunityReview } from './types';
 
 interface LocationDetailSheetProps {
   place: PlaceDto;
@@ -243,9 +244,9 @@ function calculateDistance(
   const a =
     Math.sin(dLat / 2) * Math.sin(dLat / 2) +
     Math.cos((lat1 * Math.PI) / 180) *
-      Math.cos((lat2 * Math.PI) / 180) *
-      Math.sin(dLon / 2) *
-      Math.sin(dLon / 2);
+    Math.cos((lat2 * Math.PI) / 180) *
+    Math.sin(dLon / 2) *
+    Math.sin(dLon / 2);
   const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
   const d = R * c;
   if (d < 1) return `Cách ${Math.round(d * 1000)} m`;
@@ -317,6 +318,10 @@ export function LocationDetailSheet({
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { user } = useAuth();
+  const commentsCacheKey = `${user?.id ?? 'guest'}:${place.id}`;
+  const currentCommentsKey = useRef(commentsCacheKey);
+  currentCommentsKey.current = commentsCacheKey;
+  const commentsRequest = useRef(0);
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const isTablet = windowWidth >= 768;
   const sheetWidth = isTablet ? Math.min(windowWidth - 48, 580) : windowWidth;
@@ -359,7 +364,11 @@ export function LocationDetailSheet({
   useEffect(() => {
     const bumpRefresh = () => setLiveRefreshTick((tick) => tick + 1);
     const unsubSync = subscribeLiveSync((event) => {
-      if (event.scope === 'location' || event.scope === 'map' || event.scope === 'all') {
+      if (
+        event.scope === 'all' ||
+        ((event.scope === 'location' || event.scope === 'map') &&
+          (!event.sourceId || event.sourceId === place.id))
+      ) {
         bumpRefresh();
       }
     });
@@ -368,17 +377,10 @@ export function LocationDetailSheet({
         bumpRefresh();
       }
     });
-    // ponytail: 10s scoped polling while detail sheet is open; upgrade to SSE/WebSocket when backend adds push channel
-    const pollTimer = setInterval(() => {
-      if (AppState.currentState === 'active') {
-        bumpRefresh();
-      }
-    }, 10_000);
 
     return () => {
       unsubSync();
       appStateSub.remove();
-      clearInterval(pollTimer);
     };
   }, [place.id]);
 
@@ -444,11 +446,11 @@ export function LocationDetailSheet({
     const definitions: (Omit<AccessibilityDetailFeature, 'publishedStatus' | 'status'> & {
       value: boolean | null;
     })[] = [
-      { id: 'ramp', featureType: 'Ramp', icon: 'slope-uphill', label: 'Ram dốc lối vào', description: 'Tiếp cận lối vào bằng ram dốc', value: values.ramp ?? (resolvedPlace.has_ramp ? true : null) },
-      { id: 'door', featureType: 'EntranceDoor', icon: 'door', label: 'Cửa ra vào tiếp cận', description: 'Độ rộng và ngưỡng cửa phù hợp', value: values.entranceDoor },
-      { id: 'elevator', featureType: 'Elevator', icon: 'elevator-passenger', label: 'Thang máy tiếp cận', description: 'Thang máy dành cho lộ trình tiếp cận', value: values.elevator ?? (resolvedPlace.has_accessible_elevator ? true : null) },
-      { id: 'toilet', featureType: 'AccessibleRestroom', icon: 'toilet', label: 'Nhà vệ sinh tiếp cận', description: 'Không gian và tay vịn hỗ trợ', value: values.accessibleRestroom ?? (resolvedPlace.has_accessible_restroom ? true : null) },
-    ];
+        { id: 'ramp', featureType: 'Ramp', icon: 'slope-uphill', label: 'Ram dốc lối vào', description: 'Tiếp cận lối vào bằng ram dốc', value: values.ramp ?? (resolvedPlace.has_ramp ? true : null) },
+        { id: 'door', featureType: 'EntranceDoor', icon: 'door', label: 'Cửa ra vào tiếp cận', description: 'Độ rộng và ngưỡng cửa phù hợp', value: values.entranceDoor },
+        { id: 'elevator', featureType: 'Elevator', icon: 'elevator-passenger', label: 'Thang máy tiếp cận', description: 'Thang máy dành cho lộ trình tiếp cận', value: values.elevator ?? (resolvedPlace.has_accessible_elevator ? true : null) },
+        { id: 'toilet', featureType: 'AccessibleRestroom', icon: 'toilet', label: 'Nhà vệ sinh tiếp cận', description: 'Không gian và tay vịn hỗ trợ', value: values.accessibleRestroom ?? (resolvedPlace.has_accessible_restroom ? true : null) },
+      ];
 
     // WF-02 reads its truth from published LocationFeature rows.
     // Differentiate features that have verified compliant specs from presence-only reports.
@@ -475,10 +477,10 @@ export function LocationDetailSheet({
         status = isFullyVerified ? 'Đạt chuẩn' : 'Có ram dốc';
         specLabel = isFullyVerified
           ? (definition.id === 'ramp'
-              ? 'Độ dốc ≤ 1:12'
-              : definition.id === 'elevator'
-                ? 'Bảng nút thấp & chữ nổi'
-                : 'Có tay vịn & quay xe')
+            ? 'Độ dốc ≤ 1:12'
+            : definition.id === 'elevator'
+              ? 'Bảng nút thấp & chữ nổi'
+              : 'Có tay vịn & quay xe')
           : 'Khảo sát cộng đồng';
       } else if (isFullyVerified && value === false) {
         verificationLevel = 'not_available';
@@ -651,11 +653,11 @@ export function LocationDetailSheet({
       setReportInitialData(
         editingData
           ? {
-              reason: (editingData.reason as any) ?? 'Changed',
-              description: editingData.description ?? '',
-              featureIds: editingData.featureIds ?? [],
-              imageUri: editingData.imageUri,
-            }
+            reason: (editingData.reason as any) ?? 'Changed',
+            description: editingData.description ?? '',
+            featureIds: editingData.featureIds ?? [],
+            imageUri: editingData.imageUri,
+          }
           : undefined
       );
       setShowReportForm(true);
@@ -690,7 +692,7 @@ export function LocationDetailSheet({
             } as any,
             user?.id ?? 'anon'
           );
-        } catch {}
+        } catch { }
 
         const storageKey = `@accessmap_vote_${user?.id ?? 'anon'}_${place.id}_${primaryFeatureType}`;
         const observation: SubmittedObservation = {
@@ -704,7 +706,7 @@ export function LocationDetailSheet({
         };
         try {
           await AsyncStorage.setItem(storageKey, JSON.stringify(observation));
-        } catch {}
+        } catch { }
       }
 
       setVerificationRefreshKey((k) => k + 1);
@@ -749,31 +751,42 @@ export function LocationDetailSheet({
     () => evidenceCacheByPlaceId.get(place.id) ?? []
   );
   const [communityReviews, setCommunityReviews] = useState<CommunityReview[]>(
-    () => reviewsCacheByPlaceId.get(place.id) ?? []
+    () => reviewsCacheByPlaceId.get(commentsCacheKey) ?? []
   );
   const [loadedEvidencePlaceId, setLoadedEvidencePlaceId] = useState<string | null>(
     () => (evidenceCacheByPlaceId.has(place.id) ? place.id : null)
   );
   const [loadedCommentsPlaceId, setLoadedCommentsPlaceId] = useState<string | null>(
-    () => (reviewsCacheByPlaceId.has(place.id) ? place.id : null)
+    () => (reviewsCacheByPlaceId.has(commentsCacheKey) ? commentsCacheKey : null)
   );
   const [isLoadingEvidence, setIsLoadingEvidence] = useState(
     () => !evidenceCacheByPlaceId.has(place.id)
   );
   const [isLoadingComments, setIsLoadingComments] = useState(
-    () => !reviewsCacheByPlaceId.has(place.id)
+    () => !reviewsCacheByPlaceId.has(commentsCacheKey)
   );
+  const [commentsLoadError, setCommentsLoadError] = useState(false);
+  const [evidenceLoadError, setEvidenceLoadError] = useState(false);
+  const evidenceRequest = useRef(0);
+
+  useEffect(() => {
+    setEvidenceLoadError(false);
+  }, [place.id]);
+
+  useEffect(() => {
+    setCommentsLoadError(false);
+  }, [commentsCacheKey]);
 
   const activeReviews =
-    loadedCommentsPlaceId === place.id
+    loadedCommentsPlaceId === commentsCacheKey
       ? communityReviews
-      : (reviewsCacheByPlaceId.get(place.id) ?? []);
+      : (reviewsCacheByPlaceId.get(commentsCacheKey) ?? []);
   const activeEvidence =
     loadedEvidencePlaceId === place.id
       ? evidenceList
       : (evidenceCacheByPlaceId.get(place.id) ?? []);
   const effectiveCommentsLoading =
-    (loadedCommentsPlaceId !== place.id && !reviewsCacheByPlaceId.has(place.id)) ||
+    (loadedCommentsPlaceId !== commentsCacheKey && !reviewsCacheByPlaceId.has(commentsCacheKey)) ||
     (isLoadingComments && activeReviews.length === 0);
   const effectiveEvidenceLoading =
     (loadedEvidencePlaceId !== place.id && !evidenceCacheByPlaceId.has(place.id)) ||
@@ -842,44 +855,30 @@ export function LocationDetailSheet({
       return { tag: 'Minh chứng tiếp cận', icon: 'check-circle-outline' };
     }
 
-    async function loadEvidence() {
-      const cached = evidenceCacheByPlaceId.get(place.id);
-      if (isMounted) {
-        if (cached) {
-          setEvidenceList(cached);
-          setLoadedEvidencePlaceId(place.id);
-          setIsLoadingEvidence(false);
-        } else if (liveRefreshTick === 0) {
-          setIsLoadingEvidence(true);
-        }
-      }
+    function buildEvidenceItems(remoteEvidence: Awaited<ReturnType<typeof fetchPlaceEvidence>>): EvidenceItem[] {
       const items: EvidenceItem[] = [];
       const seenUrls = new Set<string>();
-
-      try {
-        const remoteEvidence = await fetchPlaceEvidence(place.id);
-        remoteEvidence.forEach((r) => {
-          const resolved = resolveEvidenceImageUrl(r.imageUrl);
-          if (resolved && !seenUrls.has(resolved)) {
-            seenUrls.add(resolved);
-            const spec = getEvidenceSpec(r.featureTags);
-            const isVideo = isVideoMediaUrl(resolved);
-            const videoUrls = isVideo ? buildVideoMediaUrls(r.imageUrl, resolved) : {};
-            items.push({
-              id: r.id,
-              title: r.title || getEvidenceTitle(r.featureTags),
-              subtitle: r.createdAt ? new Date(r.createdAt).toLocaleDateString('vi-VN') : (r.subtitle ?? 'Đã công bố'),
-              badge: r.badge || 'Đã xác thực',
-              imageUrl: resolved,
-              mediaType: isVideo ? 'video' : 'image',
-              thumbnailUrl: isVideo ? videoUrls.thumbnailUrl : resolved,
-              videoUrl: videoUrls.videoUrl,
-              specTag: spec.tag,
-              specIcon: spec.icon,
-            });
-          }
-        });
-      } catch {}
+      remoteEvidence.forEach((r) => {
+        const resolved = resolveEvidenceImageUrl(r.imageUrl);
+        if (resolved && !seenUrls.has(resolved)) {
+          seenUrls.add(resolved);
+          const spec = getEvidenceSpec(r.featureTags);
+          const isVideo = isVideoMediaUrl(resolved);
+          const videoUrls = isVideo ? buildVideoMediaUrls(r.imageUrl, resolved) : {};
+          items.push({
+            id: r.id,
+            title: r.title || getEvidenceTitle(r.featureTags),
+            subtitle: r.createdAt ? new Date(r.createdAt).toLocaleDateString('vi-VN') : (r.subtitle ?? 'Đã công bố'),
+            badge: r.badge || 'Đã xác thực',
+            imageUrl: resolved,
+            mediaType: isVideo ? 'video' : 'image',
+            thumbnailUrl: isVideo ? videoUrls.thumbnailUrl : resolved,
+            videoUrl: videoUrls.videoUrl,
+            specTag: spec.tag,
+            specIcon: spec.icon,
+          });
+        }
+      });
 
       // Fake demo evidence for the 2 demo venues only
       if (items.length === 0) {
@@ -901,66 +900,103 @@ export function LocationDetailSheet({
           });
         }
       }
+      return items;
+    }
 
+    async function withTransientRetry<T>(fn: () => Promise<T>, isCancelled: () => boolean): Promise<T> {
+      try {
+        return await fn();
+      } catch (firstError) {
+        if (isCancelled() || (firstError instanceof ApiError && firstError.status === 429)) {
+          throw firstError;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 350));
+        if (isCancelled()) throw firstError;
+        return await fn();
+      }
+    }
+
+    async function loadEvidence() {
+      const request = ++evidenceRequest.current;
+      const cached = evidenceCacheByPlaceId.get(place.id);
       if (isMounted) {
-        evidenceCacheByPlaceId.set(place.id, items);
-        setEvidenceList(items);
-        setLoadedEvidencePlaceId(place.id);
-        setIsLoadingEvidence(false);
+        if (cached) {
+          setEvidenceList(cached);
+          setLoadedEvidencePlaceId(place.id);
+          setIsLoadingEvidence(false);
+        } else {
+          setIsLoadingEvidence(true);
+        }
+      }
+
+      let items: EvidenceItem[] = [];
+      let fetchedOk = false;
+      try {
+        const remoteEvidence = await withTransientRetry(
+          () => fetchPlaceEvidence(place.id),
+          () => !isMounted || request !== evidenceRequest.current
+        );
+        items = buildEvidenceItems(remoteEvidence);
+        fetchedOk = true;
+      } catch {
+        if (isMounted && request === evidenceRequest.current) {
+          setEvidenceLoadError(true);
+        }
+      } finally {
+        if (isMounted && request === evidenceRequest.current) {
+          if (fetchedOk) {
+            setEvidenceLoadError(false);
+            evidenceCacheByPlaceId.set(place.id, items);
+            setEvidenceList(items);
+          } else if (!cached) {
+            setEvidenceList([]);
+          }
+          setLoadedEvidencePlaceId(place.id);
+          setIsLoadingEvidence(false);
+        }
       }
     }
 
     async function loadComments() {
-      const cached = reviewsCacheByPlaceId.get(place.id);
+      const request = ++commentsRequest.current;
+      const cached = reviewsCacheByPlaceId.get(commentsCacheKey);
       if (isMounted) {
         if (cached) {
           setCommunityReviews(cached);
-          setLoadedCommentsPlaceId(place.id);
+          setLoadedCommentsPlaceId(commentsCacheKey);
           setIsLoadingComments(false);
-        } else if (liveRefreshTick === 0) {
+        } else {
           setIsLoadingComments(true);
         }
       }
       let remoteMapped: CommunityReview[] = [];
       let fetchedOk = false;
       try {
-        const items = await fetchCommunityComments(place.id);
-        fetchedOk = true;
+        const { items } = await withTransientRetry(
+          () => fetchCommunityCommentFeed(place.id, 'helpful'),
+          () => !isMounted || request !== commentsRequest.current
+        );
         if (items && items.length > 0) {
-          remoteMapped = items.map((c) => {
-            const author = c.authorLabel || 'Thành viên cộng đồng';
-            const initials = author.slice(0, 2).toUpperCase();
-            const date = new Date(c.createdAt);
-            const age = Number.isNaN(date.getTime()) ? '' : date.toLocaleDateString('vi-VN');
-            return {
-              id: c.id,
-              author,
-              initials,
-              age,
-              helpfulCount: Math.max(1, Math.round((c.recencyWeight || 1) * 10)),
-              likesCount: Math.max(1, Math.round((c.recencyWeight || 1) * 4)),
-              comment: c.body,
-              status: 'Approved',
-              isOwn: Boolean(c.isMine),
-              createdAtIso: c.createdAt,
-              version: c.version ?? 1,
-              isEdited: Boolean(c.isEdited),
-              editableUntilIso: c.editableUntil ?? null,
-              parentCommentId: c.parentCommentId ?? null,
-              replyToAuthorLabel: c.replyToAuthorLabel ?? null,
-            };
-          });
+          remoteMapped = items.map(toCommunityReview);
         }
-      } catch {
+        fetchedOk = true;
+      } catch (error) {
+        if (isMounted && request === commentsRequest.current) {
+          console.warn('[CommunityComments] Preview refresh failed', error instanceof ApiError
+            ? { status: error.status, code: error.code, correlationId: error.correlationId }
+            : { type: error instanceof Error ? error.name : 'UnknownError' });
+          setCommentsLoadError(true);
+        }
       } finally {
-        if (isMounted) {
+        if (isMounted && request === commentsRequest.current) {
           if (fetchedOk) {
-            reviewsCacheByPlaceId.set(place.id, remoteMapped);
+            setCommentsLoadError(false);
+            reviewsCacheByPlaceId.set(commentsCacheKey, remoteMapped);
             setCommunityReviews(remoteMapped);
           } else if (!cached) {
             setCommunityReviews([]);
           }
-          setLoadedCommentsPlaceId(place.id);
+          setLoadedCommentsPlaceId(commentsCacheKey);
           setIsLoadingComments(false);
         }
       }
@@ -972,7 +1008,7 @@ export function LocationDetailSheet({
     return () => {
       isMounted = false;
     };
-  }, [isDemo1, isDemo2, liveRefreshTick, myCommentsStorageKey, place.id]);
+  }, [isDemo1, isDemo2, liveRefreshTick, myCommentsStorageKey, place.id, commentsCacheKey]);
 
   const [timelineItems, setTimelineItems] = useState<
     Array<{ entryId: string; entryType: string; summary: string; effectiveAt: string }>
@@ -1012,7 +1048,7 @@ export function LocationDetailSheet({
           }));
           onPlaceRefreshedRef.current?.(fresh);
         })
-        .catch(() => {});
+        .catch(() => { });
 
       void fetchPlaceSurroundings(place.id)
         .then((res) => {
@@ -1065,72 +1101,123 @@ export function LocationDetailSheet({
     });
   }, [subviewProgress]);
 
-  const refreshComments = useCallback(async () => {
+  const refreshEvidence = useCallback(async () => {
+    const request = ++evidenceRequest.current;
+    setIsLoadingEvidence(true);
+    setEvidenceLoadError(false);
     try {
-      const items = await fetchCommunityComments(place.id);
-      if (Array.isArray(items)) {
-        const remoteMapped: CommunityReview[] = items.map((c) => {
-          const author = c.authorLabel || 'Thành viên cộng đồng';
-          const initials = author.slice(0, 2).toUpperCase();
-          const date = new Date(c.createdAt);
-          const age = Number.isNaN(date.getTime()) ? '' : date.toLocaleDateString('vi-VN');
-          return {
-            id: c.id,
-            author,
-            initials,
-            age,
-            helpfulCount: Math.max(1, Math.round((c.recencyWeight || 1) * 10)),
-            likesCount: Math.max(1, Math.round((c.recencyWeight || 1) * 4)),
-            comment: c.body,
-            status: 'Approved',
-            isOwn: Boolean(c.isMine),
-            createdAtIso: c.createdAt,
-            version: c.version ?? 1,
-            isEdited: Boolean(c.isEdited),
-            editableUntilIso: c.editableUntil ?? null,
-            parentCommentId: c.parentCommentId ?? null,
-            replyToAuthorLabel: c.replyToAuthorLabel ?? null,
-          };
-        });
-            reviewsCacheByPlaceId.set(place.id, remoteMapped);
-            setCommunityReviews(remoteMapped);
-            setLoadedCommentsPlaceId(place.id);
-          }
-        } catch {}
-      }, [place.id]);
-
-      const handleCommentAdded = useCallback(
-        (newReview: CommunityReview) => {
-          setCommunityReviews((prev) => {
-            const next = [newReview, ...prev.filter((r) => r.id !== newReview.id)];
-            reviewsCacheByPlaceId.set(place.id, next);
-            return next;
+      const remoteEvidence = await fetchPlaceEvidence(place.id);
+      if (request !== evidenceRequest.current) return;
+      const items: EvidenceItem[] = [];
+      const seenUrls = new Set<string>();
+      remoteEvidence.forEach((r) => {
+        const resolved = resolveEvidenceImageUrl(r.imageUrl);
+        if (resolved && !seenUrls.has(resolved)) {
+          seenUrls.add(resolved);
+          const isVideo = isVideoMediaUrl(resolved);
+          const videoUrls = isVideo ? buildVideoMediaUrls(r.imageUrl, resolved) : {};
+          items.push({
+            id: r.id,
+            title: r.title || 'Ảnh khảo sát',
+            subtitle: r.createdAt ? new Date(r.createdAt).toLocaleDateString('vi-VN') : (r.subtitle ?? 'Đã công bố'),
+            badge: r.badge || 'Đã xác thực',
+            imageUrl: resolved,
+            mediaType: isVideo ? 'video' : 'image',
+            thumbnailUrl: isVideo ? videoUrls.thumbnailUrl : resolved,
+            videoUrl: videoUrls.videoUrl,
           });
-        },
-        [place.id]
-      );
+        }
+      });
+      evidenceCacheByPlaceId.set(place.id, items);
+      setEvidenceList(items);
+      setLoadedEvidencePlaceId(place.id);
+      setEvidenceLoadError(false);
+    } catch (error) {
+      if (request === evidenceRequest.current) {
+        setEvidenceLoadError(true);
+      }
+      throw error;
+    } finally {
+      if (request === evidenceRequest.current) {
+        setIsLoadingEvidence(false);
+      }
+    }
+  }, [place.id]);
 
-      const handleCommentUpdated = useCallback(
-        (updated: CommunityReview) => {
-          setCommunityReviews((prev) => {
-            const next = prev.map((r) => (r.id === updated.id ? { ...r, ...updated } : r));
-            reviewsCacheByPlaceId.set(place.id, next);
-            return next;
-          });
-        },
-        [place.id]
-      );
+  const refreshComments = useCallback(async () => {
+    const request = ++commentsRequest.current;
+    try {
+      const { items } = await fetchCommunityCommentFeed(place.id, 'helpful');
+      const remoteMapped = items.map(toCommunityReview);
+      if (request !== commentsRequest.current || currentCommentsKey.current !== commentsCacheKey) return;
+      reviewsCacheByPlaceId.set(commentsCacheKey, remoteMapped);
+      setCommunityReviews(remoteMapped);
+      setLoadedCommentsPlaceId(commentsCacheKey);
+      setCommentsLoadError(false);
+    } catch (error) {
+      if (request === commentsRequest.current && currentCommentsKey.current === commentsCacheKey) {
+        console.warn('[CommunityComments] Preview refresh failed', error instanceof ApiError
+          ? { status: error.status, code: error.code, correlationId: error.correlationId }
+          : { type: error instanceof Error ? error.name : 'UnknownError' });
+        setCommentsLoadError(true);
+      }
+      throw error;
+    }
+  }, [place.id, commentsCacheKey]);
 
-      const handleCommentDeleted = useCallback(
-        (commentId: string) => {
-          setCommunityReviews((prev) => {
-            const next = prev.filter((r) => r.id !== commentId && r.parentCommentId !== commentId);
-            reviewsCacheByPlaceId.set(place.id, next);
-            return next;
-          });
-        },
-        [place.id]
-      );
+  const handleHelpfulFeedLoaded = useCallback((items: CommunityReview[]) => {
+    if (currentCommentsKey.current !== commentsCacheKey) return;
+    commentsRequest.current++;
+    const next = mergePendingCommentPreview(reviewsCacheByPlaceId.get(commentsCacheKey) ?? [], items);
+    reviewsCacheByPlaceId.set(commentsCacheKey, next);
+    setCommunityReviews(next);
+    setLoadedCommentsPlaceId(commentsCacheKey);
+    setIsLoadingComments(false);
+    setCommentsLoadError(false);
+  }, [commentsCacheKey]);
+
+  const handleCommentAdded = useCallback(
+    (newReview: CommunityReview) => {
+      if (currentCommentsKey.current !== commentsCacheKey) return;
+      commentsRequest.current++;
+      const previous = reviewsCacheByPlaceId.get(commentsCacheKey) ?? [];
+      const next = [newReview, ...previous.filter((r) => r.id !== newReview.id)];
+      reviewsCacheByPlaceId.set(commentsCacheKey, next);
+      setCommunityReviews(next);
+      setLoadedCommentsPlaceId(commentsCacheKey);
+      setIsLoadingComments(false);
+    },
+    [commentsCacheKey]
+  );
+
+  const handleCommentUpdated = useCallback(
+    (updated: CommunityReview) => {
+      if (currentCommentsKey.current !== commentsCacheKey) return;
+      const previous = reviewsCacheByPlaceId.get(commentsCacheKey) ?? [];
+      if (!previous.some((review) => review.id === updated.id)) return;
+      commentsRequest.current++;
+      const next = previous.map((r) => (r.id === updated.id ? { ...r, ...updated } : r));
+      reviewsCacheByPlaceId.set(commentsCacheKey, next);
+      setCommunityReviews(next);
+      setLoadedCommentsPlaceId(commentsCacheKey);
+      setIsLoadingComments(false);
+    },
+    [commentsCacheKey]
+  );
+
+  const handleCommentDeleted = useCallback(
+    (commentId: string) => {
+      if (currentCommentsKey.current !== commentsCacheKey) return;
+      commentsRequest.current++;
+      const previous = reviewsCacheByPlaceId.get(commentsCacheKey) ?? [];
+      const next = previous.filter((r) => r.id !== commentId && r.parentCommentId !== commentId);
+      reviewsCacheByPlaceId.set(commentsCacheKey, next);
+      setCommunityReviews(next);
+      setLoadedCommentsPlaceId(commentsCacheKey);
+      setIsLoadingComments(false);
+    },
+    [commentsCacheKey]
+  );
 
   const handleOpenDirections = useCallback(async () => {
     if (resolvedPlace.lat == null || resolvedPlace.lng == null) {
@@ -1432,14 +1519,18 @@ export function LocationDetailSheet({
               <CommunityReviewsSection
                 reviews={activeReviews}
                 isLoading={effectiveCommentsLoading}
+                loadError={commentsLoadError && loadedCommentsPlaceId === commentsCacheKey}
                 onViewAll={openCommentsSection}
-                showDemoContent={hasDemoCommunityContent}
+                onRetry={() => void refreshComments().catch(() => { })}
+                showDemoContent={false}
                 isVerified={isFullyVerified}
               />
 
               <EvidenceGallerySection
                 evidence={activeEvidence}
                 isLoading={effectiveEvidenceLoading}
+                loadError={evidenceLoadError && loadedEvidencePlaceId === place.id}
+                onRetry={() => void refreshEvidence().catch(() => { })}
                 onAddEvidence={() => {
                   if (!user) {
                     setLoginModalFeature('đóng góp ảnh minh chứng');
@@ -1604,17 +1695,20 @@ export function LocationDetailSheet({
           pointerEvents={activeSubview === 'comments' ? 'auto' : 'none'}
         >
           <CommunityCommentsView
+            active={activeSubview === 'comments'}
             locationId={resolvedPlace.id}
             locationName={resolvedPlace.name}
             locationCategory={localizedCategory}
             reviews={activeReviews}
             isLoading={effectiveCommentsLoading}
-            showDemoContent={hasDemoCommunityContent}
+            loadError={commentsLoadError}
+            showDemoContent={false}
             isVerified={isFullyVerified}
             onBack={closeCommentsSection}
             onCommentAdded={handleCommentAdded}
             onCommentUpdated={handleCommentUpdated}
             onCommentDeleted={handleCommentDeleted}
+            onHelpfulFeedLoaded={handleHelpfulFeedLoaded}
             onRefreshComments={refreshComments}
             onRequireLogin={(featureLabel) => {
               setLoginModalFeature(featureLabel);

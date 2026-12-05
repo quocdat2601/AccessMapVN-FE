@@ -275,6 +275,7 @@ export function mapBackendNotification(rawData: Record<string, unknown>): Mapped
     const snippet = asString(rawData.snippet);
     return {
       ...base,
+      sourceId: asString(rawData.locationId) || sourceId,
       category: 'comment',
       title: replierName
         ? `${replierName} đã phản hồi bình luận của bạn`

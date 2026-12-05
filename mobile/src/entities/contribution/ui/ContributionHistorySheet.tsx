@@ -14,6 +14,7 @@ import { useRouter } from 'expo-router';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { apiClient, createUuidV4 } from '@/shared/api/client';
 import { useAuth } from '@/features/auth';
+import { requestFavoriteMapFocus, type SavedFavoritePlace } from '@/features/auth/model/favoritesStorage';
 import { getOwnerReputation, reputationFeedback, withReputationOwner } from '@/features/auth/model/reputation';
 import { useReputationRead } from '@/features/auth/model/useReputationRead';
 import {
@@ -23,10 +24,12 @@ import {
   updateContributionRecordStatus,
 } from '../model/store';
 import type { ContributionSubmissionRecord } from '../model/types';
+import { toContributionMapTarget } from '../model/mapTarget';
 
 interface ContributionHistorySheetProps {
   visible: boolean;
   onClose: () => void;
+  onSelectPlace?: (place: SavedFavoritePlace) => void;
 }
 
 const FEATURE_LABEL_MAP: Record<string, string> = {
@@ -65,7 +68,7 @@ export function ContributionHistorySheet(props: ContributionHistorySheetProps) {
   return <ContributionHistory key={user?.id ?? 'guest'} {...props} />;
 }
 
-function ContributionHistory({ visible, onClose }: ContributionHistorySheetProps) {
+function ContributionHistory({ visible, onClose, onSelectPlace }: ContributionHistorySheetProps) {
   const router = useRouter();
   const { state: reputation, reload: reloadReputation, userId } = useReputationRead(getOwnerReputation, visible);
   const ownerRep = reputation.data;
@@ -73,7 +76,6 @@ function ContributionHistory({ visible, onClose }: ContributionHistorySheetProps
   const [failedThumbs, setFailedThumbs] = useState<Record<string, boolean>>({});
   const [isLoading, setIsLoading] = useState(false);
   const [actionInProgressId, setActionInProgressId] = useState<string | null>(null);
-
   const [historyError, setHistoryError] = useState(false);
   const request = useRef<AbortController | null>(null);
   const fetchRecords = useCallback(async () => {
@@ -188,6 +190,22 @@ function ContributionHistory({ visible, onClose }: ContributionHistorySheetProps
     return () => { clearTimeout(timer); request.current?.abort(); };
   }, [fetchRecords]);
 
+  const handleOpenPlace = (item: ContributionSubmissionRecord) => {
+    const target = toContributionMapTarget(item);
+    if (!target) {
+      Alert.alert('Không thể mở địa điểm', 'Hồ sơ này không có thông tin địa điểm.');
+      return;
+    }
+    if (onSelectPlace) {
+      onSelectPlace(target);
+      onClose();
+      return;
+    }
+    requestFavoriteMapFocus(target);
+    onClose();
+    router.replace('/map');
+  };
+
   const handleCancelSubmission = (item: ContributionSubmissionRecord) => {
     Alert.alert(
       'Hủy hồ sơ đóng góp',
@@ -242,6 +260,7 @@ function ContributionHistory({ visible, onClose }: ContributionHistorySheetProps
         resubmitSubmissionId: item.id,
         expectedRevision: String(item.revision ?? 1),
         moderatorNote: item.moderatorNote ?? '',
+        previousFeatureTags: JSON.stringify(item.featureTags ?? []),
       },
     });
   };
@@ -411,8 +430,23 @@ function ContributionHistory({ visible, onClose }: ContributionHistorySheetProps
                   item.submissionCode || (item.id.startsWith('AMV-') ? item.id : null);
 
                 return (
-                  <View key={item.id} style={styles.card}>
-                    <View style={styles.cardHeader}>
+                  <Pressable
+                    key={item.id}
+                    style={({ pressed }) => [styles.card, pressed && styles.pressed]}
+                    onPress={() => handleOpenPlace(item)}
+                    disabled={isOperating}
+                    accessible={false}
+                  >
+                    <Pressable
+                      style={styles.cardHeader}
+                      disabled={isOperating}
+                      onPress={(event) => {
+                        event.stopPropagation();
+                        handleOpenPlace(item);
+                      }}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Xem địa điểm đóng góp ${item.locationName} trên bản đồ`}
+                    >
                       {item.mediaType === 'photo' && item.mediaUri && !failedThumbs[item.id] ? (
                         <Image
                           source={{ uri: item.mediaUri }}
@@ -438,12 +472,12 @@ function ContributionHistory({ visible, onClose }: ContributionHistorySheetProps
                           </Text>
                           {displayCode ? (
                             <View style={styles.codePill}>
-                              <Text style={styles.codePillText}>{displayCode}</Text>
+                              <Text style={styles.codePillText} numberOfLines={1}>{displayCode}</Text>
                             </View>
                           ) : null}
                           {item.revision && item.revision > 1 && (
                             <View style={styles.revisionPill}>
-                              <Text style={styles.revisionText}>Rev {item.revision}</Text>
+                              <Text style={styles.revisionText}>Lần gửi {item.revision}</Text>
                             </View>
                           )}
                         </View>
@@ -456,7 +490,8 @@ function ContributionHistory({ visible, onClose }: ContributionHistorySheetProps
                           {renderStatusBadge(item.status)}
                         </View>
                       </View>
-                    </View>
+                      <MaterialCommunityIcons name="map-marker-outline" size={20} color="#006874" />
+                    </Pressable>
 
                     {/* Needs Supplement (AwaitingMoreInfo) Notice & Actions */}
                     {isNeedsSupplement && (
@@ -476,14 +511,17 @@ function ContributionHistory({ visible, onClose }: ContributionHistorySheetProps
                               isOperating && { opacity: 0.6 },
                               pressed && styles.pressed,
                             ]}
-                            onPress={() => handleResubmit(item)}
+                            onPress={(event) => {
+                              event.stopPropagation();
+                              handleResubmit(item);
+                            }}
                             disabled={isOperating}
                             accessibilityRole="button"
                             accessibilityLabel={`Nộp lại minh chứng cho ${item.locationName}`}
                           >
                             <Ionicons name="camera" size={15} color="#FFFFFF" />
                             <Text style={styles.resubmitBtnText}>
-                              Nộp lại minh chứng (Rev {(item.revision || 1) + 1})
+                              Nộp lại minh chứng (Lần gửi {(item.revision || 1) + 1})
                             </Text>
                           </Pressable>
 
@@ -493,7 +531,10 @@ function ContributionHistory({ visible, onClose }: ContributionHistorySheetProps
                               isOperating && { opacity: 0.6 },
                               pressed && styles.pressed,
                             ]}
-                            onPress={() => handleCancelSubmission(item)}
+                            onPress={(event) => {
+                              event.stopPropagation();
+                              handleCancelSubmission(item);
+                            }}
                             disabled={isOperating}
                             accessibilityRole="button"
                             accessibilityLabel={`Hủy hồ sơ ${item.locationName}`}
@@ -521,7 +562,7 @@ function ContributionHistory({ visible, onClose }: ContributionHistorySheetProps
                         "{item.textDescription}"
                       </Text>
                     ) : null}
-                  </View>
+                  </Pressable>
                 );
               })
             )}
@@ -706,6 +747,7 @@ const styles = StyleSheet.create({
   },
   cardMeta: {
     flex: 1,
+    minWidth: 0,
     justifyContent: 'center',
   },
   locationTitleRow: {
@@ -721,6 +763,7 @@ const styles = StyleSheet.create({
   },
   codePill: {
     backgroundColor: '#f1f5f9',
+    maxWidth: '48%',
     paddingHorizontal: 6,
     paddingVertical: 1.5,
     borderRadius: 6,

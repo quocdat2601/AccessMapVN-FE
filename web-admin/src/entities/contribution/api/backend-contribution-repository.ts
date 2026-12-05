@@ -503,6 +503,8 @@ function normalizeSubmissionQueue(
       verification: {
         confidence: confidencePct,
         outcome,
+        checkedItems: typeof item.supportedClaimCount === "number" ? item.supportedClaimCount : undefined,
+        totalItems: typeof item.claimCount === "number" ? item.claimCount : undefined,
         note,
       },
       status,
@@ -702,6 +704,7 @@ class BackendContributionRepository implements ContributionRepository {
           approvedClaimIds: input.claimIds,
           reason: input.note.trim(),
           ...(input.mediaIds && input.mediaIds.length > 0 ? { approvedMediaIds: input.mediaIds } : {}),
+          ...(input.mediaFeatures && Object.keys(input.mediaFeatures).length > 0 ? { mediaFeatures: input.mediaFeatures } : {}),
         },
         etag: etagBySubmissionId.get(id),
         idempotencyKey: crypto.randomUUID(),

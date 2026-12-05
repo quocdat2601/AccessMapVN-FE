@@ -7,7 +7,9 @@ import { CommunityReview } from './types';
 interface CommunityReviewsSectionProps {
   reviews?: CommunityReview[];
   isLoading?: boolean;
+  loadError?: boolean;
   onViewAll?: () => void;
+  onRetry?: () => void;
   showDemoContent?: boolean;
   isVerified?: boolean;
 }
@@ -95,11 +97,14 @@ export function getDisplayCommunityReviews(
 export function CommunityReviewsSection({
   reviews = [],
   isLoading = false,
+  loadError = false,
   onViewAll,
+  onRetry,
   showDemoContent = false,
   isVerified = false,
 }: CommunityReviewsSectionProps) {
-  const displayReviews = getDisplayCommunityReviews(reviews, showDemoContent, isVerified);
+  const displayReviews = getDisplayCommunityReviews(reviews, showDemoContent, isVerified)
+    .filter((review) => !review.parentCommentId);
   const hasReviews = displayReviews.length > 0;
 
   return (
@@ -108,9 +113,6 @@ export function CommunityReviewsSection({
         <View style={styles.headerLeft}>
           <MaterialCommunityIcons name="comment-text-outline" size={17} color="#006874" />
           <Text style={styles.title} numberOfLines={1}>Nhận xét cộng đồng</Text>
-          {!isLoading || hasReviews ? (
-            <Text style={styles.countText}>{displayReviews.length}</Text>
-          ) : null}
         </View>
         <TouchableOpacity
           onPress={onViewAll}
@@ -127,7 +129,15 @@ export function CommunityReviewsSection({
         </TouchableOpacity>
       </View>
 
-      {isLoading && !hasReviews ? (
+      {loadError ? (
+        <TouchableOpacity style={styles.emptyCard} onPress={onRetry} accessibilityRole="button"
+          accessibilityLabel="Thử tải lại nhận xét">
+          <Text style={styles.emptyTitle}>
+            {hasReviews ? 'Chưa thể cập nhật. Nhấn để thử lại.' : 'Không thể tải nhận xét. Nhấn để thử lại.'}
+          </Text>
+        </TouchableOpacity>
+      ) : null}
+      {isLoading && !hasReviews && !loadError ? (
         <View style={styles.emptyCard}>
           <ActivityIndicator size="small" color="#006874" />
           <View style={styles.emptyCopy}>
@@ -135,7 +145,7 @@ export function CommunityReviewsSection({
             <Text style={styles.emptyText}>Đang đồng bộ chia sẻ mới nhất tại địa điểm này.</Text>
           </View>
         </View>
-      ) : !hasReviews ? (
+      ) : !hasReviews && !loadError ? (
         <TouchableOpacity
           style={styles.emptyCard}
           onPress={onViewAll}
@@ -150,7 +160,7 @@ export function CommunityReviewsSection({
           </View>
           <MaterialCommunityIcons name="chevron-right" size={18} color="#007D78" />
         </TouchableOpacity>
-      ) : (
+      ) : hasReviews ? (
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
@@ -191,7 +201,7 @@ export function CommunityReviewsSection({
             </TouchableOpacity>
           ))}
         </ScrollView>
-      )}
+      ) : null}
     </View>
   );
 }

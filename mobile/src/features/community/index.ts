@@ -8,11 +8,14 @@ export {
   linkVoteSubmission,
   fetchLocationTimeline,
   fetchCommunityComments,
+  fetchCommunityCommentFeed,
+  fetchCommunityCommentReplies,
   fetchCommunityCommentPage,
   submitCommunityComment,
   updateCommunityComment,
   deleteCommunityComment,
   reportCommunityComment,
+  setCommunityCommentReaction,
 } from './api/communityApi';
 export type {
   AccessibilityFeatureType,

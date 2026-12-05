@@ -1,6 +1,6 @@
 import * as Location from 'expo-location';
 import { Platform } from 'react-native';
-import { apiClient } from '@/shared/api/client';
+import { ApiError, apiClient } from '@/shared/api/client';
 import type {
   BoundingBox,
   DiscoveryMatchingLabel,
@@ -380,14 +380,35 @@ export async function fetchPlacesInBBox(
   return Array.from(deduped.values());
 }
 
+const inFlightDetailRequests = new Map<string, Promise<any>>();
+
+function fetchRawLocationDetail(id: string): Promise<any> {
+  const existing = inFlightDetailRequests.get(id);
+  if (existing) return existing;
+
+  const pending = apiClient
+    .get<any>(`/api/v1/locations/${encodeURIComponent(id)}`, { auth: 'none' })
+    .finally(() => {
+      setTimeout(() => {
+        if (inFlightDetailRequests.get(id) === pending) {
+          inFlightDetailRequests.delete(id);
+        }
+      }, 1500);
+    });
+
+  inFlightDetailRequests.set(id, pending);
+  return pending;
+}
+
 export async function fetchPlaceById(id: string): Promise<PlaceDto | null> {
   try {
     let p: any = null;
     try {
-      p = await apiClient.get<any>(`/api/v1/locations/${encodeURIComponent(id)}`, {
-        auth: 'none',
-      });
-    } catch {
+      p = await fetchRawLocationDetail(id);
+    } catch (err) {
+      if (err instanceof ApiError && (err.status === 429 || err.status === 408 || err.status === 0)) {
+        return null;
+      }
       p = await apiClient.get<any>(`/api/v1/places/${encodeURIComponent(id)}`);
     }
     if (!p || !(p.locationId ?? p.id)) return null;
@@ -778,46 +799,69 @@ function formatApprovedFeatureTitle(featureType?: string): string {
 }
 
 export async function fetchPlaceEvidence(placeId: string): Promise<PlaceEvidenceDto[]> {
+  let detailError: unknown = null;
   try {
-    try {
-      const detail = await apiClient.get<any>(`/api/v1/locations/${encodeURIComponent(placeId)}`, {
-        auth: 'none',
-      });
-      if (detail && Array.isArray(detail.features)) {
-        const evidenceList: PlaceEvidenceDto[] = [];
-        for (const feat of detail.features) {
-          if (Array.isArray(feat.approvedMedia)) {
-            for (const m of feat.approvedMedia) {
-              const url = String(m.url ?? '');
-              const isVideo =
-                m.mediaType === 'video' ||
-                String(m.contentType ?? '').startsWith('video/') ||
-                isVideoUrl(url);
-              evidenceList.push({
-                id: String(m.mediaId ?? ''),
-                title: formatApprovedFeatureTitle(feat.featureType),
-                subtitle: feat.qcvnSummaryText ?? 'Đối chiếu QCVN 10:2024/BXD',
-                badge: feat.currentStatus === 'Available' ? 'Đã xác minh' : 'Đang xử lý',
-                imageUrl: url,
-                mediaType: isVideo ? 'video' : 'photo',
-                videoUrl: isVideo ? url : undefined,
-                featureTags: [feat.featureType].filter(Boolean),
-                createdAt: m.observedAt ?? feat.verifiedAt,
-              });
-            }
+    const detail = await fetchRawLocationDetail(placeId);
+    if (detail && Array.isArray(detail.features)) {
+      const evidenceList: PlaceEvidenceDto[] = [];
+      for (const feat of detail.features) {
+        if (Array.isArray(feat.approvedMedia)) {
+          for (const m of feat.approvedMedia) {
+            const url = String(m.url ?? '');
+            const isVideo =
+              m.mediaType === 'video' ||
+              String(m.contentType ?? '').startsWith('video/') ||
+              isVideoUrl(url);
+            evidenceList.push({
+              id: String(m.mediaId ?? ''),
+              title: formatApprovedFeatureTitle(feat.featureType),
+              subtitle: feat.qcvnSummaryText ?? 'Đối chiếu QCVN 10:2024/BXD',
+              badge: feat.currentStatus === 'Available' ? 'Đã xác minh' : 'Đang xử lý',
+              imageUrl: url,
+              mediaType: isVideo ? 'video' : 'photo',
+              videoUrl: isVideo ? url : undefined,
+              featureTags: [feat.featureType].filter(Boolean),
+              createdAt: m.observedAt ?? feat.verifiedAt,
+            });
           }
         }
-        return evidenceList;
       }
-    } catch {
-      // Fallback to legacy endpoint when running against monorepo backend
+      if (Array.isArray(detail.generalApprovedMedia)) {
+        for (const m of detail.generalApprovedMedia) {
+          const url = String(m.url ?? '');
+          const isVideo =
+            m.mediaType === 'video' ||
+            String(m.contentType ?? '').startsWith('video/') ||
+            isVideoUrl(url);
+          evidenceList.push({
+            id: String(m.mediaId ?? ''),
+            title: 'Minh chứng tiếp cận',
+            subtitle: 'Ảnh thực địa đã kiểm duyệt',
+            badge: 'Đã xác minh',
+            imageUrl: url,
+            mediaType: isVideo ? 'video' : 'photo',
+            videoUrl: isVideo ? url : undefined,
+            featureTags: [],
+            createdAt: m.observedAt,
+          });
+        }
+      }
+      return evidenceList;
     }
+  } catch (err) {
+    if (err instanceof ApiError && (err.status === 429 || err.status === 408 || err.status === 0)) {
+      throw err;
+    }
+    // Fallback to legacy endpoint when running against monorepo backend
+    detailError = err;
+  }
 
+  try {
     const raw = await apiClient.get<PlaceEvidenceDto[]>(`/api/v1/locations/${encodeURIComponent(placeId)}/evidence`, {
       auth: 'none',
     });
     return Array.isArray(raw) ? raw : [];
-  } catch {
-    return [];
+  } catch (legacyErr) {
+    throw detailError ?? legacyErr;
   }
 }

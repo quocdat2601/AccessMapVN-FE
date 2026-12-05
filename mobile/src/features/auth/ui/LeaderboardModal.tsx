@@ -326,7 +326,7 @@ export function LeaderboardContent({ isGuest, active = true, onStartContribution
             <Text style={styles.policyLine}>• Công bố địa điểm mới đủ điều kiện: +5 danh vọng · +2 uy tín.</Text>
             <Text style={styles.policyLine}>• Công bố thông tin bổ sung đủ điều kiện: +2 danh vọng · +2 uy tín.</Text>
             <Text style={styles.policyLine}>• Báo cáo đủ điều kiện: +1 danh vọng · +1 uy tín sau khi hệ thống xử lý.</Text>
-            <Text style={styles.policyLine}>• Độ tin cậy = số nhận định đúng / tổng số nhận định đã đánh giá.</Text>
+            <Text style={styles.policyLine}>• Độ tin cậy đóng góp = số nhận định đúng / tổng số nhận định đã đánh giá.</Text>
           </View>
         )}
       </View>
@@ -353,7 +353,7 @@ export function LeaderboardContent({ isGuest, active = true, onStartContribution
                 <Text style={[styles.myStatValue, { color: '#006874' }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>
                   {myRep.reputationPoints}
                 </Text>
-                <Text style={styles.myStatSub}>Danh vọng</Text>
+                <Text style={styles.myStatSub}>Điểm danh vọng</Text>
               </View>
             </View>
             <View style={styles.myStatsRow}>
@@ -361,13 +361,13 @@ export function LeaderboardContent({ isGuest, active = true, onStartContribution
                 <Text style={styles.myStatValue} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>
                   {myRep.accountStandingScore}/100
                 </Text>
-                <Text style={styles.myStatSub}>Uy tín</Text>
+                <Text style={styles.myStatSub}>Điểm uy tín</Text>
               </View>
               <View style={styles.myStatTile}>
                 <Text style={styles.myStatValueCompact} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>
                   {formatAccuracy(myRep.contributionAccuracyRate)}
                 </Text>
-                <Text style={styles.myStatSub}>Độ tin cậy</Text>
+                <Text style={styles.myStatSub}>Độ tin cậy đóng góp</Text>
               </View>
             </View>
           </View>
@@ -493,7 +493,7 @@ function ScoreHistory({ userId, initial }: { userId: string; initial: OwnerReput
             <View style={styles.itemInfo}>
               <Text style={styles.nameText}>{scoreSourceLabel(entry.sourceType)}</Text>
               <Text style={styles.subText}>
-                {entry.scoreType === 'AccountStanding' ? 'Uy tín' : entry.scoreType === 'ReputationPoints' ? 'Danh vọng' : 'Điểm'}
+                {entry.scoreType === 'AccountStanding' ? 'Điểm uy tín' : entry.scoreType === 'ReputationPoints' ? 'Điểm danh vọng' : 'Điểm'}
                 {' · '}{entry.balanceBefore} → {entry.balanceAfter}
               </Text>
               {entry.requestedDelta !== entry.appliedDelta && <Text style={styles.subText}>Thay đổi yêu cầu: {entry.requestedDelta}</Text>}

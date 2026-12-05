@@ -108,18 +108,6 @@ export function ReportDetailScreen() {
     };
   }, [load, reportId]);
 
-  const reportStatus = report?.status;
-  useEffect(() => {
-    if (!reportStatus || reportStatus === 'Resolved' || reportStatus === 'Rejected') return;
-    // ponytail: 10s scoped polling while an open report detail screen is active; upgrade to SSE/WebSocket when backend adds push channel
-    const timer = setInterval(() => {
-      if (AppState.currentState === 'active') {
-        void load('silent');
-      }
-    }, 10_000);
-    return () => clearInterval(timer);
-  }, [load, reportStatus]);
-
   const submitEvidence = async () => {
     if (!report || !user || (evidenceText.trim().length < 3 && !evidenceAsset)) return;
     setSubmitting(true);

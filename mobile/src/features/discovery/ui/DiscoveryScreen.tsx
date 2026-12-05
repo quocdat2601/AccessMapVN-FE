@@ -1,5 +1,6 @@
 import { ContributionHistorySheet } from '@/entities/contribution/ui/ContributionHistorySheet';
 import { fetchPlaceById, unifiedSearch, type GeocodeResult, type PlaceDto } from '@/entities/place';
+import { getValidMapCoordinates } from '@/entities/place/lib/mapCoordinates';
 import { S901_CENTER } from '@/entities/place/model/mockS901Places';
 import { useAccessibility, type MobilityPreset } from '@/features/accessibility';
 import { useAuth } from '@/features/auth';
@@ -19,7 +20,7 @@ import {
   toggleSavedFavorite,
   type SavedFavoritePlace,
 } from '@/features/auth/model/favoritesStorage';
-import { apiClient } from '@/shared/api/client';
+import { apiClient, ApiError } from '@/shared/api/client';
 import { subscribeLiveSync } from '@/features/notifications';
 import { Colors } from '@/shared/theme';
 import { BottomNavBar } from '@/shared/ui/BottomNavBar';
@@ -103,6 +104,7 @@ export function DiscoveryScreen({
   const insets = useSafeAreaInsets();
   const bottomNavClearance = Math.max(insets.bottom, Platform.OS === 'ios' ? 12 : 8) + 64;
   const mapViewRef = useRef<MapViewHandle>(null);
+  const mapFocusRequest = useRef(0);
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState<GeocodeResult[]>([]);
   const [isSearching, setIsSearching] = useState(false);
@@ -404,6 +406,7 @@ export function DiscoveryScreen({
 
   const handleMapSelectPlace = useCallback(
     (id: string | null, place?: PlaceDto | null) => {
+      mapFocusRequest.current++;
       setOsmPlace(place ?? null);
       selectPlace(id);
     },
@@ -412,6 +415,7 @@ export function DiscoveryScreen({
 
   const handleMapSelectOsmPlace = useCallback(
     (p: PlaceDto | null) => {
+      mapFocusRequest.current++;
       if (p) {
         selectPlace(null);
         setOsmPlace(p);
@@ -445,8 +449,10 @@ export function DiscoveryScreen({
     void getRecentPlaces().then(setRecentPlaces);
   }, []);
 
+  const hasCenteredUser = useRef(false);
   const handleSelectRecentPlace = useCallback(
     async (recent: RecentPlaceItem) => {
+      mapFocusRequest.current++;
       hasCenteredUser.current = true;
       setShowResults(false);
       setIsSearchFocused(false);
@@ -483,10 +489,9 @@ export function DiscoveryScreen({
     },
     [places, selectPlace]
   );
-  const hasCenteredUser = useRef(false);
-
   const focusFavoriteOnMap = useCallback(
     async (fav: SavedFavoritePlace) => {
+      const request = ++mapFocusRequest.current;
       // Prevent initial GPS auto-recenter from overriding the selected favorite place
       hasCenteredUser.current = true;
       setShowResults(false);
@@ -494,30 +499,44 @@ export function DiscoveryScreen({
       Keyboard.dismiss();
 
       const existing = places.find((p) => p.id === fav.id);
-      const baseDto: PlaceDto = existing ?? {
+      const baseDto = (latitude: number, longitude: number): PlaceDto => ({
+        ...existing,
         id: fav.id,
-        name: fav.customName?.trim() || fav.name || 'Địa điểm yêu thích',
-        category: fav.category || 'other',
-        address: fav.address ?? null,
-        lng: typeof fav.lng === 'number' ? fav.lng : S901_CENTER.longitude,
-        lat: typeof fav.lat === 'number' ? fav.lat : S901_CENTER.latitude,
-        has_ramp: Boolean(fav.hasRamp),
-        has_elevator: Boolean(fav.hasAccessibleElevator),
-        has_accessible_elevator: Boolean(fav.hasAccessibleElevator),
-        has_tactile_paving: Boolean(fav.hasTactilePaving),
-        has_accessible_restroom: Boolean(fav.hasAccessibleRestroom),
-        door_width_ok: Boolean(fav.doorWidthOk),
-        accessibility_score: typeof fav.accessibilityScore === 'number' ? fav.accessibilityScore : -1,
-        accessibility_note: null,
-      };
+        name: fav.customName?.trim() || existing?.name || fav.name || 'Địa điểm yêu thích',
+        category: existing?.category || fav.category || 'other',
+        address: existing?.address ?? fav.address ?? null,
+        lng: longitude,
+        lat: latitude,
+        has_ramp: existing?.has_ramp ?? Boolean(fav.hasRamp),
+        has_elevator: existing?.has_elevator ?? Boolean(fav.hasAccessibleElevator),
+        has_accessible_elevator: existing?.has_accessible_elevator ?? Boolean(fav.hasAccessibleElevator),
+        has_tactile_paving: existing?.has_tactile_paving ?? Boolean(fav.hasTactilePaving),
+        has_accessible_restroom: existing?.has_accessible_restroom ?? Boolean(fav.hasAccessibleRestroom),
+        door_width_ok: existing?.door_width_ok ?? Boolean(fav.doorWidthOk),
+        accessibility_score: existing?.accessibility_score ?? (typeof fav.accessibilityScore === 'number' ? fav.accessibilityScore : -1),
+        accessibility_note: existing?.accessibility_note ?? null,
+      });
+      let initialCoords = getValidMapCoordinates(fav.lat, fav.lng)
+        ?? getValidMapCoordinates(existing?.lat, existing?.lng);
+      if (!initialCoords) {
+        const saved = (await loadSavedFavorites(false)).find((place) => place.id === fav.id);
+        if (mapFocusRequest.current !== request) return;
+        initialCoords = getValidMapCoordinates(saved?.lat, saved?.lng);
+      }
 
-      if (typeof fav.lng === 'number' && typeof fav.lat === 'number') {
-        setOsmPlace(baseDto);
+      if (initialCoords) {
+        const coordinates = initialCoords;
+        setOsmPlace(baseDto(coordinates.latitude, coordinates.longitude));
         selectPlace(fav.id);
-        mapViewRef.current?.flyTo(fav.lng, fav.lat, 17);
+        mapViewRef.current?.flyTo(coordinates.longitude, coordinates.latitude, 17);
         setTimeout(() => {
-          mapViewRef.current?.flyTo(fav.lng!, fav.lat!, 17);
+          if (mapFocusRequest.current === request) {
+            mapViewRef.current?.flyTo(coordinates.longitude, coordinates.latitude, 17);
+          }
         }, 160);
+      } else {
+        setOsmPlace(null);
+        selectPlace(null);
       }
 
       // Hydrate latest coordinates & published accessibility features from server if available
@@ -525,36 +544,45 @@ export function DiscoveryScreen({
         const detail = await apiClient.get<any>(`/api/v1/locations/${encodeURIComponent(fav.id)}`, {
           auth: 'optional',
         });
-        if (detail && typeof detail.latitude === 'number' && typeof detail.longitude === 'number') {
+        if (mapFocusRequest.current !== request) return;
+        const coordinates = getValidMapCoordinates(detail?.latitude, detail?.longitude);
+        if (coordinates) {
           const feats = Array.isArray(detail.features) ? detail.features : [];
           const hasAvail = (type: string) =>
             feats.some((f: any) => f?.featureType === type && f?.currentStatus === 'Available');
+          const base = baseDto(coordinates.latitude, coordinates.longitude);
           const hydratedDto: PlaceDto = {
-            ...baseDto,
-            name: fav.customName?.trim() || detail.name || baseDto.name,
-            address: detail.formattedAddress ?? detail.address ?? baseDto.address,
-            lng: detail.longitude,
-            lat: detail.latitude,
-            has_ramp: feats.length > 0 ? hasAvail('Ramp') : baseDto.has_ramp,
-            has_elevator: feats.length > 0 ? hasAvail('Elevator') : baseDto.has_elevator,
-            has_accessible_elevator: feats.length > 0 ? hasAvail('Elevator') : baseDto.has_accessible_elevator,
-            has_accessible_restroom: feats.length > 0 ? hasAvail('AccessibleRestroom') : baseDto.has_accessible_restroom,
-            has_tactile_paving: feats.length > 0 ? hasAvail('TactilePaving') : baseDto.has_tactile_paving,
-            door_width_ok: feats.length > 0 ? hasAvail('EntranceDoor') : baseDto.door_width_ok,
+            ...base,
+            id: typeof detail.locationId === 'string' && detail.locationId ? detail.locationId : fav.id,
+            name: fav.customName?.trim() || detail.name || base.name,
+            address: detail.formattedAddress ?? detail.address ?? base.address,
+            has_ramp: feats.length > 0 ? hasAvail('Ramp') : base.has_ramp,
+            has_elevator: feats.length > 0 ? hasAvail('Elevator') : base.has_elevator,
+            has_accessible_elevator: feats.length > 0 ? hasAvail('Elevator') : base.has_accessible_elevator,
+            has_accessible_restroom: feats.length > 0 ? hasAvail('AccessibleRestroom') : base.has_accessible_restroom,
+            has_tactile_paving: feats.length > 0 ? hasAvail('TactilePaving') : base.has_tactile_paving,
+            door_width_ok: feats.length > 0 ? hasAvail('EntranceDoor') : base.door_width_ok,
             accessibility_score:
-              detail.hasAccessibilityData && baseDto.accessibility_score < 0 ? 80 : baseDto.accessibility_score,
+              detail.hasAccessibilityData && base.accessibility_score < 0 ? 80 : base.accessibility_score,
           };
           setOsmPlace(hydratedDto);
-          selectPlace(fav.id);
-          mapViewRef.current?.flyTo(detail.longitude, detail.latitude, 17);
-        } else if (typeof fav.lng !== 'number' || typeof fav.lat !== 'number') {
-          setOsmPlace(baseDto);
-          selectPlace(fav.id);
+          selectPlace(hydratedDto.id);
+          mapViewRef.current?.flyTo(coordinates.longitude, coordinates.latitude, 17);
+        } else {
+          throw new Error('Invalid location coordinates');
         }
-      } catch {
-        if (typeof fav.lng !== 'number' || typeof fav.lat !== 'number') {
-          setOsmPlace(baseDto);
-          selectPlace(fav.id);
+      } catch (error) {
+        if (mapFocusRequest.current !== request) return;
+        console.warn('[MapFocus] Location refresh failed', error instanceof ApiError
+          ? { status: error.status, code: error.code, correlationId: error.correlationId }
+          : { type: error instanceof Error ? error.name : 'UnknownError' });
+        if (!initialCoords) {
+          const message = error instanceof ApiError && error.status === 429
+            ? 'Máy chủ đang giới hạn số yêu cầu. Vui lòng đợi một lát rồi thử lại.'
+            : error instanceof ApiError && error.status === 404
+              ? 'Địa điểm này không còn hiển thị trên bản đồ.'
+              : 'Không thể lấy tọa độ địa điểm. Vui lòng kiểm tra kết nối và thử lại.';
+          Alert.alert('Không thể mở địa điểm', message);
         }
       }
     },
@@ -577,6 +605,7 @@ export function DiscoveryScreen({
     const onBackPress = () => {
       // 2. If location detail sheet is open, close sheet and return to map
       if (activePlace || selectedId) {
+        mapFocusRequest.current++;
         selectPlace(null);
         setOsmPlace(null);
         return true;
@@ -631,6 +660,7 @@ export function DiscoveryScreen({
   }, [searchQuery, location?.latitude, location?.longitude]);
 
   const handleSelectSearchResult = (result: GeocodeResult) => {
+    mapFocusRequest.current++;
     hasCenteredUser.current = true;
     setShowResults(false);
     setIsSearchFocused(false);
@@ -991,6 +1021,7 @@ export function DiscoveryScreen({
           onToggleFavorite={(p) => void handleToggleFavorite(p)}
           onPlaceRefreshed={handlePlaceRefreshed}
           onClose={() => {
+            mapFocusRequest.current++;
             selectPlace(null);
             setOsmPlace(null);
           }}
@@ -1003,6 +1034,7 @@ export function DiscoveryScreen({
       <ContributionHistorySheet
         visible={showHistory}
         onClose={() => setShowHistory(false)}
+        onSelectPlace={(place) => void focusFavoriteOnMap(place)}
       />
 
       <LoginRequiredModal

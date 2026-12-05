@@ -205,6 +205,13 @@ function randomUuidV4(): string {
 }
 
 function normalizeComment(raw: any): PublicCommunityComment {
+  if (
+    !Number.isInteger(raw?.helpfulCount) || raw.helpfulCount < 0 ||
+    !Number.isInteger(raw?.disagreeCount) || raw.disagreeCount < 0 ||
+    ![null, 'Helpful', 'Disagree'].includes(raw?.viewerReaction)
+  ) {
+    throw new Error('Dữ liệu phản hồi nhận xét không hợp lệ.');
+  }
   return {
     id: String(raw?.commentId ?? raw?.id ?? ''),
     commentId: raw?.commentId ? String(raw.commentId) : undefined,
@@ -219,7 +226,53 @@ function normalizeComment(raw: any): PublicCommunityComment {
     editableUntil: raw?.editableUntil ? String(raw.editableUntil) : null,
     parentCommentId: raw?.parentCommentId ? String(raw.parentCommentId) : null,
     replyToAuthorLabel: raw?.replyToAuthorLabel ? String(raw.replyToAuthorLabel) : null,
+    helpfulCount: raw.helpfulCount,
+    disagreeCount: raw.disagreeCount,
+    viewerReaction: raw?.viewerReaction === 'Helpful' || raw?.viewerReaction === 'Disagree'
+      ? raw.viewerReaction
+      : null,
+    replyCount: numberOr(raw?.replyCount, 0),
   };
+}
+
+export async function fetchCommunityCommentFeed(
+  locationId: string,
+  sort: 'helpful' | 'newest' | 'mine',
+  pageSize = 20,
+  cursor?: string | null
+): Promise<PublicCommunityCommentPage> {
+  const cursorQuery = cursor ? `&cursor=${encodeURIComponent(cursor)}` : '';
+  const response = await apiClient.get<{ items: unknown[]; nextCursor: string | null }>(
+    `/api/v1/locations/${encodeURIComponent(locationId)}/comments/feed?sort=${sort}&pageSize=${pageSize}${cursorQuery}`,
+    { auth: 'optional' }
+  );
+  return { items: response.items.map(normalizeComment), nextCursor: response.nextCursor };
+}
+
+export async function fetchCommunityCommentReplies(
+  locationId: string,
+  rootId: string,
+  pageSize = 20,
+  cursor?: string | null
+): Promise<PublicCommunityCommentPage> {
+  const cursorQuery = cursor ? `&cursor=${encodeURIComponent(cursor)}` : '';
+  const response = await apiClient.get<{ items: unknown[]; nextCursor: string | null }>(
+    `/api/v1/locations/${encodeURIComponent(locationId)}/comments/${encodeURIComponent(rootId)}/replies?pageSize=${pageSize}${cursorQuery}`,
+    { auth: 'optional' }
+  );
+  return { items: response.items.map(normalizeComment), nextCursor: response.nextCursor };
+}
+
+export async function setCommunityCommentReaction(
+  locationId: string,
+  commentId: string,
+  kind: 'Helpful' | 'Disagree' | null
+): Promise<void> {
+  await apiClient.put(
+    `/api/v1/locations/${encodeURIComponent(locationId)}/comments/${encodeURIComponent(commentId)}/reaction`,
+    { kind },
+    { auth: 'required' }
+  );
 }
 
 export async function fetchCommunityComments(

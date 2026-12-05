@@ -280,6 +280,8 @@ export interface ReportTransitionInput {
   disputeCaseId?: string;
   evidenceRefs?: ReportEvidenceRef[];
   confirmedViolationCategory?: string;
+  hideMediaIds?: string[];
+  publishMediaIds?: string[];
 }
 
 export interface MetadataCorrectionInput {

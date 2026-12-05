@@ -1,3 +1,4 @@
+export { startLiveSocket } from './model/liveSocketService';
 export { mapBackendNotification, type MappedNotification, type NotificationCategory } from './model/notificationMapper';
 export {
   ANDROID_CHANNEL_ID,

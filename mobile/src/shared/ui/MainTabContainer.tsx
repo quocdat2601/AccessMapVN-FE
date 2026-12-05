@@ -138,7 +138,13 @@ export function MainTabContainer({ initialTab = 'map' }: MainTabContainerProps) 
               ]}
               pointerEvents={activeTab === 'community' && !prevTab ? 'auto' : 'none'}
             >
-              <CommunityScreen hideBottomNav={true} />
+              <CommunityScreen
+                hideBottomNav={true}
+                onSelectContributionPlace={(place) => {
+                  handleTabPress('map');
+                  requestFavoriteMapFocus(place);
+                }}
+              />
             </Animated.View>
           )}
 

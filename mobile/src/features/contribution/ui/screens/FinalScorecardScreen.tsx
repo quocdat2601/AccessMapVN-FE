@@ -1,4 +1,5 @@
 import React, { useRef, useState } from 'react';
+import * as Location from 'expo-location';
 import { ActivityIndicator, Alert, Animated, AppState, Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { Text, TextInput } from '@/shared/ui/AppText';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
@@ -285,7 +286,25 @@ export function FinalScorecardScreen({
       setShowLoginModal(true);
       return;
     }
-    if (!media.gps) {
+    let resolvedGps = media.gps ?? effectiveMediaList.find((m) => m.gps)?.gps ?? null;
+    if (!resolvedGps) {
+      try {
+        const perm = await Location.getForegroundPermissionsAsync();
+        if (perm.status === 'granted') {
+          const last = await Location.getLastKnownPositionAsync();
+          const current = last ?? (await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }));
+          if (current?.coords) {
+            resolvedGps = {
+              latitude: current.coords.latitude,
+              longitude: current.coords.longitude,
+              accuracy: current.coords.accuracy ?? 15,
+              timestamp: current.timestamp ?? Date.now(),
+            };
+          }
+        }
+      } catch {}
+    }
+    if (!resolvedGps) {
       setSubmitError('Chưa xác định được tọa độ địa điểm. Vui lòng bật GPS hoặc chọn lại địa điểm.');
       return;
     }
@@ -315,7 +334,7 @@ export function FinalScorecardScreen({
               })),
               featureTags: selectedTagKeys,
               textDescription: notes,
-              gps: media.gps ? { latitude: media.gps.latitude, longitude: media.gps.longitude, accuracy: media.gps.accuracy ?? undefined } : undefined,
+              gps: resolvedGps ? { latitude: resolvedGps.latitude, longitude: resolvedGps.longitude, accuracy: resolvedGps.accuracy ?? undefined } : undefined,
             });
           }
           return;
@@ -344,9 +363,9 @@ export function FinalScorecardScreen({
           const batchResult = await uploadMediaBatchToBackend(
             effectiveMediaList.map((m) => ({ uri: m.uri, base64: m.base64 })),
             {
-              latitude: media.gps.latitude,
-              longitude: media.gps.longitude,
-              accuracyMeters: media.gps?.accuracy ?? 5.0,
+              latitude: resolvedGps.latitude,
+              longitude: resolvedGps.longitude,
+              accuracyMeters: resolvedGps?.accuracy ?? 5.0,
               locationId: effectiveLocationId,
               textDescription: notes || undefined,
               proposedScope,
@@ -410,11 +429,11 @@ export function FinalScorecardScreen({
                 status: 'not_measured',
               },
         },
-        gps_lat: media.gps.latitude,
-        gps_lng: media.gps.longitude,
-        accuracy_meters: media.gps?.accuracy ?? 5.0,
-        is_mocked: (media.gps as any)?.mocked ?? false,
-        client_timestamp: media.gps?.timestamp ?? Date.now(),
+        gps_lat: resolvedGps.latitude,
+        gps_lng: resolvedGps.longitude,
+        accuracy_meters: resolvedGps?.accuracy ?? 5.0,
+        is_mocked: (resolvedGps as any)?.mocked ?? false,
+        client_timestamp: resolvedGps?.timestamp ?? Date.now(),
         text_description: notes || '',
         confidence_score: overallScore / 100,
       };
@@ -483,7 +502,7 @@ export function FinalScorecardScreen({
           mediaType: media.type,
           featureTags: selectedTagKeys,
           textDescription: notes,
-          gps: media.gps ? { latitude: media.gps.latitude, longitude: media.gps.longitude } : null,
+          gps: resolvedGps ? { latitude: resolvedGps.latitude, longitude: resolvedGps.longitude } : null,
           status: 'Submitted',
           confidenceScore: overallScore / 100,
           pointsAwarded: res.points_awarded ?? 0,

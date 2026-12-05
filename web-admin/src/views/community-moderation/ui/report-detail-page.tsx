@@ -63,6 +63,9 @@ export function ReportDetailPage({ id }: { id: string }) {
   const detail = useReportDetail(id);
   const [selectedDecision, setSelectedDecision] = useState<ReportDecision | null>(null);
   const [findingType, setFindingType] = useState<ReportFindingType>("ChangedSinceObservation");
+  const [hideMediaIds, setHideMediaIds] = useState<string[]>([]);
+  const [publishMediaIds, setPublishMediaIds] = useState<string[]>([]);
+  const [baselineMediaIdx, setBaselineMediaIdx] = useState(0);
   const [note, setNote] = useState("");
   const [actionFeedback, setActionFeedback] = useState<string | null>(null);
   const [createdDisputeId, setCreatedDisputeId] = useState<string | null>(null);
@@ -75,6 +78,42 @@ export function ReportDetailPage({ id }: { id: string }) {
     selectedDecision && availableDecisions.includes(selectedDecision)
       ? selectedDecision
       : (availableDecisions[0] ?? "Resolve");
+
+  const reportEvidenceMedia = (() => {
+    if (!detail.data?.evidence?.length) return [];
+    const seen = new Set<string>();
+    const list: Array<{ mediaId: string; url?: string; isVideo: boolean; label: string }> = [];
+    detail.data.evidence.forEach((ev, idx) => {
+      const ids = ev.mediaIds ?? [];
+      const isVideo = Boolean(
+        ev.mediaContentType?.startsWith("video/") ||
+          /\.(mp4|mov|m4v|webm)(\?|$)/i.test(ev.mediaUrl ?? ""),
+      );
+      ids.forEach((mediaId, mIdx) => {
+        if (!mediaId || seen.has(mediaId)) return;
+        seen.add(mediaId);
+        list.push({
+          mediaId,
+          url: mIdx === 0 ? ev.mediaUrl : undefined,
+          isVideo,
+          label: `Minh chứng #${idx + 1}${ids.length > 1 ? `.${mIdx + 1}` : ""}`,
+        });
+      });
+    });
+    return list;
+  })();
+
+  function toggleHideMedia(mediaId: string) {
+    setHideMediaIds((prev) =>
+      prev.includes(mediaId) ? prev.filter((id) => id !== mediaId) : [...prev, mediaId],
+    );
+  }
+
+  function togglePublishMedia(mediaId: string) {
+    setPublishMediaIds((prev) =>
+      prev.includes(mediaId) ? prev.filter((id) => id !== mediaId) : [...prev, mediaId],
+    );
+  }
 
   async function transition(event: FormEvent) {
     event.preventDefault();
@@ -93,6 +132,8 @@ export function ReportDetailPage({ id }: { id: string }) {
             verificationOutcome: "ConfirmedValid" as const,
             findingType,
             evidenceRefs,
+            ...(hideMediaIds.length > 0 ? { hideMediaIds } : {}),
+            ...(publishMediaIds.length > 0 ? { publishMediaIds } : {}),
           }
         : decision === "Reject"
           ? {
@@ -103,8 +144,14 @@ export function ReportDetailPage({ id }: { id: string }) {
           : {}),
     });
     if (ok) {
-      setActionFeedback("Đã lưu quyết định xử lý báo cáo.");
+      setActionFeedback(
+        decision === "Resolve" && (hideMediaIds.length > 0 || publishMediaIds.length > 0)
+          ? "Đã lưu quyết định xử lý báo cáo và cập nhật ảnh công bố lên bản đồ."
+          : "Đã lưu quyết định xử lý báo cáo.",
+      );
       setNote("");
+      setHideMediaIds([]);
+      setPublishMediaIds([]);
     }
   }
 
@@ -259,7 +306,9 @@ export function ReportDetailPage({ id }: { id: string }) {
               {data.evidence.length ? (
                 <div className="space-y-4">
                   {data.evidence.map((item, idx) => {
-                    const currentPhoto = data.currentMedia?.[0]?.url;
+                    const currentMediaList = data.currentMedia ?? [];
+                    const safeBaselineIdx = currentMediaList.length > 0 ? Math.min(baselineMediaIdx, currentMediaList.length - 1) : 0;
+                    const currentPhoto = currentMediaList[safeBaselineIdx]?.url;
                     const rawAi = item.aiConfidence;
                     const aiScore =
                       typeof rawAi === "number"
@@ -279,8 +328,30 @@ export function ReportDetailPage({ id }: { id: string }) {
                         <div className="grid gap-3 md:grid-cols-2">
                           <div className="flex flex-col overflow-hidden rounded-xl border border-slate-200 bg-slate-50">
                             <div className="flex items-center justify-between gap-2 border-b border-slate-200 bg-slate-100/80 px-3 py-1.5 text-xs font-bold text-slate-700">
-                              <span>Ảnh đang công bố</span>
+                              <span>
+                                Ảnh đang công bố{currentMediaList.length > 1 ? ` (${safeBaselineIdx + 1}/${currentMediaList.length})` : ""}
+                              </span>
                               <div className="flex items-center gap-1.5">
+                                {currentMediaList.length > 1 && (
+                                  <div className="flex items-center gap-1">
+                                    <button
+                                      type="button"
+                                      onClick={() => setBaselineMediaIdx((prev) => (prev - 1 + currentMediaList.length) % currentMediaList.length)}
+                                      className="rounded border border-slate-300 bg-white px-1.5 py-0.5 text-[10px] font-bold text-slate-700 hover:bg-slate-100"
+                                      aria-label="Ảnh công bố trước"
+                                    >
+                                      ‹
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => setBaselineMediaIdx((prev) => (prev + 1) % currentMediaList.length)}
+                                      className="rounded border border-slate-300 bg-white px-1.5 py-0.5 text-[10px] font-bold text-slate-700 hover:bg-slate-100"
+                                      aria-label="Ảnh công bố tiếp"
+                                    >
+                                      ›
+                                    </button>
+                                  </div>
+                                )}
                                 <Badge variant="neutral">Baseline</Badge>
                                 {currentPhoto && (
                                   <a
@@ -307,6 +378,26 @@ export function ReportDetailPage({ id }: { id: string }) {
                               <div className="flex h-[240px] flex-col items-center justify-center p-4 text-center text-xs text-slate-400 sm:h-[260px]">
                                 <Camera className="mb-1.5 size-6" />
                                 Chưa có ảnh công bố cho địa điểm này
+                              </div>
+                            )}
+                            {currentMediaList.length > 1 && (
+                              <div className="flex gap-1.5 overflow-x-auto border-t border-slate-200 bg-white p-1.5">
+                                {currentMediaList.map((cm, cmIdx) => (
+                                  <button
+                                    key={cm.mediaId}
+                                    type="button"
+                                    onClick={() => setBaselineMediaIdx(cmIdx)}
+                                    className={`relative h-10 w-14 shrink-0 overflow-hidden rounded border transition ${
+                                      cmIdx === safeBaselineIdx ? "border-teal-600 ring-1 ring-teal-600" : "border-slate-200 opacity-70 hover:opacity-100"
+                                    }`}
+                                  >
+                                    {cm.url ? (
+                                      <img src={cm.url} alt={`Ảnh gốc #${cmIdx + 1}`} className="h-full w-full object-cover" />
+                                    ) : (
+                                      <span className="grid h-full w-full place-items-center bg-slate-100 text-[9px] text-slate-500">#{cmIdx + 1}</span>
+                                    )}
+                                  </button>
+                                ))}
                               </div>
                             )}
                           </div>
@@ -625,20 +716,128 @@ export function ReportDetailPage({ id }: { id: string }) {
                     </div>
 
                     {decision === "Resolve" && (
-                      <div>
-                        <label htmlFor="report-finding-type" className="mb-1 block text-xs font-bold text-slate-700">
-                          Kết luận nguyên nhân
-                        </label>
-                        <select
-                          id="report-finding-type"
-                          className={inputClass}
-                          value={findingType}
-                          onChange={(e) => setFindingType(e.target.value as ReportFindingType)}
-                        >
-                          <option value="ChangedSinceObservation">Thực tế mới thay đổi</option>
-                          <option value="IncorrectAtObservation">Dữ liệu gốc ban đầu bị sai</option>
-                          <option value="Other">Vấn đề khác</option>
-                        </select>
+                      <div className="space-y-3">
+                        <div>
+                          <label htmlFor="report-finding-type" className="mb-1 block text-xs font-bold text-slate-700">
+                            Kết luận nguyên nhân
+                          </label>
+                          <select
+                            id="report-finding-type"
+                            className={inputClass}
+                            value={findingType}
+                            onChange={(e) => setFindingType(e.target.value as ReportFindingType)}
+                          >
+                            <option value="ChangedSinceObservation">Thực tế mới thay đổi</option>
+                            <option value="IncorrectAtObservation">Dữ liệu gốc ban đầu bị sai</option>
+                            <option value="Other">Vấn đề khác</option>
+                          </select>
+                        </div>
+
+                        {((data.currentMedia && data.currentMedia.length > 0) ||
+                          reportEvidenceMedia.length > 0) && (
+                          <div className="space-y-2.5 rounded-xl border border-slate-200 bg-slate-50/80 p-3">
+                            <div>
+                              <p className="text-xs font-bold text-slate-800">
+                                Cập nhật ảnh hiển thị trên bản đồ (Admin)
+                              </p>
+                              <p className="mt-0.5 text-[11px] text-slate-500">
+                                Tùy chọn ẩn ảnh cũ bị sai lệch hoặc công bố ảnh thực địa từ báo cáo ngay khi duyệt.
+                              </p>
+                            </div>
+
+                            {data.currentMedia && data.currentMedia.length > 0 && (
+                              <div className="space-y-1.5">
+                                <span className="block text-[11px] font-bold uppercase tracking-wide text-rose-700">
+                                  Ảnh đang công bố ({hideMediaIds.length}/{data.currentMedia.length} sẽ ẩn)
+                                </span>
+                                <div className="grid grid-cols-2 gap-2">
+                                  {data.currentMedia.map((m, idx) => {
+                                    const checked = hideMediaIds.includes(m.mediaId);
+                                    return (
+                                      <label
+                                        key={m.mediaId}
+                                        className={`flex cursor-pointer flex-col overflow-hidden rounded-lg border text-xs transition ${
+                                          checked
+                                            ? "border-rose-500 bg-rose-50/70 ring-1 ring-rose-500"
+                                            : "border-slate-200 bg-white hover:border-slate-300"
+                                        }`}
+                                      >
+                                        {m.url ? (
+                                          <img
+                                            src={m.url}
+                                            alt={`Ảnh công bố #${idx + 1}`}
+                                            className={`h-20 w-full object-cover ${checked ? "opacity-55 grayscale" : ""}`}
+                                          />
+                                        ) : (
+                                          <div className="flex h-20 items-center justify-center bg-slate-100 text-[10px] text-slate-400">
+                                            Không có ảnh xem trước
+                                          </div>
+                                        )}
+                                        <div className="flex items-center gap-1.5 px-2 py-1.5">
+                                          <input
+                                            type="checkbox"
+                                            checked={checked}
+                                            onChange={() => toggleHideMedia(m.mediaId)}
+                                            className="size-3.5 accent-rose-600"
+                                          />
+                                          <span className={`truncate text-[11px] font-semibold ${checked ? "text-rose-800" : "text-slate-700"}`}>
+                                            {checked ? "Ẩn ảnh này" : `Ảnh gốc #${idx + 1}`}
+                                          </span>
+                                        </div>
+                                      </label>
+                                    );
+                                  })}
+                                </div>
+                              </div>
+                            )}
+
+                            {reportEvidenceMedia.length > 0 && (
+                              <div className="space-y-1.5">
+                                <span className="block text-[11px] font-bold uppercase tracking-wide text-teal-800">
+                                  Ảnh minh chứng báo cáo ({publishMediaIds.length}/{reportEvidenceMedia.length} sẽ công bố)
+                                </span>
+                                <div className="grid grid-cols-2 gap-2">
+                                  {reportEvidenceMedia.map((m) => {
+                                    const checked = publishMediaIds.includes(m.mediaId);
+                                    return (
+                                      <label
+                                        key={m.mediaId}
+                                        className={`flex cursor-pointer flex-col overflow-hidden rounded-lg border text-xs transition ${
+                                          checked
+                                            ? "border-teal-600 bg-teal-50/70 ring-1 ring-teal-600"
+                                            : "border-slate-200 bg-white hover:border-slate-300"
+                                        }`}
+                                      >
+                                        {m.url && !m.isVideo ? (
+                                          <img
+                                            src={m.url}
+                                            alt={m.label}
+                                            className="h-20 w-full object-cover"
+                                          />
+                                        ) : (
+                                          <div className="flex h-20 items-center justify-center bg-slate-100 text-[11px] text-slate-500">
+                                            {m.isVideo ? "Video minh chứng" : m.label}
+                                          </div>
+                                        )}
+                                        <div className="flex items-center gap-1.5 px-2 py-1.5">
+                                          <input
+                                            type="checkbox"
+                                            checked={checked}
+                                            onChange={() => togglePublishMedia(m.mediaId)}
+                                            className="size-3.5 accent-teal-700"
+                                          />
+                                          <span className={`truncate text-[11px] font-semibold ${checked ? "text-teal-900" : "text-slate-700"}`}>
+                                            {checked ? "Công bố lên map" : m.label}
+                                          </span>
+                                        </div>
+                                      </label>
+                                    );
+                                  })}
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        )}
                       </div>
                     )}
 

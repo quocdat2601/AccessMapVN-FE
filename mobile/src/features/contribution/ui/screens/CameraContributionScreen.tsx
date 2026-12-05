@@ -79,6 +79,7 @@ function ActiveCameraContributionScreen() {
     resubmitSubmissionId?: string | string[];
     expectedRevision?: string | string[];
     moderatorNote?: string | string[];
+    previousFeatureTags?: string | string[];
   }>();
   const locationId = firstParam(params.locationId, 'saigon-centre');
   const locationName = firstParam(params.locationName, 'Địa điểm mới gần bạn');
@@ -102,7 +103,9 @@ function ActiveCameraContributionScreen() {
     if (!poiCoordsState && locationId) {
       void fetchPlaceById(locationId).then((place) => {
         if (place && !isNaN(place.lat) && !isNaN(place.lng) && place.lat !== 0 && place.lng !== 0) {
-          setPoiCoordsState({ latitude: place.lat, longitude: place.lng });
+          const coords = { latitude: place.lat, longitude: place.lng };
+          setPoiCoordsState(coords);
+          setTargetCoords((prev) => prev ?? coords);
         }
       });
     }
@@ -608,7 +611,13 @@ function ActiveCameraContributionScreen() {
         capturedAt: Date.now(),
         locationId: targetLocationId,
         locationName: targetLocationName,
-        gps: targetCoords ? { latitude: targetCoords.latitude, longitude: targetCoords.longitude, accuracy: 5.0, timestamp: Date.now() } : gps,
+        gps:
+          targetCoords
+            ? { latitude: targetCoords.latitude, longitude: targetCoords.longitude, accuracy: 5.0, timestamp: Date.now() }
+            : gps ??
+              (targetPoiCoords
+                ? { latitude: targetPoiCoords.latitude, longitude: targetPoiCoords.longitude, accuracy: 5.0, timestamp: Date.now() }
+                : null),
       };
       startPreScanForMedia(media);
     } catch {
@@ -647,7 +656,13 @@ function ActiveCameraContributionScreen() {
           capturedAt: Date.now(),
           locationId: targetLocationId,
           locationName: targetLocationName,
-          gps: targetCoords ? { latitude: targetCoords.latitude, longitude: targetCoords.longitude, accuracy: 5.0, timestamp: Date.now() } : gps,
+          gps:
+            targetCoords
+              ? { latitude: targetCoords.latitude, longitude: targetCoords.longitude, accuracy: 5.0, timestamp: Date.now() }
+              : gps ??
+                (targetPoiCoords
+                  ? { latitude: targetPoiCoords.latitude, longitude: targetPoiCoords.longitude, accuracy: 5.0, timestamp: Date.now() }
+                  : null),
         });
       }
     } catch (error) {
@@ -715,11 +730,27 @@ function ActiveCameraContributionScreen() {
       const verifiedTagCount = matchedCount;
       const unverifiedTagCount = Math.max(0, selectedKeys.length - matchedCount);
 
-      const contributorCoords = capturedMedia.gps
+      const resolvedGpsSnapshot =
+        capturedMedia.gps ??
+        capturedMediaList.find((m) => m.gps)?.gps ??
+        gps ??
+        (targetCoords
+          ? { latitude: targetCoords.latitude, longitude: targetCoords.longitude, accuracy: 5.0, timestamp: Date.now() }
+          : targetPoiCoords
+            ? { latitude: targetPoiCoords.latitude, longitude: targetPoiCoords.longitude, accuracy: 5.0, timestamp: Date.now() }
+            : null);
+
+      if (!capturedMedia.gps && resolvedGpsSnapshot) {
+        setCapturedMediaList((prev) =>
+          prev.map((m) => (m.gps ? m : { ...m, gps: resolvedGpsSnapshot }))
+        );
+      }
+
+      const contributorCoords = resolvedGpsSnapshot
         ? {
-            latitude: capturedMedia.gps.latitude,
-            longitude: capturedMedia.gps.longitude,
-            accuracy: capturedMedia.gps.accuracy,
+            latitude: resolvedGpsSnapshot.latitude,
+            longitude: resolvedGpsSnapshot.longitude,
+            accuracy: resolvedGpsSnapshot.accuracy,
           }
         : null;
 

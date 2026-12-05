@@ -3,6 +3,7 @@ import type {
   CommunityCommentStatus,
   FeatureCommunityLabel,
   PublishedFeatureStatus,
+  PublicCommunityComment,
 } from '@/features/community';
 
 export type AccessibilityIconName =
@@ -63,6 +64,9 @@ export interface CommunityReview {
   age: string;
   helpfulCount: number;
   likesCount?: number;
+  disagreeCount?: number;
+  viewerReaction?: 'Helpful' | 'Disagree' | null;
+  replyCount?: number;
   comment: string;
   status?: CommunityCommentStatus;
   isOwn?: boolean;
@@ -72,4 +76,33 @@ export interface CommunityReview {
   editableUntilIso?: string | null;
   parentCommentId?: string | null;
   replyToAuthorLabel?: string | null;
+}
+
+export function mergePendingCommentPreview(cached: CommunityReview[], fresh: CommunityReview[]): CommunityReview[] {
+  const ids = new Set(fresh.map((item) => item.id));
+  return [...cached.filter((item) => item.status === 'PendingReview' && !ids.has(item.id)), ...fresh];
+}
+
+export function toCommunityReview(comment: PublicCommunityComment): CommunityReview {
+  const author = comment.authorLabel || 'Thành viên cộng đồng';
+  const date = new Date(comment.createdAt);
+  return {
+    id: comment.id,
+    author,
+    initials: author.slice(0, 2).toUpperCase(),
+    age: Number.isNaN(date.getTime()) ? '' : date.toLocaleDateString('vi-VN'),
+    helpfulCount: comment.helpfulCount,
+    disagreeCount: comment.disagreeCount,
+    viewerReaction: comment.viewerReaction,
+    replyCount: comment.replyCount,
+    comment: comment.body,
+    status: 'Approved',
+    isOwn: Boolean(comment.isMine),
+    createdAtIso: comment.createdAt,
+    version: comment.version ?? 1,
+    isEdited: Boolean(comment.isEdited),
+    editableUntilIso: comment.editableUntil ?? null,
+    parentCommentId: comment.parentCommentId ?? null,
+    replyToAuthorLabel: comment.replyToAuthorLabel ?? null,
+  };
 }

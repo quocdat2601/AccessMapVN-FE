@@ -6,6 +6,7 @@ import { AppState } from 'react-native';
 import { useAuth } from '@/features/auth';
 import { withReputationOwner } from '@/features/auth/model/reputation';
 import { isWf04Notification, mapBackendNotification } from '../model/notificationMapper';
+import { startLiveSocket } from '../model/liveSocketService';
 import {
   configureForegroundNotificationHandler,
   extractNotificationDataPayload,
@@ -17,8 +18,6 @@ import {
   registerPushEndpointForCurrentUser,
   syncNotificationsFromBackend,
 } from '../model/pushNotificationService';
-
-const INBOX_POLL_INTERVAL_MS = 10_000;
 
 export function NotificationBootstrap() {
   const { user, isGuest } = useAuth();
@@ -49,6 +48,10 @@ export function NotificationBootstrap() {
   }, [isGuest, user?.id]);
 
   useEffect(() => {
+    return startLiveSocket(userId);
+  }, [userId]);
+
+  useEffect(() => {
     if (!userId) return;
     const controller = new AbortController();
     void withReputationOwner(userId, controller.signal, () => Promise.resolve()).then(() => {
@@ -62,12 +65,6 @@ export function NotificationBootstrap() {
       }
     });
 
-    const intervalId = setInterval(() => {
-      if (AppState.currentState === 'active') {
-        void syncNotificationsFromBackend(userId, { announceNew: true });
-      }
-    }, INBOX_POLL_INTERVAL_MS);
-
     const appStateSub = AppState.addEventListener('change', (nextState) => {
       if (nextState === 'active') {
         void syncNotificationsFromBackend(userId, { announceNew: true });
@@ -75,7 +72,6 @@ export function NotificationBootstrap() {
     });
 
     return () => {
-      clearInterval(intervalId);
       appStateSub.remove();
       controller.abort();
       setWf04NotificationOwner(null);

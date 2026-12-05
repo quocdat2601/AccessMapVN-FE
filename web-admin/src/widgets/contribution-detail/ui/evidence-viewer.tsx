@@ -15,8 +15,8 @@ function resolveMediaBaseUrl(): string {
   return getApiBaseUrl() || "http://localhost:5267";
 }
 
-function getSafeEvidenceUrl(url?: string): string {
-  if (!url) return "/evidence/ramp-entrance.png";
+function getSafeEvidenceUrl(url?: string): string | null {
+  if (!url) return null;
   if (url.startsWith("/uploads/")) {
     return `${resolveMediaBaseUrl()}${url}`;
   }
@@ -24,12 +24,12 @@ function getSafeEvidenceUrl(url?: string): string {
     return url;
   }
   // Mobile local device paths (e.g. file:///data/...) cannot be directly fetched by a browser
-  return "/evidence/ramp-entrance.png";
+  return null;
 }
 
-function getVideoStreamUrl(url?: string): string {
+function getVideoStreamUrl(url?: string): string | null {
   if (!url || url.startsWith("file:") || url.startsWith("content:")) {
-    return "/evidence/ramp-entrance.png";
+    return null;
   }
   if (url.startsWith("/uploads/")) {
     return `${resolveMediaBaseUrl()}${url}`;
@@ -37,7 +37,7 @@ function getVideoStreamUrl(url?: string): string {
   if (url.startsWith("http://") || url.startsWith("https://")) {
     return url;
   }
-  return url.startsWith("/") ? url : "/evidence/ramp-entrance.png";
+  return url.startsWith("/") ? url : null;
 }
 
 function getVideoPosterUrl(_url?: string): string {
@@ -173,6 +173,7 @@ function MediaStage({
   posterUrl,
   isLocalDeviceFile,
   isFailed,
+  retryNonce,
   dims,
   showBBoxes,
   activeBBoxes,
@@ -180,13 +181,15 @@ function MediaStage({
   zoomed,
   onMeasure,
   onMediaError,
+  onRetry,
 }: {
   active: ContributionEvidence;
-  activeImageUrl: string;
-  videoStreamUrl: string;
+  activeImageUrl: string | null;
+  videoStreamUrl: string | null;
   posterUrl: string;
   isLocalDeviceFile: boolean;
   isFailed: boolean;
+  retryNonce: number;
   dims?: { w: number; h: number };
   showBBoxes: boolean;
   activeBBoxes: VisualSuggestion[];
@@ -194,12 +197,18 @@ function MediaStage({
   zoomed?: boolean;
   onMeasure: (w: number, h: number) => void;
   onMediaError: () => void;
+  onRetry: () => void;
 }) {
   const showRealVideo =
     active.type === "video" &&
     !isLocalDeviceFile &&
     !isFailed &&
-    videoStreamUrl !== "/evidence/ramp-entrance.png";
+    Boolean(videoStreamUrl);
+
+  const showRealImage =
+    active.type !== "video" &&
+    !isFailed &&
+    Boolean(activeImageUrl);
 
   return (
     <div
@@ -208,9 +217,9 @@ function MediaStage({
         zoomed && "scale-125",
       )}
     >
-      {showRealVideo ? (
+      {showRealVideo && videoStreamUrl ? (
         <video
-          key={videoStreamUrl}
+          key={`${videoStreamUrl}-${retryNonce}`}
           src={videoStreamUrl}
           poster={posterUrl || undefined}
           preload="auto"
@@ -223,30 +232,45 @@ function MediaStage({
           }}
           onError={onMediaError}
         />
+      ) : showRealImage && activeImageUrl ? (
+        <Image
+          key={`${active.id}-${activeImageUrl}-${retryNonce}`}
+          src={activeImageUrl}
+          alt={active.title}
+          width={dims?.w ?? 1280}
+          height={dims?.h ?? 720}
+          className={cn("block h-auto w-auto max-w-full object-contain", maxHeightClass)}
+          unoptimized
+          priority
+          onLoad={(e) => {
+            const img = e.currentTarget;
+            if (img.naturalWidth && img.naturalHeight) onMeasure(img.naturalWidth, img.naturalHeight);
+          }}
+          onError={onMediaError}
+        />
       ) : (
-        <>
-          <Image
-            src={activeImageUrl}
-            alt={active.title}
-            width={dims?.w ?? 1280}
-            height={dims?.h ?? 720}
-            className={cn("block h-auto w-auto max-w-full object-contain", maxHeightClass)}
-            unoptimized
-            priority
-            onLoad={(e) => {
-              const img = e.currentTarget;
-              if (img.naturalWidth && img.naturalHeight) onMeasure(img.naturalWidth, img.naturalHeight);
-            }}
-            onError={onMediaError}
-          />
-          {active.type === "video" && (
-            <div className="pointer-events-none absolute inset-0 grid place-items-center bg-slate-950/25">
-              <span className="grid size-14 place-items-center rounded-full bg-white/90 text-teal-700 shadow-lg">
-                <Play className="ml-1 size-6 fill-current" />
-              </span>
-            </div>
+        <div className="flex min-h-[260px] flex-col items-center justify-center gap-3 px-6 py-10 text-center text-slate-300">
+          <Camera className="size-8 text-slate-400" />
+          <div className="space-y-1">
+            <p className="text-sm font-semibold text-white">
+              {isLocalDeviceFile
+                ? "Ảnh đang lưu cục bộ trên thiết bị người dùng"
+                : active.type === "video"
+                  ? "Không tải được video minh chứng"
+                  : "Không tải được ảnh minh chứng"}
+            </p>
+            <p className="text-xs text-slate-400">
+              {isLocalDeviceFile
+                ? "Trình duyệt không thể đọc đường dẫn tệp cục bộ."
+                : "URL ảnh có thể vừa hết hạn hoặc đang chờ đồng bộ."}
+            </p>
+          </div>
+          {!isLocalDeviceFile && (
+            <Button type="button" size="sm" variant="outline" onClick={onRetry} className="border-slate-700 bg-slate-900 text-slate-100 hover:bg-slate-800">
+              Thử tải lại ảnh
+            </Button>
           )}
-        </>
+        </div>
       )}
       <BBoxOverlays boxes={activeBBoxes} visible={showBBoxes && Boolean(dims)} />
     </div>
@@ -281,6 +305,7 @@ export function EvidenceViewer({
   const [showBBoxes, setShowBBoxes] = useState(true);
   const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
   const [failedPosters, setFailedPosters] = useState<Record<string, boolean>>({});
+  const [retryNonces, setRetryNonces] = useState<Record<string, number>>({});
   const [imgDims, setImgDims] = useState<Record<string, { w: number; h: number }>>({});
 
   const revisionNumbers = Array.from(
@@ -356,10 +381,15 @@ export function EvidenceViewer({
 
   const isLocalDeviceFile = active.url?.startsWith("file:") || active.url?.startsWith("content:");
   const activeImageUrl = failedImages[active.id]
-    ? "/evidence/ramp-entrance.png"
+    ? null
     : getSafeEvidenceUrl(active.url);
   const activeVideoStreamUrl = getVideoStreamUrl(active.url);
   const activePosterUrl = failedPosters[active.id] ? "" : getVideoPosterUrl(active.url);
+  const handleRetryMedia = (mediaId: string) => {
+    setFailedImages((prev) => ({ ...prev, [mediaId]: false }));
+    setFailedPosters((prev) => ({ ...prev, [mediaId]: false }));
+    setRetryNonces((prev) => ({ ...prev, [mediaId]: (prev[mediaId] ?? 0) + 1 }));
+  };
   const activeDims = imgDims[active.id];
   const displayResolution = activeDims
     ? `${activeDims.w} × ${activeDims.h}`
@@ -521,6 +551,7 @@ export function EvidenceViewer({
               posterUrl={activePosterUrl}
               isLocalDeviceFile={isLocalDeviceFile}
               isFailed={Boolean(failedImages[active.id])}
+              retryNonce={retryNonces[active.id] ?? 0}
               dims={activeDims}
               showBBoxes={showBBoxes}
               activeBBoxes={activeBBoxes}
@@ -528,6 +559,7 @@ export function EvidenceViewer({
               zoomed={zoomed}
               onMeasure={(w, h) => setImgDims((prev) => ({ ...prev, [active.id]: { w, h } }))}
               onMediaError={() => setFailedImages((prev) => ({ ...prev, [active.id]: true }))}
+              onRetry={() => handleRetryMedia(active.id)}
             />
           </div>
 
@@ -638,17 +670,25 @@ export function EvidenceViewer({
                     ) : (
                       <div className="h-full w-full bg-slate-900" />
                     )
-                  ) : (
-                    <Image
-                      src={failedImages[item.id] ? "/evidence/ramp-entrance.png" : getSafeEvidenceUrl(item.url)}
-                      alt=""
-                      fill
-                      sizes="80px"
-                      className="object-cover"
-                      unoptimized
-                      onError={() => setFailedImages((prev) => ({ ...prev, [item.id]: true }))}
-                    />
-                  )}
+                    ) : (() => {
+                      const thumbUrl = failedImages[item.id] ? null : getSafeEvidenceUrl(item.url);
+                      return thumbUrl ? (
+                        <Image
+                          key={`${item.id}-${retryNonces[item.id] ?? 0}`}
+                          src={thumbUrl}
+                          alt=""
+                          fill
+                          sizes="80px"
+                          className="object-cover"
+                          unoptimized
+                          onError={() => setFailedImages((prev) => ({ ...prev, [item.id]: true }))}
+                        />
+                      ) : (
+                        <div className="grid h-full w-full place-items-center bg-slate-800">
+                          <Camera className="size-4 text-slate-400" />
+                        </div>
+                      );
+                    })()}
                   <span className="absolute left-1 top-1 rounded bg-slate-950/75 px-1 text-[9px] font-bold text-white">
                     {idx + 1}
                   </span>
@@ -817,12 +857,14 @@ export function EvidenceViewer({
               posterUrl={activePosterUrl}
               isLocalDeviceFile={isLocalDeviceFile}
               isFailed={Boolean(failedImages[active.id])}
+              retryNonce={retryNonces[active.id] ?? 0}
               dims={activeDims}
               showBBoxes={showBBoxes}
               activeBBoxes={activeBBoxes}
               maxHeightClass="max-h-[72vh]"
               onMeasure={(w, h) => setImgDims((prev) => ({ ...prev, [active.id]: { w, h } }))}
               onMediaError={() => setFailedImages((prev) => ({ ...prev, [active.id]: true }))}
+              onRetry={() => handleRetryMedia(active.id)}
             />
           </div>
         </DialogContent>

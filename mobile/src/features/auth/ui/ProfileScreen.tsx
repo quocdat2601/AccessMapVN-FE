@@ -493,7 +493,128 @@ export default function ProfileScreen({
               </View>
             </View>
 
-            {/* 3. Địa điểm yêu thích Card */}
+            {/* 3. Uy tín & Danh vọng đóng góp Card */}
+            <View style={styles.card}>
+              <View style={styles.cardHeaderRow}>
+                <View style={styles.cardHeaderLeft}>
+                  <View style={styles.mintCircleIcon}>
+                    <MaterialCommunityIcons name="medal-outline" size={19} color="#004F58" />
+                  </View>
+                  <Text style={styles.cardTitle}>Uy tín & Danh vọng đóng góp</Text>
+                </View>
+                <TouchableOpacity
+                  style={styles.cardLinkBtn}
+                  onPress={() => setShowLeaderboard(true)}
+                  activeOpacity={0.75}
+                >
+                  <Text style={styles.cardLinkText}>Xem chi tiết</Text>
+                  <Ionicons name="chevron-forward" size={14} color="#006874" />
+                </TouchableOpacity>
+              </View>
+
+              {reputation.status !== 'loaded' && (
+                <TouchableOpacity
+                  style={styles.rewardBoxFootRow}
+                  accessibilityRole="button"
+                  disabled={reputation.status === 'loading'}
+                  onPress={() => void reloadReputation()}
+                >
+                  <Text style={styles.rewardBoxFootText}>{reputationFeedback[reputation.status]}
+                    {reputation.status !== 'loading' ? ' Thử lại' : ''}
+                  </Text>
+                </TouchableOpacity>
+              )}
+
+              {/* Sub-box 1: Danh vọng xếp hạng */}
+              <View style={styles.rewardInnerBox}>
+                <View style={styles.rewardBoxTopRow}>
+                  <Text style={styles.rewardBoxLabelTeal}>Điểm danh vọng</Text>
+                  <MaterialCommunityIcons name="star-circle-outline" size={18} color="#006874" />
+                </View>
+                <View style={styles.pointsHeroRow}>
+                  <Text style={styles.pointsBigNumber}>{displayExpPoints}</Text>
+                  <Text style={styles.pointsUnit}>điểm</Text>
+                </View>
+                <View style={styles.rewardBoxFootRow}>
+                  <MaterialCommunityIcons name="star-outline" size={14} color="#006874" />
+                  <Text style={styles.rewardBoxFootText}>
+                    Điểm từ các đóng góp đủ điều kiện đã được xử lý.
+                  </Text>
+                </View>
+              </View>
+
+              {/* Sub-box 2: Thứ hạng cộng đồng */}
+              <View style={styles.rewardInnerBox}>
+                <View style={styles.rewardBoxTopRow}>
+                  <Text style={styles.rewardBoxLabelGray}>Thứ hạng cộng đồng</Text>
+                  <MaterialCommunityIcons name="seal-variant" size={18} color="#475569" />
+                </View>
+                <View style={styles.tierNameRow}>
+                  <View style={styles.tierGreenDot} />
+                  <Text style={styles.tierNameText}>{displayTier}{metrics?.rankBadge ? ' · ' + metrics.rankBadge : ''}</Text>
+                </View>
+                <View style={styles.rewardBoxFootRow}>
+                  <MaterialCommunityIcons name="check-decagram-outline" size={14} color="#006874" />
+                  <Text style={styles.rewardBoxFootText}>
+                    Xếp hạng theo điểm danh vọng từ các đóng góp đủ điều kiện.
+                  </Text>
+                </View>
+              </View>
+
+              {/* Sub-box 3: Reputation & Contribution metrics */}
+              <View style={[styles.rewardInnerBox, { gap: 8 }]}>
+                <Text style={styles.rewardBoxLabelGray}>Chỉ số uy tín &amp; đóng góp</Text>
+                <View style={{ flexDirection: 'row', gap: 8 }}>
+                  <View style={{ flex: 1, backgroundColor: '#F8FAFC', borderRadius: 10, padding: 8 }}>
+                    <Text style={{ fontSize: 10.5, color: '#64748B', fontWeight: '600' }}>Điểm uy tín</Text>
+                    <Text style={{ fontSize: 15, fontWeight: '800', color: '#004F58', marginTop: 2 }}>
+                      {metrics ? metrics.accountStandingScore + '/100' : '—'}
+                    </Text>
+                    <Text style={{ fontSize: 10, color: '#475569' }}>{participationStatusLabel}</Text>
+                  </View>
+                  <View style={{ flex: 1, backgroundColor: '#F8FAFC', borderRadius: 10, padding: 8 }}>
+                    <Text style={{ fontSize: 10.5, color: '#64748B', fontWeight: '600' }}>Độ tin cậy đóng góp</Text>
+                    <Text
+                      style={{
+                        fontSize: metrics?.contributionAccuracyRate != null ? 15 : 12.5,
+                        fontWeight: '800',
+                        color: '#0F172A',
+                        marginTop: 2,
+                      }}
+                    >
+                      {metrics ? formatAccuracy(metrics.contributionAccuracyRate) : '—'}
+                    </Text>
+                    <Text style={{ fontSize: 10, color: '#475569' }}>
+                      {metrics ? metrics.correctClaimCount + '/' + (metrics.correctClaimCount + metrics.incorrectClaimCount) + ' nhận định đúng' : ''}
+                    </Text>
+                  </View>
+                  <View style={{ flex: 1, backgroundColor: '#F8FAFC', borderRadius: 10, padding: 8 }}>
+                    <Text style={{ fontSize: 10.5, color: '#64748B', fontWeight: '600' }}>Điểm danh vọng</Text>
+                    <Text style={{ fontSize: 15, fontWeight: '800', color: '#B45309', marginTop: 2 }}>
+                      {displayExpPoints} điểm
+                    </Text>
+                    <Text style={{ fontSize: 10, color: '#475569' }} numberOfLines={2}>
+                      {displayTier}
+                    </Text>
+                  </View>
+                </View>
+              </View>
+
+              {/* Mint progress banner */}
+              <TouchableOpacity
+                style={styles.levelUpBanner}
+                onPress={() => setShowLeaderboard(true)}
+                activeOpacity={0.82}
+              >
+                <Ionicons name="flag-outline" size={15} color="#004F58" />
+                <Text style={styles.levelUpBannerText}>
+                  Xem thứ hạng &amp; quy tắc cộng điểm uy tín.{' '}
+                  <Text style={styles.levelUpBannerLink}>Xem chi tiết</Text>
+                </Text>
+              </TouchableOpacity>
+            </View>
+
+            {/* 4. Địa điểm yêu thích Card */}
             <TouchableOpacity
               style={[styles.card, styles.favoriteCardRow]}
               onPress={() => setShowFavorites(true)}
@@ -561,127 +682,6 @@ export default function ProfileScreen({
                 <Ionicons name="chevron-forward" size={16} color="#64748B" />
               </Pressable>
             )}
-
-            {/* 4. Uy tín & Danh vọng đóng góp Card */}
-            <View style={styles.card}>
-              <View style={styles.cardHeaderRow}>
-                <View style={styles.cardHeaderLeft}>
-                  <View style={styles.mintCircleIcon}>
-                    <MaterialCommunityIcons name="medal-outline" size={19} color="#004F58" />
-                  </View>
-                  <Text style={styles.cardTitle}>Uy tín & Danh vọng đóng góp</Text>
-                </View>
-                <TouchableOpacity
-                  style={styles.cardLinkBtn}
-                  onPress={() => setShowLeaderboard(true)}
-                  activeOpacity={0.75}
-                >
-                  <Text style={styles.cardLinkText}>Xem chi tiết</Text>
-                  <Ionicons name="chevron-forward" size={14} color="#006874" />
-                </TouchableOpacity>
-              </View>
-
-              {reputation.status !== 'loaded' && (
-                <TouchableOpacity
-                  style={styles.rewardBoxFootRow}
-                  accessibilityRole="button"
-                  disabled={reputation.status === 'loading'}
-                  onPress={() => void reloadReputation()}
-                >
-                  <Text style={styles.rewardBoxFootText}>{reputationFeedback[reputation.status]}
-                    {reputation.status !== 'loading' ? ' Thử lại' : ''}
-                  </Text>
-                </TouchableOpacity>
-              )}
-
-              {/* Sub-box 1: Danh vọng xếp hạng */}
-              <View style={styles.rewardInnerBox}>
-                <View style={styles.rewardBoxTopRow}>
-                  <Text style={styles.rewardBoxLabelTeal}>Danh vọng xếp hạng</Text>
-                  <MaterialCommunityIcons name="star-circle-outline" size={18} color="#006874" />
-                </View>
-                <View style={styles.pointsHeroRow}>
-                  <Text style={styles.pointsBigNumber}>{displayExpPoints}</Text>
-                  <Text style={styles.pointsUnit}>điểm</Text>
-                </View>
-                <View style={styles.rewardBoxFootRow}>
-                  <MaterialCommunityIcons name="star-outline" size={14} color="#006874" />
-                  <Text style={styles.rewardBoxFootText}>
-                    Điểm từ các đóng góp đủ điều kiện đã được xử lý.
-                  </Text>
-                </View>
-              </View>
-
-              {/* Sub-box 2: Thứ hạng cộng đồng */}
-              <View style={styles.rewardInnerBox}>
-                <View style={styles.rewardBoxTopRow}>
-                  <Text style={styles.rewardBoxLabelGray}>Thứ hạng cộng đồng</Text>
-                  <MaterialCommunityIcons name="seal-variant" size={18} color="#475569" />
-                </View>
-                <View style={styles.tierNameRow}>
-                  <View style={styles.tierGreenDot} />
-                  <Text style={styles.tierNameText}>{displayTier}{metrics?.rankBadge ? ' · ' + metrics.rankBadge : ''}</Text>
-                </View>
-                <View style={styles.rewardBoxFootRow}>
-                  <MaterialCommunityIcons name="check-decagram-outline" size={14} color="#006874" />
-                  <Text style={styles.rewardBoxFootText}>
-                    Xếp hạng theo điểm danh vọng từ các đóng góp đủ điều kiện.
-                  </Text>
-                </View>
-              </View>
-
-              {/* Sub-box 3: Reputation & Contribution metrics */}
-              <View style={[styles.rewardInnerBox, { gap: 8 }]}>
-                <Text style={styles.rewardBoxLabelGray}>Chỉ số uy tín &amp; đóng góp</Text>
-                <View style={{ flexDirection: 'row', gap: 8 }}>
-                  <View style={{ flex: 1, backgroundColor: '#F8FAFC', borderRadius: 10, padding: 8 }}>
-                    <Text style={{ fontSize: 10.5, color: '#64748B', fontWeight: '600' }}>Uy tín tài khoản</Text>
-                    <Text style={{ fontSize: 15, fontWeight: '800', color: '#004F58', marginTop: 2 }}>
-                      {metrics ? metrics.accountStandingScore + '/100' : '—'}
-                    </Text>
-                    <Text style={{ fontSize: 10, color: '#475569' }}>{participationStatusLabel}</Text>
-                  </View>
-                  <View style={{ flex: 1, backgroundColor: '#F8FAFC', borderRadius: 10, padding: 8 }}>
-                    <Text style={{ fontSize: 10.5, color: '#64748B', fontWeight: '600' }}>Độ tin cậy</Text>
-                    <Text
-                      style={{
-                        fontSize: metrics?.contributionAccuracyRate != null ? 15 : 12.5,
-                        fontWeight: '800',
-                        color: '#0F172A',
-                        marginTop: 2,
-                      }}
-                    >
-                      {metrics ? formatAccuracy(metrics.contributionAccuracyRate) : '—'}
-                    </Text>
-                    <Text style={{ fontSize: 10, color: '#475569' }}>
-                      {metrics ? metrics.correctClaimCount + '/' + (metrics.correctClaimCount + metrics.incorrectClaimCount) + ' nhận định đúng' : ''}
-                    </Text>
-                  </View>
-                  <View style={{ flex: 1, backgroundColor: '#F8FAFC', borderRadius: 10, padding: 8 }}>
-                    <Text style={{ fontSize: 10.5, color: '#64748B', fontWeight: '600' }}>Danh vọng</Text>
-                    <Text style={{ fontSize: 15, fontWeight: '800', color: '#B45309', marginTop: 2 }}>
-                      {displayExpPoints} điểm
-                    </Text>
-                    <Text style={{ fontSize: 10, color: '#475569' }} numberOfLines={2}>
-                      {displayTier}
-                    </Text>
-                  </View>
-                </View>
-              </View>
-
-              {/* Mint progress banner */}
-              <TouchableOpacity
-                style={styles.levelUpBanner}
-                onPress={() => setShowLeaderboard(true)}
-                activeOpacity={0.82}
-              >
-                <Ionicons name="flag-outline" size={15} color="#004F58" />
-                <Text style={styles.levelUpBannerText}>
-                  Xem thứ hạng &amp; quy tắc cộng điểm uy tín.{' '}
-                  <Text style={styles.levelUpBannerLink}>Xem chi tiết</Text>
-                </Text>
-              </TouchableOpacity>
-            </View>
           </>
         )}
 
@@ -990,6 +990,7 @@ export default function ProfileScreen({
 
       <ContributionHistorySheet
         visible={showContributionHistory}
+        onSelectPlace={onSelectFavoritePlace}
         onClose={() => {
           setShowContributionHistory(false);
           if (!isGuest) {

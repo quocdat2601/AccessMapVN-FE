@@ -263,6 +263,7 @@ export interface RequestMoreInfoInput {
 export interface ApproveContributionInput {
   claimIds: string[];
   mediaIds?: string[];
+  mediaFeatures?: Record<string, string[]>;
   note: string;
 }
 
