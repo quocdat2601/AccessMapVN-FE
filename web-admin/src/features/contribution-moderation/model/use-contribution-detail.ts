@@ -13,7 +13,7 @@ import {
 
 const MODERATION_ERROR_MESSAGES: Record<string, string> = {
   SELF_REVIEW_FORBIDDEN:
-    "Không thể tự phê duyệt hoặc xử lý hồ sơ do chính tài khoản của bạn gửi lên. Hãy dùng tài khoản Admin khác.",
+    "Không thể tự phê duyệt hoặc xử lý hồ sơ do chính tài khoản của bạn gửi lên. Hãy dùng tài khoản quản trị viên khác.",
   PUBLICATION_EVIDENCE_UNUSABLE:
     "Ảnh/video minh chứng bị AI đánh giá không đạt chất lượng (ví dụ bị mờ) nên chưa đủ điều kiện phê duyệt công bố.",
   ADMIN_SOURCE_EVIDENCE_REQUIRED:

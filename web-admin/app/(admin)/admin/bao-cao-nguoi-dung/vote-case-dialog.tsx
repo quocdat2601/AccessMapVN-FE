@@ -5,6 +5,8 @@ import { useCallback, useEffect, useState } from "react";
 import { communityModerationRepository } from "@/entities/community-moderation";
 import { confirmVoteCase, getContributionEvent, type MutationAttempt, voteCaseApi, wf04Error, type VoteCase, type VoteEvidenceInput } from "@/entities/community-moderation/api/wf04";
 import { ApiError, apiRequest, getStoredPortalAuth } from "@/shared/api/api-client";
+import { contributionEventStatusLabels, displayLabel, moderationCaseStatusLabels } from "@/entities/community-moderation/lib/presentation";
+import { formatVietnamDateTime } from "@/shared/lib/format";
 import { Badge } from "@/shared/ui/badge";
 import { Button } from "@/shared/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/shared/ui/dialog";
@@ -22,7 +24,7 @@ function VoteEvidenceList({ value }: { value: VoteCase }) {
       <h4 className="text-sm font-bold">{role === "Attributed" ? "Phiếu của tài khoản bị xem xét" : "Phiếu đối chứng"}</h4>
       {value.evidence.filter((entry) => entry.role === role).map((entry) => (
         <div key={entry.voteId} className="border-t border-slate-100 pt-2 text-xs text-slate-600">
-          <p>{voteTypes[entry.voteType] ?? "Phiếu bầu"} · {new Date(entry.voteCreatedAt).toLocaleString("vi-VN")}</p>
+          <p>{voteTypes[entry.voteType] ?? "Phiếu bầu"} · {formatVietnamDateTime(entry.voteCreatedAt)}</p>
           {entry.proposedStatus !== null && <p>Trạng thái đề xuất: {proposedStatuses[entry.proposedStatus] ?? "Chưa rõ"}</p>}
           {entry.voteComment && <p>{entry.voteComment}</p>}
           <p className="break-all">Phiếu {entry.voteId} · Người bỏ phiếu {entry.voterId}</p>
@@ -256,17 +258,17 @@ export function VoteCaseDialog({ caseId, mutation, onNavigate, onClose, onChange
             {subjects?.length === 0 && <p className="text-sm text-slate-500">Không tìm thấy tài khoản.</p>}
             {subject && <p className="text-sm">Đã chọn <strong>{subject.name}</strong>{!related && busy ? " · Đang tải vụ việc đã có…" : ""}</p>}
             {subject && !related && !busy && <Button variant="outline" onClick={() => void selectSubject(subject)}>Tải lại vụ việc đã có</Button>}
-            {related?.map((item) => <Button key={item.id} variant="outline" disabled={busy} onClick={() => void inspect(item.id)}>{reviewed.includes(item.id) ? "Đã xem" : "Xem"} {item.id} · {item.status}</Button>)}
+            {related?.map((item) => <Button key={item.id} variant="outline" disabled={busy} onClick={() => void inspect(item.id)}>{reviewed.includes(item.id) ? "Đã xem" : "Xem"} {item.id} · {displayLabel(moderationCaseStatusLabels, item.status)}</Button>)}
           </section>
         )}
         {value && (
           <>
             <div className="flex flex-wrap items-center gap-2">
-              <Badge variant={isOpen ? "amber" : "teal"}>{isOpen ? "Đang mở" : value.status === "ActionTaken" ? "Đã xác nhận" : value.status}</Badge>
+              <Badge variant={isOpen ? "amber" : "teal"}>{isOpen ? "Đang mở" : value.status === "ActionTaken" ? "Đã xác nhận" : displayLabel(moderationCaseStatusLabels, value.status)}</Badge>
               <Badge variant="neutral">Bằng chứng v{value.evidenceVersion}</Badge>
               {loadError ? <Badge variant="red">Chưa tải được trạng thái điểm</Badge> : (
                 <Badge variant={scoreStatus === "Credited" ? "teal" : "neutral"}>
-                  {scoreStatus === "Pending" ? "Đang chờ ghi điểm" : scoreStatus === "Credited" ? "Đã ghi điểm" : scoreStatus === "Reversed" ? "Đã hoàn tác" : scoreStatus ?? "Chưa có hiệu lực điểm"}
+                  {scoreStatus ? displayLabel(contributionEventStatusLabels, scoreStatus) : "Chưa có hiệu lực điểm"}
                 </Badge>
               )}
               {scoreStatus === "Credited" && appliedDelta !== undefined && <span className="text-xs">Thay đổi uy tín thực tế: {appliedDelta}</span>}
@@ -278,15 +280,15 @@ export function VoteCaseDialog({ caseId, mutation, onNavigate, onClose, onChange
                 {value.relatedCases.map((item) => (
                   <div key={item.caseId} className="flex flex-wrap items-center gap-2 text-xs">
                     <Button size="sm" variant="ghost" disabled={busy} onClick={() => void inspect(item.caseId)}>{item.caseId}</Button>
-                    <span>{item.confirmed ? "Đã xác nhận" : item.status} · {item.subjectUserId === subjectUserId ? "Cùng tài khoản" : "Tài khoản khác"}</span>
-                    {item.overlappingEvidence && <Badge variant="amber">Trùng bằng chứng</Badge>}
+                    <span>{item.confirmed ? "Đã xác nhận" : displayLabel(moderationCaseStatusLabels, item.status)} · {item.subjectUserId === subjectUserId ? "Cùng tài khoản" : "Tài khoản khác"}</span>
+                    {item.overlappingEvidence && <Badge variant="amber">Trùng minh chứng</Badge>}
                     {reviewed.includes(item.caseId) && <Badge variant="teal">Đã xem</Badge>}
                   </div>
                 ))}
               </section>
             )}
             {value.conductEventId && scoreStatus === "Credited" && !loadError && (
-              <Link className="text-sm font-semibold text-teal-800 underline" href={"/admin/nguoi-dung-uy-tin?" + new URLSearchParams({ reversalEvent: value.conductEventId, userId: value.subjectUserId })}>Xem xét hoàn uy tín độc lập</Link>
+              <Link className="text-sm font-semibold text-teal-800 underline" href={"/admin/nguoi-dung-uy-tin?" + new URLSearchParams({ reversalEvent: value.conductEventId, userId: value.subjectUserId })}>Xem xét đảo hiệu lực điều chỉnh điểm uy tín</Link>
             )}
           </>
         )}
@@ -295,7 +297,7 @@ export function VoteCaseDialog({ caseId, mutation, onNavigate, onClose, onChange
             <h4 className="break-all text-sm font-bold">Bằng chứng vụ việc {inspected.caseId}</h4>
             <VoteEvidenceList value={inspected} />
             <div className="flex flex-wrap gap-2">
-              <Button variant="outline" onClick={() => { setReviewed((items) => [...new Set([...items, inspected.caseId])]); setInspected(undefined); }}>Đã xem bằng chứng</Button>
+              <Button variant="outline" onClick={() => { setReviewed((items) => [...new Set([...items, inspected.caseId])]); setInspected(undefined); }}>Đã xem minh chứng</Button>
               <Button variant="ghost" onClick={() => onNavigate(inspected.caseId)}>Mở vụ việc</Button>
             </div>
           </section>
@@ -309,7 +311,7 @@ export function VoteCaseDialog({ caseId, mutation, onNavigate, onClose, onChange
               {voteOptions.map((vote) => <option key={vote.voteId} value={vote.voteId}>{vote.comment || vote.voteId}</option>)}
             </select>}
             <label className="block text-sm">Mã phiếu đã lưu<input className={field} value={voteId} onChange={(event) => setVoteId(event.target.value)} /></label>
-            <label className="block text-sm">Vai trò bằng chứng<select className={field} value={role} onChange={(event) => setRole(event.target.value as VoteEvidenceInput["role"])}>
+            <label className="block text-sm">Vai trò minh chứng<select className={field} value={role} onChange={(event) => setRole(event.target.value as VoteEvidenceInput["role"])}>
               <option value="Attributed">Phiếu của tài khoản bị xem xét</option><option value="Corroborating">Phiếu đối chứng</option>
             </select></label>
             <label className="block text-sm">Mã tranh chấp liên quan (tùy chọn)<input className={field} value={disputeId} onChange={(event) => { setDisputeId(event.target.value); setDisputeVotes(undefined); }} /></label>
@@ -321,15 +323,15 @@ export function VoteCaseDialog({ caseId, mutation, onNavigate, onClose, onChange
             <Button size="sm" variant="outline" disabled={busy || !voteId.trim()} onClick={() => void addEvidence()}>Kiểm tra và chọn phiếu</Button>
             {unpreviewedVote && unpreviewedVote === voteId.trim() && !disputeId.trim() && (
               <div className="space-y-1 text-xs text-slate-600">
-                <p>Phiếu này không có trong hàng chờ. Nếu mã lấy từ bằng chứng đã lưu, có thể chọn để Backend xác minh khi lưu vụ việc.</p>
-                <Button size="sm" variant="outline" disabled={busy} onClick={() => addVoteId(unpreviewedVote)}>Chọn mã từ bằng chứng đã lưu</Button>
+                <p>Phiếu này không có trong hàng chờ. Nếu mã lấy từ minh chứng đã lưu, có thể chọn để Backend xác minh khi lưu vụ việc.</p>
+                <Button size="sm" variant="outline" disabled={busy} onClick={() => addVoteId(unpreviewedVote)}>Chọn mã từ minh chứng đã lưu</Button>
               </div>
             )}
             {draft.map((entry) => <div key={entry.voteId} className="flex flex-wrap items-center gap-2 text-xs">
               <span className="break-all">{entry.voteId} · {entry.role === "Attributed" ? "Phiếu của tài khoản" : "Đối chứng"}</span>
               <Button size="sm" variant="ghost" disabled={busy} onClick={() => setDraft((items) => items.filter((vote) => vote.voteId !== entry.voteId))}>Bỏ chọn</Button>
             </div>)}
-            {isOpen && draft.length > 0 && <Button variant="outline" disabled={busy} onClick={() => void writeCase("attach")}>Lưu bằng chứng bổ sung</Button>}
+            {isOpen && draft.length > 0 && <Button variant="outline" disabled={busy} onClick={() => void writeCase("attach")}>Lưu minh chứng bổ sung</Button>}
           </section>
         )}
         {!caseId && subject && (

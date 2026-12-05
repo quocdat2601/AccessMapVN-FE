@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { ChartNoAxesCombined, CheckCircle2, Download, FilePlus2, Info, RefreshCw, ShieldAlert } from "lucide-react";
 import { apiRequest } from "@/shared/api/api-client";
+import { formatNumber, formatPercent, formatVietnamDateTime } from "@/shared/lib/format";
 import { Badge } from "@/shared/ui/badge";
 import { Button } from "@/shared/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/shared/ui/card";
@@ -24,9 +25,9 @@ const REGION_LABELS: Record<string, string> = {
 };
 
 const FEATURE_LABELS: Record<string, string> = {
-  Ramp: "Ram dốc lối vào",
+  Ramp: "Đường dốc lối vào",
   Elevator: "Thang máy tiếp cận",
-  EntranceDoor: "Cửa ra vào chuẩn",
+  EntranceDoor: "Lối vào tiếp cận",
   AccessibleRestroom: "Nhà vệ sinh tiếp cận",
   TactilePaving: "Đường dẫn xúc giác",
   AccessibleParking: "Bãi đỗ xe tiếp cận",
@@ -44,23 +45,10 @@ const SNAPSHOT_STATUS_LABELS: Record<string, string> = {
   Aggregating: "Đang tổng hợp",
   Generated: "Sẵn sàng xuất",
   Reviewed: "Sẵn sàng xuất",
-  Exported: "Đã xuất file",
+  Exported: "Đã xuất tệp",
   SharedRecorded: "Đã phát hành",
   Failed: "Lỗi tổng hợp",
 };
-
-function formatSnapshotTime(iso?: string | null): string {
-  if (!iso) return "—";
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return "—";
-  return d.toLocaleString("vi-VN", {
-    day: "2-digit",
-    month: "2-digit",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-}
 
 function groupCleanDistrictBreakdown(items: CategoryBreakdown[]): CategoryBreakdown[] {
   const valid: CategoryBreakdown[] = [];
@@ -288,7 +276,7 @@ export default function CoverageReportsPage() {
       });
       setStatusNotice({
         tone: "info",
-        text: "Đã tạo bản chụp. Worker đang tổng hợp số liệu...",
+        text: "Đã tạo bản chụp. Hệ thống đang tổng hợp số liệu…",
       });
       refreshSilently();
       setTimeout(() => refreshSilently(), 2500);
@@ -315,8 +303,8 @@ export default function CoverageReportsPage() {
         if (!detail.snapshotAt) {
           throw new Error(
             detail.aggregation?.status === "Failed"
-              ? `Tổng hợp snapshot thất bại (${detail.aggregation.failureCode ?? "FAILED"}).`
-              : "Bản chụp đang được worker tổng hợp. Vui lòng thử lại sau vài giây.",
+              ? `Không thể tổng hợp bản chụp${detail.aggregation.failureCode ? ` (${detail.aggregation.failureCode})` : ""}.`
+              : "Hệ thống đang tổng hợp bản chụp. Vui lòng thử lại sau vài giây.",
           );
         }
         await apiRequest(`/api/v1/admin/coverage-reports/${encodeURIComponent(reportId)}/review`, {
@@ -358,7 +346,7 @@ export default function CoverageReportsPage() {
       }
 
       if (!artifactId) {
-        throw new Error(`Tệp ${format} đang được kết xuất trên worker. Vui lòng thử tải lại sau ít giây.`);
+        throw new Error(`Tệp ${format} đang được kết xuất. Vui lòng thử tải lại sau ít giây.`);
       }
 
       const dlRes = await apiRequest<CoverageDownloadLink>(
@@ -372,7 +360,7 @@ export default function CoverageReportsPage() {
       document.body.appendChild(anchor);
       anchor.click();
       anchor.remove();
-      setStatusNotice({ tone: "info", text: `Đã sẵn sàng tải tệp ${format} (${dlRes.data.sizeBytes.toLocaleString("vi-VN")} bytes).` });
+      setStatusNotice({ tone: "info", text: `Đã sẵn sàng tải tệp ${format} (${formatNumber(dlRes.data.sizeBytes)} B).` });
       refreshSilently();
     } catch (cause) {
       setStatusNotice({
@@ -415,20 +403,20 @@ export default function CoverageReportsPage() {
           <div className="grid gap-4 sm:grid-cols-3">
             <Card>
               <CardContent className="p-5">
-                <p className="text-xs font-semibold uppercase text-slate-500">Tổng số địa điểm Active</p>
-                <p className="mt-2 text-3xl font-extrabold text-slate-950">{data.totalPlaces}</p>
+                <p className="text-xs font-semibold uppercase text-slate-500">Tổng số địa điểm đang hoạt động</p>
+                <p className="mt-2 text-3xl font-extrabold text-slate-950">{formatNumber(data.totalPlaces)}</p>
               </CardContent>
             </Card>
             <Card>
               <CardContent className="p-5">
                 <p className="text-xs font-semibold uppercase text-slate-500">Địa điểm đã có thẩm định</p>
-                <p className="mt-2 text-3xl font-extrabold text-teal-700">{data.verifiedPlaces}</p>
+                <p className="mt-2 text-3xl font-extrabold text-teal-700">{formatNumber(data.verifiedPlaces)}</p>
               </CardContent>
             </Card>
             <Card>
               <CardContent className="p-5">
                 <p className="text-xs font-semibold uppercase text-slate-500">Tỷ lệ độ phủ xác minh</p>
-                <p className="mt-2 text-3xl font-extrabold text-amber-600">{data.verifiedPercentage}%</p>
+                <p className="mt-2 text-3xl font-extrabold text-amber-600">{formatPercent(data.verifiedPercentage, 1)}</p>
               </CardContent>
             </Card>
           </div>
@@ -445,7 +433,7 @@ export default function CoverageReportsPage() {
                     <div className="flex justify-between text-sm">
                       <span className="font-semibold text-slate-800">{item.label}</span>
                       <span className="text-slate-600">
-                        {item.supportedCount} địa điểm ({item.percentage}%)
+                        {formatNumber(item.supportedCount)} địa điểm ({formatPercent(item.percentage, 1)})
                       </span>
                     </div>
                     <Progress value={item.percentage} />
@@ -502,7 +490,7 @@ export default function CoverageReportsPage() {
                 <div className="flex items-start gap-2 rounded-lg border border-teal-200 bg-teal-50/70 px-3.5 py-2.5 text-xs leading-5 text-teal-900">
                   <Info className="mt-0.5 size-4 shrink-0 text-teal-700" />
                   <span>
-                    Bảng này giúp Admin biết hạng mục nào đang thiếu khảo sát thực tế. Các dòng ghi <strong>Chưa đủ {insights.smallCellThreshold} mẫu</strong> là do khu vực đó chưa có đủ {insights.smallCellThreshold} địa điểm/quan sát theo quy tắc bảo mật thống kê trong đặc tả.
+                    Bảng này cho biết hạng mục nào còn thiếu khảo sát thực tế. Các dòng ghi <strong>Chưa đủ {insights.smallCellThreshold} mẫu</strong> là do khu vực đó chưa có đủ {insights.smallCellThreshold} địa điểm/quan sát theo quy tắc bảo mật thống kê trong đặc tả.
                   </span>
                 </div>
 
@@ -601,9 +589,9 @@ export default function CoverageReportsPage() {
 
           <Card>
             <CardHeader>
-              <CardTitle>Tạo bản chụp (Snapshot) &amp; Kết xuất CSV / GeoJSON / PDF</CardTitle>
+              <CardTitle>Tạo bản chụp và kết xuất CSV, GeoJSON, PDF</CardTitle>
               <CardDescription>
-                Quy trình: Tạo snapshot theo mốc thời gian → Worker tổng hợp số liệu → Tải tệp CSV / GeoJSON / PDF
+                Tạo bản chụp theo thời điểm, chờ hệ thống tổng hợp rồi tải tệp.
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
@@ -653,7 +641,7 @@ export default function CoverageReportsPage() {
                 <div className="flex items-end sm:col-span-2">
                   <Button type="submit" disabled={isCreating} className="h-10 w-full">
                     <FilePlus2 className="size-4" />
-                    {isCreating ? "Đang gửi..." : "Tạo snapshot"}
+                    {isCreating ? "Đang gửi..." : "Tạo bản chụp"}
                   </Button>
                 </div>
               </form>
@@ -679,7 +667,7 @@ export default function CoverageReportsPage() {
                         return (
                           <tr>
                             <td colSpan={6} className="py-6 text-center text-xs text-slate-500">
-                              Chưa có bản chụp báo cáo nào. Hãy nhập mục đích và bấm «Tạo snapshot» ở trên.
+                              Chưa có bản chụp báo cáo nào. Hãy nhập mục đích và bấm «Tạo bản chụp» ở trên.
                             </td>
                           </tr>
                         );
@@ -698,7 +686,7 @@ export default function CoverageReportsPage() {
                               {REGION_LABELS[snap.region] ?? snap.region} {snap.category ? `· ${snap.category}` : ""}
                             </td>
                             <td className="py-3 px-3 whitespace-nowrap text-xs text-slate-500">
-                              {formatSnapshotTime(snap.createdAt)}
+                              {formatVietnamDateTime(snap.createdAt)}
                             </td>
                             <td className="py-3 px-3">
                               <Badge variant={canExport ? "teal" : snap.status === "Failed" ? "red" : "amber"}>
@@ -721,7 +709,7 @@ export default function CoverageReportsPage() {
                                       title={
                                         canExport
                                           ? `Xuất tệp ${fmt}`
-                                          : "Đang chờ Worker tổng hợp xong"
+                                          : "Đang chờ tổng hợp"
                                       }
                                       onClick={() => void handleExport(snap.id, fmt, needsAutoReview)}
                                     >

@@ -12,6 +12,8 @@ import {
   type DisputeDetail,
   type PublishedFeatureStatus
 } from "@/entities/community-moderation";
+import { advisoryStatusLabels, displayLabel, disputeReasonLabels } from "@/entities/community-moderation/lib/presentation";
+import { formatNumber } from "@/shared/lib/format";
 import { useDisputeDetail } from "@/features/community-moderation/model/use-dispute-detail";
 import { Badge } from "@/shared/ui/badge";
 import { Button } from "@/shared/ui/button";
@@ -64,7 +66,7 @@ const QUICK_REASONS: Partial<Record<DisputeDecisionType, string[]>> = {
 };
 
 const DISPUTE_ACTION_EFFECTS: Partial<Record<DisputeDecisionType, string>> = {
-  CreateAdvisory: "Hiện banner cảnh báo tạm trên bản đồ & gửi thông báo.",
+  CreateAdvisory: "Hiển thị cảnh báo tạm thời trên bản đồ và gửi thông báo.",
   LinkCorrection: "Gắn hồ sơ đính chính; duyệt xuất bản để lên phiên bản mới.",
   RetainBaseline: "Giữ dữ liệu gốc trên bản đồ và khép tranh chấp.",
   RequestEvidence: "Chờ cộng đồng bổ sung ảnh/video thực địa.",
@@ -168,7 +170,7 @@ export function DisputeDetailPage({ id }: { id: string }) {
       const reputationLabel =
         vote.voterReputationTier ||
         (typeof vote.voterReputationScore === "number"
-          ? `Danh vọng: ${vote.voterReputationScore} EXP`
+          ? `Điểm danh vọng: ${formatNumber(vote.voterReputationScore)}`
           : "Thành viên cộng đồng");
       const mediaUrl = vote.evidenceMediaUrls?.[0] || evidenceItem?.mediaUrl || null;
 
@@ -325,7 +327,7 @@ export function DisputeDetailPage({ id }: { id: string }) {
             Mã hồ sơ: {data.id}
           </span>
           <span className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 font-semibold text-teal-700">
-            Phiên bản #{data.featureVersion}
+            Phiên bản {data.featureVersion}
           </span>
         </div>
       </div>
@@ -336,7 +338,7 @@ export function DisputeDetailPage({ id }: { id: string }) {
           <div>
             <div className="flex flex-wrap items-center gap-2">
               <Badge variant="amber">
-                Tiện ích: {featureLabels[data.featureType] ?? data.featureType} (Bản #{data.featureVersion})
+                Tiện ích: {featureLabels[data.featureType] ?? data.featureType} (Phiên bản {data.featureVersion})
               </Badge>
               <Badge variant="blue">{disputeStatusLabels[data.status] ?? data.status}</Badge>
               <Badge variant="red">
@@ -437,9 +439,9 @@ export function DisputeDetailPage({ id }: { id: string }) {
               <div>
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                    1. Dữ liệu gốc (Baseline)
+                    1. Dữ liệu gốc
                   </span>
-                  <Badge variant="neutral">Bản #{data.featureVersion}</Badge>
+                  <Badge variant="neutral">Phiên bản {data.featureVersion}</Badge>
                 </div>
                 <p className="mt-1.5 text-base font-extrabold text-slate-900">
                   {publishedStatusLabels[baselineStatus] ?? baselineStatus}
@@ -474,7 +476,7 @@ export function DisputeDetailPage({ id }: { id: string }) {
                   <Badge variant="amber">Mâu thuẫn</Badge>
                 </div>
                 <p className="mt-1.5 line-clamp-2 text-xs font-bold leading-4 text-amber-950">
-                  {data.openReason}
+                  {displayLabel(disputeReasonLabels, data.openReason)}
                 </p>
               </div>
               <p className="mt-2 border-t border-amber-200/70 pt-2 text-[11px] leading-4 text-amber-900">
@@ -521,7 +523,7 @@ export function DisputeDetailPage({ id }: { id: string }) {
                 So sánh chi tiết từng báo cáo & Minh chứng AI ({comparisonItems.length})
               </h2>
               <p className="text-xs text-slate-500">
-                Đối chiếu hình ảnh thực địa, kết quả kiểm định AI (Vision · NLP · GPS) và nhận xét của từng người báo cáo.
+                Đối chiếu hình ảnh thực địa, kết quả kiểm định AI (hình ảnh, văn bản và GPS) và nhận xét của từng người báo cáo.
               </p>
             </div>
           </div>
@@ -707,7 +709,7 @@ export function DisputeDetailPage({ id }: { id: string }) {
               <CardHeader>
                 <CardTitle className="flex items-center gap-2 text-base text-amber-900">
                   <FileWarning className="size-5 text-amber-600" />
-                  Cảnh báo tiếp cận tạm thời đang hiệu lực ({data.advisory.status})
+                  Cảnh báo tiếp cận tạm thời · {displayLabel(advisoryStatusLabels, data.advisory.status)}
                 </CardTitle>
               </CardHeader>
               <CardContent className="space-y-1 text-sm text-amber-950">
@@ -734,10 +736,10 @@ export function DisputeDetailPage({ id }: { id: string }) {
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <strong className="text-slate-900">
-                        {disputeDecisionLabels[item.decisionType] ?? item.decisionType}
+                        {disputeDecisionLabels[item.decisionType] ?? displayLabel(disputeReasonLabels, item.decisionType)}
                       </strong>
                       <span className="text-xs text-slate-500">
-                        {formatAdminDate(item.decidedAt)} · Phiên bản #{item.caseVersion}
+                        {formatAdminDate(item.decidedAt)} · Phiên bản {item.caseVersion}
                       </span>
                     </div>
                     <p className="mt-1.5 text-slate-700">{item.reason}</p>
@@ -774,7 +776,7 @@ export function DisputeDetailPage({ id }: { id: string }) {
                     {disputeStatusLabels[data.status] ?? data.status}
                   </p>
                   <p className="mt-1 text-xs text-slate-600">
-                    Trạng thái đang công bố: <strong>{publishedStatusLabels[baselineStatus]}</strong> (Bản #{data.featureVersion})
+                    Trạng thái đang công bố: <strong>{publishedStatusLabels[baselineStatus]}</strong> (Phiên bản {data.featureVersion})
                   </p>
                 </div>
                 {(data.decisions ?? []).length > 0 && (
@@ -891,7 +893,7 @@ export function DisputeDetailPage({ id }: { id: string }) {
 
                   <div>
                     <label className="mb-1.5 block text-xs font-bold text-slate-700">
-                      Ghi chú / Lý do phán quyết (Bắt buộc)
+                      Ghi chú hoặc lý do phán quyết (bắt buộc)
                     </label>
                     <textarea
                       required

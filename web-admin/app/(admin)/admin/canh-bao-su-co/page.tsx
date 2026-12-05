@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { BellRing, CheckCircle2, RefreshCw } from "lucide-react";
 import { apiRequest } from "@/shared/api/api-client";
+import { advisoryStatusLabels, displayLabel, featureLabels } from "@/entities/community-moderation/lib/presentation";
+import { formatVietnamDate } from "@/shared/lib/format";
 import { Badge } from "@/shared/ui/badge";
 import { Button } from "@/shared/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/shared/ui/card";
@@ -145,10 +147,10 @@ export default function AdvisoriesPage() {
             className="h-10 rounded-lg border border-slate-200 bg-white px-3 text-sm outline-none focus:border-teal-500"
           >
             <option value="ALL">Tất cả trạng thái</option>
-            <option value="Active">Đang hiệu lực (Active)</option>
-            <option value="Scheduled">Đã lên lịch (Scheduled)</option>
-            <option value="Revoked">Đã đóng (Revoked)</option>
-            <option value="Expired">Hết hạn (Expired)</option>
+            <option value="Active">Đang có hiệu lực</option>
+            <option value="Scheduled">Đã lên lịch</option>
+            <option value="Revoked">Đã thu hồi</option>
+            <option value="Expired">Đã hết hạn</option>
           </select>
           <Button variant="outline" onClick={triggerReload} disabled={isLoading}>
             <RefreshCw className={`size-4 ${isLoading ? "animate-spin" : ""}`} />
@@ -185,13 +187,13 @@ export default function AdvisoriesPage() {
                   <div className="space-y-1">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="font-bold text-slate-900">{item.locationName}</span>
-                      <Badge variant="blue">{item.featureType}</Badge>
-                      <Badge variant={statusVariant(item.status)}>{item.status}</Badge>
+                      <Badge variant="blue">{displayLabel(featureLabels, item.featureType)}</Badge>
+                      <Badge variant={statusVariant(item.status)}>{displayLabel(advisoryStatusLabels, item.status)}</Badge>
                     </div>
                     <p className="text-sm text-slate-700">{item.reason}</p>
                     <p className="text-xs text-slate-400">
-                      Tạo lúc: {new Date(item.startsAt).toLocaleDateString("vi-VN")}
-                      {item.endsAt ? ` → ${new Date(item.endsAt).toLocaleDateString("vi-VN")}` : " · Đang áp dụng"}
+                      Tạo lúc: {formatVietnamDate(item.startsAt)}
+                      {item.endsAt ? ` → ${formatVietnamDate(item.endsAt)}` : " · Đang áp dụng"}
                       {typeof item.sourceReportsCount === "number" ? ` · ${item.sourceReportsCount} báo cáo liên quan` : ""}
                       {item.revocationReason ? ` · Ghi chú đóng: ${item.revocationReason}` : ""}
                     </p>

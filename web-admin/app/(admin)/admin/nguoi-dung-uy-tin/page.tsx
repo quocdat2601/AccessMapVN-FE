@@ -18,6 +18,8 @@ import {
 } from "lucide-react";
 import { ApiError, apiRequest, getStoredPortalAuth } from "@/shared/api/api-client";
 import { appendHeldEvents, getAdminMetrics, getContributionEvent, heldEventReview, MutationAttempt, standingReversal, validateAdminMetrics, wf04Error, type ContributionEvent } from "@/entities/community-moderation/api/wf04";
+import { accountStatusLabels, contributionEventLabels, contributionEventStatusLabels, displayLabel, evidenceSourceLabels, featureLabels, holdReasonLabels, voteTypeLabels } from "@/entities/community-moderation/lib/presentation";
+import { formatAccuracy, formatNumber, formatVietnamDateTime } from "@/shared/lib/format";
 import { Badge } from "@/shared/ui/badge";
 import { Button } from "@/shared/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/shared/ui/card";
@@ -130,12 +132,6 @@ function isContributorAccount(email?: string | null, name?: string | null): bool
   if (e === "admin@gmail.com" || e === "admin@accessmap.vn" || n === "admin accessmap") return false;
   if (e.endsWith("@example.test") || n.startsWith("logout fixture")) return false;
   return true;
-}
-
-function formatAccuracy(rate: number | null): string {
-  if (rate === null || !Number.isFinite(rate)) return "Chưa có";
-  const pct = rate * 100;
-  return `${pct.toFixed(1)}%`;
 }
 
 export default function AdminUsersReputationPage() {
@@ -304,7 +300,7 @@ export default function AdminUsersReputationPage() {
         },
       );
       setActionSuccess(
-        `Đã chuyển trạng thái tài khoản ${statusTarget.name} sang ${res.data.status} (phiên bản hồ sơ v${res.data.profileVersion}).`,
+        `Đã chuyển trạng thái tài khoản ${statusTarget.name} sang ${displayLabel(accountStatusLabels, res.data.status)} (phiên bản hồ sơ ${res.data.profileVersion}).`,
       );
       setStatusTarget(null);
       setStatusReason("");
@@ -358,7 +354,7 @@ export default function AdminUsersReputationPage() {
       if (!res) return;
       setAdjustment({ ...res.data, subject: selectedUser, action: adjustAction });
       setAdjustmentError(undefined);
-      setActionSuccess(`Đã tiếp nhận yêu cầu điều chỉnh (Mã ${res.data.eventId}, trạng thái ${res.data.status}).`);
+      setActionSuccess(`Đã tiếp nhận yêu cầu điều chỉnh (mã ${res.data.eventId}, ${displayLabel(contributionEventStatusLabels, res.data.status)}).`);
       setSelectedUser(null);
       setReason("");
       triggerReload();
@@ -387,7 +383,7 @@ export default function AdminUsersReputationPage() {
         apiRequest<{ eventId: string; status: string }>("/api/v1/admin/contribution-events/" + encodeURIComponent(selectedEvent.eventId) + "/review",
           { method: "POST", body, idempotencyKey }));
       if (!res) return;
-      setActionSuccess(`Đã xử lý sự kiện ${res.data.eventId} (${res.data.status}).`);
+      setActionSuccess(`Đã xử lý sự kiện ${res.data.eventId} (${displayLabel(contributionEventStatusLabels, res.data.status)}).`);
       setSelectedEvent(null);
       setEventReason("");
       triggerReload();
@@ -525,13 +521,13 @@ export default function AdminUsersReputationPage() {
     <div className="mx-auto w-full max-w-[1400px] space-y-4 p-4 sm:p-6">
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <p className="text-xs font-semibold text-teal-700">Nền tảng · Quản trị thành viên & Uy tín</p>
+          <p className="text-xs font-semibold text-teal-700">Nền tảng · Quản trị thành viên và uy tín</p>
           <h1 className="mt-1 flex items-center gap-2 text-2xl font-extrabold text-slate-950">
             <UsersRound className="size-6 text-teal-700" />
-            Người dùng & Uy tín đóng góp
+            Người dùng và uy tín
           </h1>
           <p className="mt-0.5 text-sm text-slate-500">
-            Quản lý điểm chấp hành, độ chính xác đóng góp, điểm xếp hạng, sự kiện giữ chờ và phiếu bầu cộng đồng.
+            Quản lý điểm uy tín, độ tin cậy đóng góp, điểm danh vọng, sự kiện tạm giữ và phiếu bầu cộng đồng.
           </p>
         </div>
         <Button variant="outline" onClick={triggerReload} disabled={isLoading}>
@@ -621,8 +617,8 @@ export default function AdminUsersReputationPage() {
                   className="h-9 rounded-lg border border-slate-200 bg-white px-3 text-sm outline-none focus:border-teal-500"
                 >
                   <option value="ALL">Tất cả trạng thái</option>
-                  <option value="Active">Đang hoạt động (Active)</option>
-                  <option value="Disabled">Đã vô hiệu (Disabled)</option>
+                  <option value="Active">Đang hoạt động</option>
+                  <option value="Disabled">Đã vô hiệu hóa</option>
                 </select>
               </div>
             </CardHeader>
@@ -645,9 +641,9 @@ export default function AdminUsersReputationPage() {
                       <tr className="border-b border-slate-200 text-xs uppercase text-slate-500">
                         <th className="py-2.5 pr-2 whitespace-nowrap">Thành viên</th>
                         <th className="py-2.5 px-2 whitespace-nowrap">Trạng thái</th>
-                        <th className="py-2.5 px-2 text-right whitespace-nowrap">Uy tín</th>
-                        <th className="py-2.5 px-2 text-right whitespace-nowrap">Tin cậy</th>
-                        <th className="py-2.5 px-2 text-right whitespace-nowrap">Danh vọng</th>
+                        <th className="py-2.5 px-2 text-right">Điểm uy tín</th>
+                        <th className="py-2.5 px-2 text-right">Độ tin cậy đóng góp</th>
+                        <th className="py-2.5 px-2 text-right">Điểm danh vọng</th>
                         <th className="py-2.5 pl-2 text-right whitespace-nowrap">Thao tác</th>
                       </tr>
                     </thead>
@@ -666,16 +662,16 @@ export default function AdminUsersReputationPage() {
                             <div className="truncate text-xs text-slate-500" title={u.email}>{u.email}</div>
                           </td>
                           <td className="py-3 px-2 whitespace-nowrap">
-                            <Badge variant={u.status === "Active" ? "teal" : "red"}>{u.status}</Badge>
+                            <Badge variant={u.status === "Active" ? "teal" : "red"}>{displayLabel(accountStatusLabels, u.status)}</Badge>
                           </td>
                           <td className="py-3 px-2 text-right whitespace-nowrap">
                             <div className="font-semibold text-slate-800">{u.accountStandingScore}/100</div>
                           </td>
-                          <td className="py-3 px-2 text-right whitespace-nowrap text-xs text-slate-600">
+                          <td className="py-3 px-2 text-right text-xs text-slate-600">
                             {formatAccuracy(u.contributionAccuracyRate)}
                           </td>
                           <td className="py-3 px-2 text-right whitespace-nowrap">
-                            <div className="font-bold text-slate-900">{u.reputationPoints} điểm</div>
+                            <div className="font-bold text-slate-900">{formatNumber(u.reputationPoints)} điểm</div>
                           </td>
                           <td className="py-3 pl-2 text-right whitespace-nowrap">
                             <div className="flex justify-end gap-1.5">
@@ -784,8 +780,8 @@ export default function AdminUsersReputationPage() {
                           onChange={(e) => setAdjustAction(e.target.value as typeof adjustAction)}
                           className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm"
                         >
-                          <option value="ConfirmViolation">Xác nhận vi phạm (Trừ uy tín tài khoản)</option>
-                          <option value="ReverseStandingEffect">Hoàn uy tín tài khoản</option>
+                          <option value="ConfirmViolation">Xác nhận vi phạm (trừ điểm uy tín)</option>
+                          <option value="ReverseStandingEffect">Đảo hiệu lực điều chỉnh điểm uy tín</option>
                           <option value="RevokeReward">Thu hồi điểm danh vọng</option>
                           <option value="RestoreReward">Khôi phục điểm danh vọng</option>
                         </select>
@@ -793,7 +789,7 @@ export default function AdminUsersReputationPage() {
                       <div>
                         <p className="mb-1 text-xs font-semibold text-slate-600">Loại chỉ số</p>
                         <p className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm">
-                          {adjustAction === "ConfirmViolation" || adjustAction === "ReverseStandingEffect" ? "Uy tín tài khoản" : "Điểm danh vọng"}
+                          {adjustAction === "ConfirmViolation" || adjustAction === "ReverseStandingEffect" ? "Điểm uy tín" : "Điểm danh vọng"}
                         </p>
                       </div>
                       {adjustAction !== "ReverseStandingEffect" && <div>
@@ -819,7 +815,7 @@ export default function AdminUsersReputationPage() {
                       {adjustAction === "ReverseStandingEffect" && <div className="space-y-2">
                         <Button type="button" variant="outline" size="sm" disabled={!sourceEventId.trim() || isSubmitting}
                           onClick={() => void loadReversalSource(sourceEventId.trim(), selectedUser.id)}>Tải sự kiện nguồn</Button>
-                        {reversalSource && <p className="text-xs text-slate-600">Phiên bản v{reversalSource.version} · {reversalSource.type} · {reversalSource.evidenceRefs.filter((ref) => ref.sourceType === "UserScoreHistory").length} bản ghi điểm</p>}
+                        {reversalSource && <p className="text-xs text-slate-600">Phiên bản {reversalSource.version} · {displayLabel(contributionEventLabels, reversalSource.type)} · {reversalSource.evidenceRefs.filter((ref) => ref.sourceType === "UserScoreHistory").length} bản ghi điểm</p>}
                       </div>}
                       {adjustAction !== "ReverseStandingEffect" && <div>
                         <label className="mb-1 block text-xs font-semibold text-slate-600">OriginalHistoryEntryId (tùy chọn)</label>
@@ -838,14 +834,14 @@ export default function AdminUsersReputationPage() {
                             onChange={(e) => setViolationCategory(e.target.value)}
                             className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm"
                           >
-                            <option value="AttributableFalseSubmission">AttributableFalseSubmission</option>
-                            <option value="Fabrication">Fabrication</option>
-                            <option value="MaliciousReport">MaliciousReport</option>
-                            <option value="SpamAdvertising">SpamAdvertising</option>
-                            <option value="HarassmentHate">HarassmentHate</option>
-                            <option value="PrivacyThreat">PrivacyThreat</option>
-                            <option value="CoordinatedManipulation">CoordinatedManipulation</option>
-                            <option value="Other">Other</option>
+                            <option value="AttributableFalseSubmission">Đóng góp sai có thể quy trách nhiệm</option>
+                            <option value="Fabrication">Làm giả minh chứng</option>
+                            <option value="MaliciousReport">Báo cáo ác ý</option>
+                            <option value="SpamAdvertising">Tin rác hoặc quảng cáo</option>
+                            <option value="HarassmentHate">Quấy rối hoặc kích động thù ghét</option>
+                            <option value="PrivacyThreat">Đe dọa quyền riêng tư</option>
+                            <option value="CoordinatedManipulation">Thông đồng thao túng</option>
+                            <option value="Other">Khác</option>
                           </select>
                         </div>
                       ) : (adjustAction === "RevokeReward" || adjustAction === "RestoreReward") ? (
@@ -863,7 +859,7 @@ export default function AdminUsersReputationPage() {
                       {adjustAction === "ConfirmViolation" && (
                         <>
                           <div>
-                            <label className="mb-1 block text-xs font-semibold text-slate-600">Loại bằng chứng (Evidence SourceType)</label>
+                            <label className="mb-1 block text-xs font-semibold text-slate-600">Loại minh chứng</label>
                             <input
                               value={evidenceSourceType}
                               onChange={(e) => setEvidenceSourceType(e.target.value)}
@@ -871,7 +867,7 @@ export default function AdminUsersReputationPage() {
                             />
                           </div>
                           <div>
-                            <label className="mb-1 block text-xs font-semibold text-slate-600">ID bằng chứng (Evidence SourceId)</label>
+                            <label className="mb-1 block text-xs font-semibold text-slate-600">Mã minh chứng</label>
                             <input
                               value={evidenceSourceId}
                               onChange={(e) => setEvidenceSourceId(e.target.value)}
@@ -910,9 +906,9 @@ export default function AdminUsersReputationPage() {
             <CardHeader className="flex-col items-start gap-1">
               <CardTitle className="flex items-center gap-2">
                 <Trophy className="size-4 text-amber-500" />
-                Top 10 Bảng xếp hạng
+                Bảng xếp hạng 10 người dẫn đầu
               </CardTitle>
-              <CardDescription className="mt-0">Cập nhật từ điểm đóng góp đã công bố</CardDescription>
+              <CardDescription className="mt-0">Xếp theo điểm danh vọng từ đóng góp đủ điều kiện</CardDescription>
             </CardHeader>
             <CardContent className="space-y-2.5">
               {leaderboardError ? (
@@ -936,14 +932,14 @@ export default function AdminUsersReputationPage() {
                       <div className="min-w-0">
                         <p className="truncate text-sm font-semibold text-slate-900">{entry.displayName}</p>
                         <p className="text-[11px] text-slate-500">
-                          {entry.rankBadge}
+                          {entry.rankBadge.replace(/^Top\s*(\d+)$/i, "Hạng $1")}
                           {entry.contributionsCount > 0 ? ` · ${entry.contributionsCount} nhận định` : " · Điểm danh vọng"}
                         </p>
                       </div>
                     </div>
                     <div className="flex shrink-0 items-center gap-1 text-sm font-bold text-amber-700">
                       <Award className="size-3.5" />
-                      {entry.reputationScore} điểm
+                      {formatNumber(entry.reputationScore)} điểm
                     </div>
                   </Link>
                 ))
@@ -954,7 +950,7 @@ export default function AdminUsersReputationPage() {
       )}
 
       {adjustment && <Card className="space-y-2 p-4 text-sm">
-        <p role="status">Điều chỉnh {adjustment.eventId} · {adjustment.status === "Pending" ? "Đang chờ ghi điểm" : adjustment.status === "Credited" ? "Đã ghi nhận" : adjustment.status}</p>
+        <p role="status">Điều chỉnh {adjustment.eventId} · {displayLabel(contributionEventStatusLabels, adjustment.status)}</p>
         {adjustment.status === "Credited" && adjustment.action === "ConfirmViolation" && (
           <Button variant="outline" size="sm" onClick={() => {
             setSelectedUser(adjustment.subject);
@@ -962,7 +958,7 @@ export default function AdminUsersReputationPage() {
             setSourceEventId(adjustment.eventId);
             setReason("");
             void loadReversalSource(adjustment.eventId, adjustment.subject.id);
-          }}>Xem xét hoàn uy tín</Button>
+          }}>Xem xét đảo hiệu lực điều chỉnh điểm uy tín</Button>
         )}
         {adjustmentError && <div className="text-red-700" role="alert">{adjustmentError} <Button size="sm" variant="outline" onClick={() => setAdjustmentError(undefined)}>Thử lại</Button></div>}
       </Card>}
@@ -972,7 +968,7 @@ export default function AdminUsersReputationPage() {
           <CardHeader>
             <CardTitle>Sự kiện đóng góp đang tạm giữ ({heldEvents.length})</CardTitle>
             <CardDescription>
-              Duyệt phát hành điểm (`Release`) hoặc hủy sự kiện (`Cancel`) với chứng từ đối chiếu bắt buộc
+              Xác nhận bỏ tạm giữ hoặc hủy sự kiện kèm minh chứng đối chiếu.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
@@ -990,8 +986,8 @@ export default function AdminUsersReputationPage() {
                 <table className="w-full text-left text-sm">
                   <thead>
                     <tr className="border-b border-slate-200 text-xs uppercase text-slate-500">
-                      <th className="py-2.5 pr-3">Event ID / Loại</th>
-                      <th className="py-2.5 px-3">Subject User</th>
+                      <th className="py-2.5 pr-3">Mã và loại sự kiện</th>
+                      <th className="py-2.5 px-3">Tài khoản liên quan</th>
                       <th className="py-2.5 px-3">Lý do giữ</th>
                       <th className="py-2.5 px-3">Hạn xử lý</th>
                       <th className="py-2.5 pl-3 text-right">Thao tác</th>
@@ -1001,15 +997,15 @@ export default function AdminUsersReputationPage() {
                     {heldEvents.map((ev) => (
                       <tr key={ev.eventId} className="hover:bg-slate-50/70">
                         <td className="py-3 pr-3">
-                          <div className="font-semibold text-slate-900">{ev.type}</div>
+                          <div className="font-semibold text-slate-900">{displayLabel(contributionEventLabels, ev.type)}</div>
                           <div className="font-mono text-[11px] text-slate-400">{ev.eventId}</div>
                         </td>
                         <td className="py-3 px-3 font-mono text-xs text-slate-600">{ev.subjectUserId}</td>
                         <td className="py-3 px-3">
-                          <Badge variant="amber">{ev.holdReasonCode || "HeldForReview"}</Badge>
+                          <Badge variant="amber">{ev.holdReasonCode ? displayLabel(holdReasonLabels, ev.holdReasonCode) : "Tạm giữ để xem xét"}</Badge>
                         </td>
                         <td className="py-3 px-3">
-                          <div className="text-xs text-slate-600">{ev.reviewDueAt ? new Date(ev.reviewDueAt).toLocaleString("vi-VN") : "—"}</div>
+                          <div className="text-xs text-slate-600">{formatVietnamDateTime(ev.reviewDueAt)}</div>
                           {ev.overdue && <Badge variant="red">Quá hạn</Badge>}
                         </td>
                         <td className="py-3 pl-3 text-right">
@@ -1020,14 +1016,14 @@ export default function AdminUsersReputationPage() {
                               onClick={() => void openReview(ev.eventId, "Release")}
                             >
                               <ShieldCheck className="size-3.5" />
-                              Release
+                              Bỏ tạm giữ
                             </Button>
                             <Button
                               size="sm"
                               variant="outline"
                               onClick={() => void openReview(ev.eventId, "Cancel")}
                             >
-                              Cancel
+                              Hủy sự kiện
                             </Button>
                           </div>
                         </td>
@@ -1046,7 +1042,7 @@ export default function AdminUsersReputationPage() {
               <form onSubmit={handleReviewEventSubmit} className="space-y-3 rounded-xl border border-teal-200 bg-teal-50/40 p-4">
                 <div className="flex items-center justify-between">
                   <h3 className="text-sm font-bold text-slate-900">
-                    Quyết định {eventDecision} sự kiện {selectedEvent.eventId} (v{selectedEvent.version})
+                    Xét {eventDecision === "Release" ? "bỏ tạm giữ" : "hủy"} sự kiện {selectedEvent.eventId} (phiên bản {selectedEvent.version})
                   </h3>
                   <Button type="button" size="sm" variant="ghost" onClick={() => setSelectedEvent(null)}>
                     Đóng
@@ -1059,7 +1055,7 @@ export default function AdminUsersReputationPage() {
                         <label className="flex items-center gap-2">
                           <input type="checkbox" checked={reviewEvidence.includes(ref)} onChange={(event) =>
                             setReviewEvidence((current) => event.target.checked ? [...current, ref] : current.filter((item) => item !== ref))} />
-                          {ref.sourceType} · {ref.sourceId}
+                          {displayLabel(evidenceSourceLabels, ref.sourceType)} · {ref.sourceId}
                         </label>
                       </li>
                     ))}
@@ -1080,7 +1076,7 @@ export default function AdminUsersReputationPage() {
                     Hủy
                   </Button>
                   <Button type="submit" disabled={isSubmitting}>
-                    {isSubmitting ? "Đang xử lý..." : `Xác nhận ${eventDecision}`}
+                    {isSubmitting ? "Đang xử lý..." : `Xác nhận ${eventDecision === "Release" ? "bỏ tạm giữ" : "hủy sự kiện"}`}
                   </Button>
                 </div>
               </form>
@@ -1094,7 +1090,7 @@ export default function AdminUsersReputationPage() {
           <CardHeader>
             <CardTitle>Phiếu bầu cộng đồng tạm giữ ({heldVotes.length})</CardTitle>
             <CardDescription>
-              Xác thực (`Accept`) hoặc từ chối (`Reject`) phiếu bầu cộng đồng kèm khóa lạc quan If-Match
+              Xác thực hoặc từ chối phiếu bầu theo phiên bản hiện tại.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
@@ -1124,12 +1120,12 @@ export default function AdminUsersReputationPage() {
                       <tr key={v.voteId} className="hover:bg-slate-50/70">
                         <td className="py-3 pr-3">
                           <div className="font-semibold text-slate-900">
-                            {v.featureType} · {v.voteType}
+                            {displayLabel(featureLabels, v.featureType)} · {displayLabel(voteTypeLabels, v.voteType)}
                           </div>
                           <div className="font-mono text-[11px] text-slate-400">{v.voteId}</div>
                         </td>
                         <td className="py-3 px-3">
-                          <Badge variant="amber">{v.holdReasonCode}</Badge>
+                          <Badge variant="amber">{displayLabel(holdReasonLabels, v.holdReasonCode)}</Badge>
                         </td>
                         <td className="py-3 px-3 text-slate-600">{v.comment || "—"}</td>
                         <td className="py-3 px-3 font-mono text-xs text-slate-500">v{v.version}</td>
@@ -1181,7 +1177,7 @@ export default function AdminUsersReputationPage() {
               <form onSubmit={handleValidateVoteSubmit} className="space-y-3 rounded-xl border border-teal-200 bg-teal-50/40 p-4">
                 <div className="flex items-center justify-between">
                   <h3 className="text-sm font-bold text-slate-900">
-                    Xác thực phiếu bầu {selectedVote.voteId} ({voteDecision}, ETag v{selectedVote.version})
+                    {voteDecision === "Accept" ? "Xác thực" : "Từ chối"} phiếu bầu {selectedVote.voteId} (phiên bản {selectedVote.version})
                   </h3>
                   <Button type="button" size="sm" variant="ghost" onClick={() => setSelectedVote(null)}>
                     Đóng
@@ -1202,7 +1198,7 @@ export default function AdminUsersReputationPage() {
                     Hủy
                   </Button>
                   <Button type="submit" disabled={isSubmitting}>
-                    {isSubmitting ? "Đang lưu..." : `Xác nhận ${voteDecision}`}
+                    {isSubmitting ? "Đang lưu..." : `Xác nhận ${voteDecision === "Accept" ? "xác thực" : "từ chối"}`}
                   </Button>
                 </div>
               </form>

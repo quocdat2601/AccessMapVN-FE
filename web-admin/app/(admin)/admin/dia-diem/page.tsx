@@ -12,22 +12,15 @@ import {
   ShieldAlert,
 } from "lucide-react";
 import { apiRequest } from "@/shared/api/api-client";
+import { displayLabel, featureLabels, locationOriginLabels, locationStatusLabels, publishedStatusLabels } from "@/entities/community-moderation/lib/presentation";
 import { Badge } from "@/shared/ui/badge";
 import { Button } from "@/shared/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/shared/ui/card";
 import { EmptyState } from "@/shared/ui/empty-state";
 import { Skeleton } from "@/shared/ui/skeleton";
 
-const STATUS_LABELS: Record<string, string> = {
-  Active: "Đang hoạt động",
-  Provisional: "Chờ chuẩn hóa",
-  Closed: "Đã đóng cửa",
-  Hidden: "Đang ẩn",
-  Merged: "Đã hợp nhất",
-};
-
 const SCOPE_KIND_LABELS: Record<string, string> = {
-  BuildingGeneral: "Toàn địa điểm",
+  BuildingGeneral: "Toàn công trình",
   Entrance: "Lối vào",
   Floor: "Theo tầng",
   Unit: "Khu / Phòng",
@@ -281,11 +274,11 @@ export default function AdminLocationsPage() {
     setActionSuccess(null);
 
     if (!metaProposalId.trim() && !metaReportId.trim() && !metaSubmissionId.trim()) {
-      setActionError("Cần nhập ít nhất một mã nguồn (Proposal ID, Report ID hoặc Submission ID) để cập nhật metadata.");
+      setActionError("Cần nhập ít nhất một mã đề xuất, báo cáo hoặc hồ sơ đóng góp để cập nhật thông tin địa điểm.");
       return;
     }
     if (metaReason.trim().length < 10) {
-      setActionError("Lý do cập nhật metadata phải tối thiểu 10 ký tự.");
+      setActionError("Lý do cập nhật thông tin địa điểm cần ít nhất 10 ký tự.");
       return;
     }
 
@@ -308,11 +301,11 @@ export default function AdminLocationsPage() {
           reason: metaReason.trim(),
         },
       });
-      setActionSuccess("Đã lưu quyết định metadata địa điểm.");
+      setActionSuccess("Đã lưu quyết định cập nhật thông tin địa điểm.");
       setMetaReason("");
       triggerReload();
     } catch (cause) {
-      setActionError(cause instanceof Error ? cause.message : "Không thể cập nhật metadata.");
+      setActionError(cause instanceof Error ? cause.message : "Không thể cập nhật thông tin địa điểm.");
     } finally {
       setIsSubmitting(false);
     }
@@ -360,7 +353,7 @@ export default function AdminLocationsPage() {
     setActionSuccess(null);
 
     if (!lifecycleSourceId.trim()) {
-      setActionError("Cần nhập Report ID hoặc Submission ID làm căn cứ chuyển trạng thái vòng đời.");
+      setActionError("Cần nhập mã báo cáo hoặc hồ sơ đóng góp làm căn cứ chuyển trạng thái.");
       return;
     }
     if (lifecycleReason.trim().length < 10) {
@@ -405,7 +398,7 @@ export default function AdminLocationsPage() {
       setMergePreview(res.data);
       const defaults: Record<string, string> = {};
       for (const c of res.data.potentialConflicts) {
-        defaults[`${c.targetScopeId}:${c.featureType}`] = c.targetFeatureId;
+        defaults[`${c.targetScopeId}:${displayLabel(featureLabels, c.featureType)}`] = c.targetFeatureId;
       }
       setConflictDecisions(defaults);
     } catch (cause) {
@@ -431,7 +424,7 @@ export default function AdminLocationsPage() {
       const conflictList = mergePreview.potentialConflicts.map((c) => ({
         targetScopeId: c.targetScopeId,
         featureType: c.featureType,
-        winningFeatureId: conflictDecisions[`${c.targetScopeId}:${c.featureType}`] || c.targetFeatureId,
+        winningFeatureId: conflictDecisions[`${c.targetScopeId}:${displayLabel(featureLabels, c.featureType)}`] || c.targetFeatureId,
       }));
 
       await apiRequest(`/api/v1/admin/locations/${encodeURIComponent(detail.id)}/merge`, {
@@ -465,7 +458,7 @@ export default function AdminLocationsPage() {
             Quản lý Địa điểm, Phân khu & Hợp nhất
           </h1>
           <p className="mt-0.5 text-sm text-slate-500">
-            Duyệt đề xuất metadata, hiệu chỉnh tọa độ lối vào AccessScope, đóng/thay thế địa điểm và hợp nhất bản ghi trùng lặp.
+            Duyệt đề xuất cập nhật thông tin, hiệu chỉnh tọa độ lối vào, đóng hoặc thay thế địa điểm và hợp nhất bản ghi trùng.
           </p>
         </div>
         <Button variant="outline" onClick={triggerReload} disabled={isLoadingList}>
@@ -521,11 +514,11 @@ export default function AdminLocationsPage() {
                   className="h-9 min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-2.5 text-xs outline-none focus:border-teal-500"
                 >
                   <option value="">Tất cả trạng thái</option>
-                  <option value="Active">Đang hoạt động (Active)</option>
-                  <option value="Provisional">Chờ chuẩn hóa (Provisional)</option>
-                  <option value="Closed">Đã đóng cửa (Closed)</option>
-                  <option value="Hidden">Đang ẩn (Hidden)</option>
-                  <option value="Merged">Đã hợp nhất (Merged)</option>
+                  <option value="Active">Đang hoạt động</option>
+                  <option value="Provisional">Chờ chuẩn hóa</option>
+                  <option value="Closed">Đã đóng cửa</option>
+                  <option value="Hidden">Đang ẩn</option>
+                  <option value="Merged">Đã hợp nhất</option>
                 </select>
                 <label className="flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200 px-2.5 text-xs text-slate-700">
                   <input
@@ -568,13 +561,13 @@ export default function AdminLocationsPage() {
                 >
                   <div className="flex items-start justify-between gap-2">
                     <p className="font-semibold text-slate-900">{loc.name}</p>
-                    <Badge variant={statusBadgeVariant(loc.status)}>{STATUS_LABELS[loc.status] ?? loc.status}</Badge>
+                    <Badge variant={statusBadgeVariant(loc.status)}>{displayLabel(locationStatusLabels, loc.status)}</Badge>
                   </div>
                   <p className="mt-1 truncate text-xs text-slate-500">
                     {loc.formattedAddress || `${loc.latitude.toFixed(5)}, ${loc.longitude.toFixed(5)}`}
                   </p>
                   <div className="mt-1.5 flex items-center justify-between text-[11px] text-slate-400">
-                    <span>Phiên bản v{loc.metadataVersion} · {loc.origin}</span>
+                    <span>Phiên bản {loc.metadataVersion} · {displayLabel(locationOriginLabels, loc.origin)}</span>
                     {loc.pendingSourceProposalCount > 0 && (
                       <Badge variant="amber">{loc.pendingSourceProposalCount} đề xuất</Badge>
                     )}
@@ -656,9 +649,9 @@ export default function AdminLocationsPage() {
                     </div>
                     <div className="flex gap-2">
                       <Badge variant={statusBadgeVariant(detail.status)}>
-                        {STATUS_LABELS[detail.status] ?? detail.status}
+                        {displayLabel(locationStatusLabels, detail.status)}
                       </Badge>
-                      <Badge variant="neutral">Phiên bản v{detail.metadataVersion}</Badge>
+                      <Badge variant="neutral">Phiên bản {detail.metadataVersion}</Badge>
                     </div>
                   </div>
                 </CardHeader>
@@ -717,7 +710,7 @@ export default function AdminLocationsPage() {
                             <input
                               value={metaProposalId}
                               onChange={(e) => setMetaProposalId(e.target.value)}
-                              placeholder="UUID Proposal (nếu có)..."
+                              placeholder="Mã đề xuất (nếu có)…"
                               className="h-9 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs font-mono"
                             />
                           </div>
@@ -726,7 +719,7 @@ export default function AdminLocationsPage() {
                             <input
                               value={metaReportId}
                               onChange={(e) => setMetaReportId(e.target.value)}
-                              placeholder="UUID Report căn cứ..."
+                              placeholder="Mã báo cáo căn cứ…"
                               className="h-9 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs font-mono"
                             />
                           </div>
@@ -739,7 +732,7 @@ export default function AdminLocationsPage() {
                         onChange={(e) => setMetaDecision(e.target.value as "Approve" | "Dismiss")}
                         className="h-9 rounded-lg border border-slate-200 bg-white px-3 text-sm"
                       >
-                        <option value="Approve">Phê duyệt &amp; Lưu</option>
+                        <option value="Approve">Phê duyệt và lưu</option>
                         <option value="Dismiss">Bác bỏ đề xuất</option>
                       </select>
                       <input
@@ -814,13 +807,13 @@ export default function AdminLocationsPage() {
                         <input
                           value={scopeLat}
                           onChange={(e) => setScopeLat(e.target.value)}
-                          placeholder="Latitude"
+                          placeholder="Vĩ độ"
                           className="h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-mono"
                         />
                         <input
                           value={scopeLng}
                           onChange={(e) => setScopeLng(e.target.value)}
-                          placeholder="Longitude"
+                          placeholder="Kinh độ"
                           className="h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-mono"
                         />
                         <input
@@ -909,7 +902,7 @@ export default function AdminLocationsPage() {
                         .filter((l) => l.id !== detail.id && l.status !== "Merged")
                         .map((l) => (
                           <option key={l.id} value={l.id}>
-                            {l.name} ({STATUS_LABELS[l.status] ?? l.status})
+                            {l.name} ({displayLabel(locationStatusLabels, l.status)})
                           </option>
                         ))}
                     </select>
@@ -931,20 +924,20 @@ export default function AdminLocationsPage() {
                           Đích giữ lại: {mergePreview.targetLocation.name} · Ảnh hưởng {mergePreview.affectedLocationCount} địa điểm, {mergePreview.affectedFeatureCount} tiện ích
                         </p>
                         {mergePreview.potentialConflicts.map((c) => (
-                          <div key={`${c.targetScopeId}:${c.featureType}`} className="rounded border border-amber-200 bg-white p-2">
-                            <p className="font-semibold">{c.featureType} tại {c.targetScopeLabel}</p>
+                          <div key={`${c.targetScopeId}:${displayLabel(featureLabels, c.featureType)}`} className="rounded border border-amber-200 bg-white p-2">
+                            <p className="font-semibold">{displayLabel(featureLabels, c.featureType)} tại {c.targetScopeLabel}</p>
                             <select
-                              value={conflictDecisions[`${c.targetScopeId}:${c.featureType}`] || c.targetFeatureId}
+                              value={conflictDecisions[`${c.targetScopeId}:${displayLabel(featureLabels, c.featureType)}`] || c.targetFeatureId}
                               onChange={(e) =>
                                 setConflictDecisions((prev) => ({
                                   ...prev,
-                                  [`${c.targetScopeId}:${c.featureType}`]: e.target.value,
+                                  [`${c.targetScopeId}:${displayLabel(featureLabels, c.featureType)}`]: e.target.value,
                                 }))
                               }
                               className="mt-1 h-8 w-full rounded border border-slate-200 px-2"
                             >
-                              <option value={c.targetFeatureId}>Giữ Target ({c.targetStatus})</option>
-                              <option value={c.sourceFeatureId}>Giữ Source ({c.sourceStatus})</option>
+                              <option value={c.targetFeatureId}>Giữ dữ liệu đích ({displayLabel(publishedStatusLabels, c.targetStatus)})</option>
+                              <option value={c.sourceFeatureId}>Giữ dữ liệu nguồn ({displayLabel(publishedStatusLabels, c.sourceStatus)})</option>
                             </select>
                           </div>
                         ))}
@@ -969,7 +962,7 @@ export default function AdminLocationsPage() {
                   <CardHeader>
                     <CardTitle className="flex items-center gap-2 text-base">
                       <History className="size-4 text-slate-500" />
-                      Lịch sử chỉnh sửa Metadata ({detail.metadataHistory.length})
+                      Lịch sử cập nhật thông tin ({detail.metadataHistory.length})
                     </CardTitle>
                   </CardHeader>
                   <CardContent className="space-y-2 text-xs">
