@@ -5,11 +5,11 @@ export type TrendDirection = "up" | "down" | "flat";
 export interface DashboardMetric {
   id: "pending" | "overdue" | "processing-time" | "on-time";
   label: string;
-  value: number;
+  value: number | null;
   unit?: string;
   supportingText: string;
   comparison: string;
-  trend: number;
+  trend: number | null;
   trendDirection: TrendDirection;
   tone: MetricTone;
   icon: "inbox" | "clock-alert" | "timer" | "circle-check";

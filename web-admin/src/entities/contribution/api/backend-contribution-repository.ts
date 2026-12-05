@@ -249,6 +249,8 @@ async function normalizeSubmissionReviewDetail(raw: Record<string, unknown>): Pr
         title: `Minh chứng #${idx + 1} (${mediaId.slice(0, 8)})`,
         url: signedUrl,
         capturedAt: String(orig?.capturedAt ?? createdAtIso),
+        assessmentObservedAt: typeof orig?.assessmentObservedAt === "string" ? orig.assessmentObservedAt : undefined,
+        durationSeconds: typeof orig?.durationSeconds === "number" ? orig.durationSeconds : undefined,
         device: "Thiết bị di động của người đóng góp",
         resolution: orig?.width && orig?.height ? `${orig.width} × ${orig.height}` : "—",
         fileSize: formatFileSize(typeof orig?.fileSizeBytes === "number" ? orig.fileSizeBytes : null),
@@ -708,7 +710,8 @@ class BackendContributionRepository implements ContributionRepository {
         body: {
           approvedClaimIds: input.claimIds,
           reason: input.note.trim(),
-          ...(input.mediaIds && input.mediaIds.length > 0 ? { approvedMediaIds: input.mediaIds } : {}),
+          ...(input.mediaIds?.length ? { approvedMediaIds: input.mediaIds } : {}),
+          ...(input.claimAssessments?.length ? { claimAssessments: input.claimAssessments } : {}),
         },
         etag: etagBySubmissionId.get(id),
         idempotencyKey: crypto.randomUUID(),

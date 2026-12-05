@@ -32,6 +32,8 @@ const MODERATION_ERROR_MESSAGES: Record<string, string> = {
     "Thông tin phê duyệt hoặc hạng mục được chọn chưa hợp lệ.",
   INVALID_APPROVED_CLAIMS:
     "Thông tin phê duyệt hoặc hạng mục được chọn chưa hợp lệ.",
+  INVALID_CLAIM_ASSESSMENT:
+    "Đánh giá nhận định chưa hợp lệ. Kiểm tra mốc quan sát trong bản nộp, minh chứng và kết quả đánh giá.",
   LOCATION_NOT_PUBLISHABLE:
     "Địa điểm hiện chưa ở trạng thái cho phép công bố.",
 };

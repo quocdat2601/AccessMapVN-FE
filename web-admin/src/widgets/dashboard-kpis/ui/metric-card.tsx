@@ -51,6 +51,19 @@ function isFavorable(metric: DashboardMetric) {
 export function MetricCard({ metric }: { metric: DashboardMetric }) {
   const Icon = icons[metric.icon];
   const favorable = isFavorable(metric);
+  const isOverdue = metric.id === "overdue";
+  const isOnTime = metric.id === "on-time";
+  const isResolutionMetric = metric.id === "processing-time" || isOnTime;
+  const numberFormat = isResolutionMetric ? { maximumFractionDigits: 1 } : undefined;
+  const badgeValue = metric.trend != null && Number.isFinite(metric.trend)
+    ? metric.trend.toLocaleString("vi-VN", numberFormat)
+    : null;
+  const showBadge = badgeValue != null && (isOverdue || (isResolutionMetric && badgeValue !== "0" && badgeValue !== "-0"));
+  const badgeTitle = isOverdue
+    ? "Tỷ lệ vụ việc quá hạn trong tổng số vụ việc đang chờ xử lý."
+    : isOnTime
+      ? `${metric.comparison}. Giá trị là hiệu giữa tỷ lệ đúng hạn kỳ hiện tại và kỳ liền trước.`
+      : metric.comparison;
   const TrendIcon =
     metric.trendDirection === "up"
       ? ArrowUpRight
@@ -75,19 +88,20 @@ export function MetricCard({ metric }: { metric: DashboardMetric }) {
         >
           <Icon className="size-4" strokeWidth={2} />
         </div>
-        {metric.id !== "pending" && (
+        {showBadge && (
           <span
+            title={badgeTitle}
             className={cn(
               "inline-flex items-center gap-0.5 rounded-full px-2 py-1 text-[11px] font-bold",
-              favorable === null
-                ? "bg-slate-100 text-slate-500"
+              isOverdue || favorable === false
+                ? "bg-red-50 text-red-700"
                 : favorable
                   ? "bg-emerald-50 text-emerald-700"
-                  : "bg-red-50 text-red-700",
+                  : "bg-slate-100 text-slate-500",
             )}
           >
-            <TrendIcon className="size-3" />
-            {metric.trend.toLocaleString("vi-VN")}%
+            {!isOverdue && <TrendIcon className="size-3" />}
+            {badgeValue}{metric.id === "processing-time" ? " phút" : "%"}
           </span>
         )}
       </div>
@@ -98,12 +112,13 @@ export function MetricCard({ metric }: { metric: DashboardMetric }) {
           </p>
           <p
             className={cn(
-              "mt-1 text-[27px] font-extrabold leading-none tracking-tight",
+              "mt-1 font-extrabold leading-none tracking-tight",
+              metric.value == null ? "text-base" : "text-[27px]",
               styles.value,
             )}
           >
-            {metric.value.toLocaleString("vi-VN")}{" "}
-            {metric.unit && (
+            {metric.value == null ? "Chưa có dữ liệu" : metric.value.toLocaleString("vi-VN", numberFormat)}{" "}
+            {metric.value != null && metric.unit && (
               <span className="text-base font-bold">{metric.unit}</span>
             )}
           </p>
