@@ -49,7 +49,9 @@ import {
   voteTypeLabels,
 } from "@/entities/community-moderation/lib/presentation";
 import {
+  contributionAccuracyDescription,
   formatAccuracy,
+  formatAccuracyCounts,
   formatNumber,
   formatVietnamDateTime,
 } from "@/shared/lib/format";
@@ -79,6 +81,8 @@ interface AdminUserItem {
   createdAt: string;
   accountStandingScore: number;
   contributionAccuracyRate: number | null;
+  correctClaimCount?: number | null;
+  incorrectClaimCount?: number | null;
   reputationPoints: number;
 }
 
@@ -90,6 +94,8 @@ interface UnifiedAdminUser {
   profileVersion: number;
   accountStandingScore: number;
   contributionAccuracyRate: number | null;
+  correctClaimCount?: number | null;
+  incorrectClaimCount?: number | null;
   reputationPoints: number;
 }
 
@@ -165,6 +171,8 @@ function toAdminUser(item: AdminUserItem): UnifiedAdminUser {
     profileVersion: current.profileVersion,
     accountStandingScore: current.accountStandingScore,
     contributionAccuracyRate: current.contributionAccuracyRate,
+    correctClaimCount: current.correctClaimCount,
+    incorrectClaimCount: current.incorrectClaimCount,
     reputationPoints: current.reputationPoints,
   };
 }
@@ -189,6 +197,12 @@ function isContributorAccount(
 
 export default function AdminUsersReputationPage() {
   const [activeTab, setActiveTab] = useState<ActiveTab>("users");
+  useEffect(() => {
+    const review = new URLSearchParams(window.location.search).get("heldReview");
+    if (review !== "events" && review !== "votes") return;
+    const timer = window.setTimeout(() => setActiveTab(review), 0);
+    return () => window.clearTimeout(timer);
+  }, []);
 
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("ALL");
@@ -737,8 +751,7 @@ export default function AdminUsersReputationPage() {
             Người dùng và uy tín
           </h1>
           <p className="mt-0.5 text-sm text-slate-500">
-            Quản lý điểm uy tín, độ tin cậy đóng góp, điểm danh vọng, sự kiện
-            tạm giữ và phiếu bầu cộng đồng.
+            Quản lý điểm uy tín, độ tin cậy đóng góp và điểm danh vọng.
           </p>
         </div>
         <Button variant="outline" onClick={triggerReload} disabled={isLoading}>
@@ -759,30 +772,6 @@ export default function AdminUsersReputationPage() {
         >
           <UsersRound className="size-4" />
           Tài khoản & Chỉ số uy tín
-        </Button>
-        <Button
-          variant={activeTab === "events" ? "default" : "outline"}
-          size="sm"
-          onClick={() => {
-            setActiveTab("events");
-            setActionError(null);
-            setActionSuccess(null);
-          }}
-        >
-          <ClockAlert className="size-4" />
-          Sự kiện đóng góp chờ duyệt
-        </Button>
-        <Button
-          variant={activeTab === "votes" ? "default" : "outline"}
-          size="sm"
-          onClick={() => {
-            setActiveTab("votes");
-            setActionError(null);
-            setActionSuccess(null);
-          }}
-        >
-          <Vote className="size-4" />
-          Phiếu bầu cộng đồng tạm giữ
         </Button>
       </div>
 
@@ -920,7 +909,10 @@ export default function AdminUsersReputationPage() {
                               </div>
                             </td>
                             <td className="py-3 px-2 text-right text-xs text-slate-600">
-                              {formatAccuracy(u.contributionAccuracyRate)}
+                              <div title={contributionAccuracyDescription}>{formatAccuracy(u.contributionAccuracyRate)}</div>
+                              <div className="mt-0.5 text-slate-500">
+                                {formatAccuracyCounts(u.correctClaimCount, u.incorrectClaimCount)}
+                              </div>
                             </td>
                             <td className="py-3 pl-2 text-right whitespace-nowrap">
                               <div className="flex justify-end gap-1.5">

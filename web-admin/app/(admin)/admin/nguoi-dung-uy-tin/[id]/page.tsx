@@ -38,7 +38,7 @@ import {
 } from "@/entities/community-moderation/api/wf04";
 import { accountStatusLabels, commentStatusLabels, displayLabel, reportReasonLabels, reportStatusLabels, scoreReasonLabels, scoreTypeLabels } from "@/entities/community-moderation/lib/presentation";
 import { submissionStatusLabels } from "@/entities/contribution/lib/presentation";
-import { formatAccuracy, formatNumber, formatVietnamDateTime } from "@/shared/lib/format";
+import { contributionAccuracyDescription, formatAccuracy, formatAccuracyCounts, formatNumber, formatVietnamDateTime } from "@/shared/lib/format";
 import { Badge } from "@/shared/ui/badge";
 import { Button } from "@/shared/ui/button";
 import { Card } from "@/shared/ui/card";
@@ -55,6 +55,8 @@ interface AdminUserDetailResponse {
   createdAt: string;
   accountStandingScore: number;
   contributionAccuracyRate: number | null;
+  correctClaimCount?: number | null;
+  incorrectClaimCount?: number | null;
   reputationPoints: number;
   statsVersion: number;
 }
@@ -486,7 +488,10 @@ function UserProfileDetail({ userId }: { userId: string }) {
                   Độ tin cậy đóng góp
                 </p>
                 <p className="mt-1 text-base font-extrabold leading-snug text-slate-950 sm:text-lg">
-                  {formatAccuracy(profile.contributionAccuracyRate)}
+                  <span title={contributionAccuracyDescription}>{formatAccuracy(profile.contributionAccuracyRate)}</span>
+                  <span className="block text-xs font-normal text-slate-500">
+                    {formatAccuracyCounts(profile.correctClaimCount, profile.incorrectClaimCount)}
+                  </span>
                 </p>
               </div>
               <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3">

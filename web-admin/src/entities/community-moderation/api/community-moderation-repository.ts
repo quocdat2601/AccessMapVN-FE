@@ -320,6 +320,9 @@ function normalizeDisputeDetail(raw: unknown): DisputeDetail {
       evidence: Array.isArray(rep.evidence) ? rep.evidence : [],
     })),
     linkedReportIds: r.linkedReportIds.map(String),
+    baselineMedia: Array.isArray(r.baselineMedia)
+      ? r.baselineMedia.map((item) => ({ mediaId: String(item.mediaId), mediaType: String(item.mediaType) }))
+      : null,
     correctionSubmissionId:
       typeof r.linkedCorrectionSubmissionId === "string"
         ? r.linkedCorrectionSubmissionId
@@ -353,6 +356,19 @@ export const communityModerationRepository = {
       { signal },
     );
     const normalized = normalizeDisputeDetail(response.data);
+    const baselineMedia = normalized.baselineMedia
+      ? await Promise.all(normalized.baselineMedia.map(async (item) => {
+          try {
+            const { data } = await apiRequest<{ url: string }>(
+              `/api/v1/admin/media/${encodeURIComponent(item.mediaId)}/url`, { signal },
+            );
+            return { ...item, url: data.url };
+          } catch (error) {
+            if (signal?.aborted) throw error;
+            return item;
+          }
+        }))
+      : null;
     const votesWithMedia = await Promise.all(
       normalized.votes.map(async (vote) => {
         const mediaIds = vote.evidenceMediaIds ?? [];
@@ -382,6 +398,7 @@ export const communityModerationRepository = {
       ...response,
       data: {
         ...normalized,
+        baselineMedia,
         votes: votesWithMedia,
       },
     };

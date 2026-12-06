@@ -27,3 +27,12 @@ function formatTimestamp(formatter: Intl.DateTimeFormat, value: string | Date | 
 export const formatVietnamDateTime = (value?: string | Date | null) => formatTimestamp(dateTimeFormatter, value);
 export const formatVietnamDate = (value?: string | Date | null) => formatTimestamp(dateFormatter, value);
 export const formatVietnamTime = (value?: string | Date | null) => formatTimestamp(timeFormatter, value);
+
+export const contributionAccuracyDescription =
+  "Tính từ các đánh giá nhận định đủ điều kiện đã được xử lý.";
+
+export function formatAccuracyCounts(correct?: number | null, incorrect?: number | null) {
+  if (correct == null || incorrect == null) return "Thiếu số liệu nhận định";
+  if (correct + incorrect === 0) return "0 nhận định đã xác minh";
+  return `${formatNumber(correct)} đúng, ${formatNumber(incorrect)} sai`;
+}

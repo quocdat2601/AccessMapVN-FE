@@ -7,6 +7,7 @@ import {
 } from "@/entities/community-moderation";
 import { useDisputeDetail } from "@/features/community-moderation/model/use-dispute-detail";
 import { usePublicLocationMedia } from "@/features/community-moderation/model/use-public-location-media";
+import { reportMediaOptions } from "@/entities/community-moderation/lib/dispute-evidence";
 import { Card, CardContent, CardHeader, CardTitle } from "@/shared/ui/card";
 import { EmptyState } from "@/shared/ui/empty-state";
 import { Skeleton } from "@/shared/ui/skeleton";
@@ -26,6 +27,7 @@ export function DisputeDetailPage({ id }: { id: string }) {
   const detail = useDisputeDetail(id);
   const [reason, setReason] = useState("");
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [validation, setValidation] = useState<string[]>([]);
   const [pendingAction, setPendingAction] = useState<"RecordPublication" | "ResumeReview" | "">("");
   const [reportDrafts, setReportDrafts] = useState<Record<string, ReportDraft>>({});
   const [hideMediaIds, setHideMediaIds] = useState<string[]>([]);
@@ -70,16 +72,6 @@ export function DisputeDetailPage({ id }: { id: string }) {
   const cannotCloseReports = unresolvedReports.some(
     (report) => report.status !== "LinkedToDispute",
   );
-  const incompleteReports = unresolvedReports.some((report) => {
-    const draft = reportDrafts[report.id];
-    return (
-      !draft ||
-      draft.version !== report.version ||
-      !draft.outcome ||
-      !draft.finding ||
-      Array.from(draft.reason.trim()).length < 10
-    );
-  });
 
   const verdictsByReportId: Record<string, string> = {};
   for (const report of unresolvedReports) {
@@ -131,7 +123,16 @@ export function DisputeDetailPage({ id }: { id: string }) {
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (resolved || !decision || (closing && (cannotCloseReports || incompleteReports))) return;
+    const errors: string[] = [];
+    const validReason = (value: string) => {
+      const length = Array.from(value.trim().normalize("NFC")).length;
+      return length >= 10 && length <= 1500 && !/[\p{Cc}\p{Cs}]/u.test(value.replace(/[\r\n\t]/g, ""));
+    };
+    if (resolved || detail.isMutating) return;
+    if (!decision) errors.push("Chọn quyết định xử lý tranh chấp.");
+    if (!validReason(reason)) errors.push("Lý do chung phải có từ 10 đến 1.500 ký tự hợp lệ.");
+    if (decision === "RecordPublication" && !data?.correctionSubmissionId) errors.push("Cần liên kết hồ sơ đính chính đã công bố.");
+    if (closing && cannotCloseReports) errors.push("Các báo cáo cần kết luận phải ở trạng thái đã liên kết với tranh chấp.");
     const reportOutcomes: ReportOutcome[] = [];
     const seenPublishIds = new Set<string>();
     const hasAnyValid = unresolvedReports.some(
@@ -139,17 +140,29 @@ export function DisputeDetailPage({ id }: { id: string }) {
     );
 
     if (closing) {
-      for (const report of unresolvedReports) {
+      const currentMedia = new Set(publicMedia.items.map((item) => item.mediaId));
+      if (hideMediaIds.length > 20 || hideMediaIds.some((mediaId) => !currentMedia.has(mediaId))) {
+        errors.push("Ảnh yêu cầu ẩn phải còn công bố cho tiện ích này (tối đa 20 tệp).");
+      }
+      if (hideMediaIds.length && !hasAnyValid) errors.push("Cần ít nhất một báo cáo được xác nhận hợp lệ để ẩn ảnh.");
+      for (const [index, report] of unresolvedReports.entries()) {
         const draft = reportDrafts[report.id];
-        if (!draft || draft.version !== report.version || !draft.outcome || !draft.finding) return;
-        const uniquePublishIds =
-          draft.outcome === "ConfirmedValid"
-            ? draft.publishMediaIds.filter((mid) => {
-                if (hideMediaIds.includes(mid) || seenPublishIds.has(mid)) return false;
-                seenPublishIds.add(mid);
-                return true;
-              })
-            : [];
+        const label = `Báo cáo ${index + 1}`;
+        if (!draft || draft.version !== report.version) {
+          errors.push(`${label}: nhập kết quả, phân loại và lý do cho phiên bản hiện tại.`);
+          continue;
+        }
+        if (!draft.outcome) errors.push(`${label}: chọn kết quả xác minh.`);
+        if (!draft.finding) errors.push(`${label}: chọn phân loại kết luận.`);
+        if (!validReason(draft.reason)) errors.push(`${label}: lý do riêng phải có từ 10 đến 1.500 ký tự hợp lệ.`);
+        const allowedMedia = new Set(reportMediaOptions(report).map((item) => item.mediaId));
+        const uniquePublishIds = draft.publishMediaIds;
+        if (uniquePublishIds.length > 20 || (uniquePublishIds.length && draft.outcome !== "ConfirmedValid") ||
+            uniquePublishIds.some((mediaId) => !allowedMedia.has(mediaId) || hideMediaIds.includes(mediaId) || seenPublishIds.has(mediaId))) {
+          errors.push(`${label}: ảnh công bố phải thuộc minh chứng của báo cáo hợp lệ, không trùng hoặc đồng thời bị ẩn (tối đa 20 tệp).`);
+        }
+        uniquePublishIds.forEach((mediaId) => seenPublishIds.add(mediaId));
+        if (!draft.outcome || !draft.finding) continue;
         reportOutcomes.push({
           reportId: report.id,
           expectedVersion: draft.version,
@@ -160,6 +173,8 @@ export function DisputeDetailPage({ id }: { id: string }) {
         });
       }
     }
+    setValidation(errors);
+    if (errors.length || !decision) return;
 
     setFeedback(null);
     const ok = await detail.decide({
@@ -237,7 +252,7 @@ export function DisputeDetailPage({ id }: { id: string }) {
               reason={reason}
               isMutating={detail.isMutating}
               cannotCloseReports={cannotCloseReports}
-              incompleteReports={incompleteReports}
+              validation={validation}
               onChangePendingAction={setPendingAction}
               onUpdateDraft={updateDraft}
               onToggleHideMedia={toggleHideMedia}
