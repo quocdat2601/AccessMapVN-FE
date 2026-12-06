@@ -158,6 +158,45 @@ function PendingPanel({ detail, selectedClaimIds, selectedMediaIds, isMutating, 
         }
       }
       setModalMediaFeatures(initialFeatures);
+
+      if (assessmentEvidence.length > 0) {
+        const defaultReason = note.replace(/[\r\n]+/g, " ").trim();
+        const fallbackReason =
+          defaultReason.length >= 10 && defaultReason.length <= 1500
+            ? defaultReason
+            : "Bằng chứng đủ rõ và được đối soát độc lập theo từng hạng mục.";
+        setAssessmentDrafts((prev) => {
+          const next = { ...prev };
+          for (const claimId of selectedClaimIds) {
+            if (next[claimId]?.outcome) continue;
+            const claim = detail.claims.find((c) => c.id === claimId);
+            if (!claim) continue;
+            const backendType = toBackendFeatureType(claim.feature);
+            const matchedEvidence = assessmentEvidence.filter(
+              (ev) => initialMedia.includes(ev.id) && (initialFeatures[ev.id] ?? []).includes(backendType),
+            );
+            const chosenEvidence =
+              matchedEvidence.length > 0
+                ? matchedEvidence
+                : assessmentEvidence.filter((ev) => initialMedia.includes(ev.id)).slice(0, 1);
+            const fallbackEvidence = chosenEvidence.length > 0 ? chosenEvidence : assessmentEvidence.slice(0, 1);
+            const framesByMediaId: Record<string, string> = {};
+            for (const ev of fallbackEvidence) {
+              framesByMediaId[ev.id] = ev.type === "video" ? "0" : "";
+            }
+            const times = Array.from(
+              new Set(fallbackEvidence.flatMap((ev) => (ev.assessmentObservedAt ? [ev.assessmentObservedAt] : []))),
+            );
+            next[claimId] = {
+              outcome: "ConfirmedCorrect",
+              observedAt: times[0] ?? "",
+              reason: fallbackReason,
+              framesByMediaId,
+            };
+          }
+          return next;
+        });
+      }
     } else {
       setPreviewMedia(null);
     }

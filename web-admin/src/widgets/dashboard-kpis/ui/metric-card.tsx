@@ -1,10 +1,7 @@
 import {
-  ArrowDownRight,
-  ArrowUpRight,
   CircleCheckBig,
   ClockAlert,
   Inbox,
-  Minus,
   Timer,
 } from "lucide-react";
 import type { DashboardMetric } from "@/entities/dashboard";
@@ -41,35 +38,10 @@ const toneStyles = {
   },
 };
 
-function isFavorable(metric: DashboardMetric) {
-  if (metric.trendDirection === "flat") return null;
-  return metric.id === "on-time"
-    ? metric.trendDirection === "up"
-    : metric.trendDirection === "down";
-}
-
 export function MetricCard({ metric }: { metric: DashboardMetric }) {
   const Icon = icons[metric.icon];
-  const favorable = isFavorable(metric);
-  const isOverdue = metric.id === "overdue";
-  const isOnTime = metric.id === "on-time";
-  const isResolutionMetric = metric.id === "processing-time" || isOnTime;
+  const isResolutionMetric = metric.id === "processing-time" || metric.id === "on-time";
   const numberFormat = isResolutionMetric ? { maximumFractionDigits: 1 } : undefined;
-  const badgeValue = metric.trend != null && Number.isFinite(metric.trend)
-    ? metric.trend.toLocaleString("vi-VN", numberFormat)
-    : null;
-  const showBadge = badgeValue != null && (isOverdue || (isResolutionMetric && badgeValue !== "0" && badgeValue !== "-0"));
-  const badgeTitle = isOverdue
-    ? metric.comparison
-    : isOnTime
-      ? `${metric.comparison}. Giá trị là hiệu giữa tỷ lệ đúng hạn kỳ hiện tại và kỳ liền trước.`
-      : metric.comparison;
-  const TrendIcon =
-    metric.trendDirection === "up"
-      ? ArrowUpRight
-      : metric.trendDirection === "down"
-        ? ArrowDownRight
-        : Minus;
   const styles = toneStyles[metric.tone];
 
   return (
@@ -88,22 +60,6 @@ export function MetricCard({ metric }: { metric: DashboardMetric }) {
         >
           <Icon className="size-4" strokeWidth={2} />
         </div>
-        {showBadge && (
-          <span
-            title={badgeTitle}
-            className={cn(
-              "inline-flex items-center gap-0.5 rounded-full px-2 py-1 text-[11px] font-bold",
-              isOverdue || favorable === false
-                ? "bg-red-50 text-red-700"
-                : favorable
-                  ? "bg-emerald-50 text-emerald-700"
-                  : "bg-slate-100 text-slate-500",
-            )}
-          >
-            {!isOverdue && <TrendIcon className="size-3" />}
-            {badgeValue}{metric.id === "processing-time" ? " phút" : "%"}
-          </span>
-        )}
       </div>
       <div className="mt-2.5 flex items-end justify-between gap-3">
         <div>
