@@ -27,6 +27,7 @@ export function DisputeDetailPage({ id }: { id: string }) {
   const [reason, setReason] = useState("");
   const [feedback, setFeedback] = useState<string | null>(null);
   const [pendingAction, setPendingAction] = useState<"RecordPublication" | "ResumeReview" | "">("");
+  const [updatedFeatureStatus, setUpdatedFeatureStatus] = useState<"" | "Available" | "Limited" | "NotAvailable" | "Unknown">("");
   const [reportDrafts, setReportDrafts] = useState<Record<string, ReportDraft>>({});
   const [hideMediaIds, setHideMediaIds] = useState<string[]>([]);
   const [previewMedia, setPreviewMedia] = useState<LightboxMedia | null>(null);
@@ -167,6 +168,7 @@ export function DisputeDetailPage({ id }: { id: string }) {
       reason: reason.trim(),
       ...(reportOutcomes.length ? { reportOutcomes } : {}),
       ...(closing && hasAnyValid && hideMediaIds.length > 0 ? { hideMediaIds } : {}),
+      ...(decision === "RetainBaseline" && updatedFeatureStatus ? { updatedFeatureStatus } : {}),
       ...(decision === "RecordPublication" && data?.correctionSubmissionId
         ? { correctionSubmissionId: data.correctionSubmissionId }
         : {}),
@@ -175,12 +177,15 @@ export function DisputeDetailPage({ id }: { id: string }) {
       setFeedback(
         decision === "ResumeReview"
           ? "Đã đưa tranh chấp về bước xem xét."
-          : "Đã lưu kết quả và đóng tranh chấp.",
+          : updatedFeatureStatus
+            ? "Đã lưu kết quả, cập nhật trạng thái tiện ích và đóng tranh chấp."
+            : "Đã lưu kết quả và đóng tranh chấp.",
       );
       setReason("");
       setReportDrafts({});
       setHideMediaIds([]);
       setPendingAction("");
+      setUpdatedFeatureStatus("");
       setMediaReloadKey((k) => k + 1);
     }
   }
@@ -234,11 +239,13 @@ export function DisputeDetailPage({ id }: { id: string }) {
               publicMediaError={publicMedia.error}
               hideMediaIds={hideMediaIds}
               pendingAction={pendingAction}
+              updatedFeatureStatus={updatedFeatureStatus}
               reason={reason}
               isMutating={detail.isMutating}
               cannotCloseReports={cannotCloseReports}
               incompleteReports={incompleteReports}
               onChangePendingAction={setPendingAction}
+              onChangeUpdatedFeatureStatus={setUpdatedFeatureStatus}
               onUpdateDraft={updateDraft}
               onToggleHideMedia={toggleHideMedia}
               onTogglePublishMedia={togglePublishMedia}

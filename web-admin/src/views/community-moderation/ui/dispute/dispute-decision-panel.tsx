@@ -3,7 +3,13 @@
 import type { FormEvent } from "react";
 import Link from "next/link";
 import { ShieldCheck } from "lucide-react";
-import type { DisputeDetail, DisputeRelatedReport } from "@/entities/community-moderation";
+import {
+  featureLabels,
+  publishedStatusLabels,
+  type DisputeDetail,
+  type DisputeRelatedReport,
+} from "@/entities/community-moderation";
+import { displayLabel } from "@/entities/community-moderation/lib/presentation";
 import { reportMediaOptions } from "@/entities/community-moderation/lib/dispute-evidence";
 import type { PublicLocationMediaItem } from "@/features/community-moderation/model/use-public-location-media";
 import { Button } from "@/shared/ui/button";
@@ -24,11 +30,13 @@ export function DisputeDecisionPanel({
   publicMediaError,
   hideMediaIds,
   pendingAction,
+  updatedFeatureStatus,
   reason,
   isMutating,
   cannotCloseReports,
   incompleteReports,
   onChangePendingAction,
+  onChangeUpdatedFeatureStatus,
   onUpdateDraft,
   onToggleHideMedia,
   onTogglePublishMedia,
@@ -44,11 +52,13 @@ export function DisputeDecisionPanel({
   publicMediaError: string | null;
   hideMediaIds: string[];
   pendingAction: "RecordPublication" | "ResumeReview" | "";
+  updatedFeatureStatus: "" | "Available" | "Limited" | "NotAvailable" | "Unknown";
   reason: string;
   isMutating: boolean;
   cannotCloseReports: boolean;
   incompleteReports: boolean;
   onChangePendingAction: (value: "RecordPublication" | "ResumeReview" | "") => void;
+  onChangeUpdatedFeatureStatus: (value: "" | "Available" | "Limited" | "NotAvailable" | "Unknown") => void;
   onUpdateDraft: (reportId: string, version: number, patch: Partial<ReportDraft>) => void;
   onToggleHideMedia: (mediaId: string) => void;
   onTogglePublishMedia: (reportId: string, version: number, mediaId: string) => void;
@@ -99,7 +109,9 @@ export function DisputeDecisionPanel({
         </CardTitle>
         <p className="text-xs leading-5 text-slate-600">
           {decision === "RetainBaseline"
-            ? "Trạng thái tiện ích giữ nguyên; ảnh hiển thị trên bản đồ sẽ cập nhật theo lựa chọn bên dưới."
+            ? updatedFeatureStatus
+              ? "Trạng thái tiện ích và ảnh hiển thị trên bản đồ sẽ được cập nhật khi đóng tranh chấp."
+              : "Trạng thái tiện ích giữ nguyên; ảnh hiển thị trên bản đồ sẽ cập nhật theo lựa chọn bên dưới."
             : "Chỉ đóng được khi hồ sơ đính chính đã thực sự công bố cho tiện ích này."}
         </p>
       </CardHeader>
@@ -237,6 +249,46 @@ export function DisputeDecisionPanel({
                   )}
                 </div>
               )}
+            </section>
+          )}
+
+          {decision === "RetainBaseline" && (
+            <section className="space-y-2 rounded-xl border border-teal-200 bg-teal-50/50 p-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-bold uppercase tracking-wide text-teal-950">
+                  Điều chỉnh trạng thái tiện ích ({displayLabel(featureLabels, data.featureType)})
+                </span>
+              </div>
+              <p className="text-[11px] text-slate-600">
+                Hiện tại trên bản đồ:{" "}
+                <strong>{displayLabel(publishedStatusLabels, data.baselineStatus ?? "Unknown")}</strong>
+              </p>
+              <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+                {(
+                  [
+                    { value: "", label: "Giữ nguyên" },
+                    { value: "NotAvailable", label: "Không" },
+                    { value: "Unknown", label: "Chưa rõ" },
+                    { value: "Available", label: "Có" },
+                  ] as const
+                ).map((choice) => {
+                  const active = updatedFeatureStatus === choice.value;
+                  return (
+                    <button
+                      key={choice.value || "keep"}
+                      type="button"
+                      onClick={() => onChangeUpdatedFeatureStatus(choice.value)}
+                      className={`whitespace-nowrap rounded-lg border px-2 py-1.5 text-[11px] font-semibold transition ${
+                        active
+                          ? "border-teal-700 bg-teal-700 text-white"
+                          : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                      }`}
+                    >
+                      {choice.label}
+                    </button>
+                  );
+                })}
+              </div>
             </section>
           )}
 

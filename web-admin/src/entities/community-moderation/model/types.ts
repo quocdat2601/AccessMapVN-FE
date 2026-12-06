@@ -191,6 +191,7 @@ export interface DisputeDecisionInput {
   advisoryEvidenceReference?: string;
   revokeAdvisoryId?: string;
   hideMediaIds?: string[];
+  updatedFeatureStatus?: "Available" | "Limited" | "NotAvailable" | "Unknown";
   reportOutcomes?: Array<{
     reportId: string;
     expectedVersion: number;
