@@ -23,8 +23,15 @@ const nextConfig: NextConfig = {
   },
   async rewrites() {
     const backendTarget = (
-      process.env.BACKEND_PROXY_TARGET ?? "http://localhost:5267"
-    ).replace(/\/$/, "");
+      [
+        process.env.BACKEND_PROXY_TARGET,
+        process.env.NEXT_PUBLIC_API_BASE_URL,
+        "http://localhost:5267",
+      ]
+        .map((value) => value?.trim())
+        .find((value): value is string => Boolean(value && /^https?:\/\//i.test(value))) ??
+      "http://localhost:5267"
+    ).replace(/\/+$/, "");
     return [
       {
         source: "/api/v1/:path*",
