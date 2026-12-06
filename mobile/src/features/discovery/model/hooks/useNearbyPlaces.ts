@@ -9,10 +9,32 @@ import {
 } from '@/entities/place';
 
 const warmPlacesByCriteria = new Map<string, PlaceDto[]>();
-// ponytail: flat 120-place disk snapshot per criteriaKey for instant cold-start pins; replace with spatial tile/SQLite cache if needed
+const allLoadedPlaces = new Map<string, PlaceDto>();
+const MAX_CACHED_PLACES = 2500;
+const TRIM_CACHED_PLACES = 2200;
+// ponytail: flat 400-place disk snapshot per criteriaKey for instant cold-start pins; replace with spatial tile/SQLite cache if needed
 const PLACES_DISK_CACHE_PREFIX = '@accessmap_places_cache_v1_';
 let diskCacheRevision = 0;
 let diskCacheWrites = Promise.resolve();
+
+function evictOldest(map: Map<string, PlaceDto>, maxSize: number, trimTo: number): void {
+  if (map.size <= maxSize) return;
+  const excess = map.size - trimTo;
+  const keys = map.keys();
+  for (let i = 0; i < excess; i++) {
+    const k = keys.next().value;
+    if (k) map.delete(k);
+  }
+}
+
+function upsertAllLoadedPool(incoming: PlaceDto[]): void {
+  for (const p of incoming) {
+    if (p?.id) {
+      allLoadedPlaces.set(p.id, mergePlaceDto(allLoadedPlaces.get(p.id), p));
+    }
+  }
+  evictOldest(allLoadedPlaces, MAX_CACHED_PLACES, TRIM_CACHED_PLACES);
+}
 
 function invalidateDiskCaches(): void {
   diskCacheRevision++;
@@ -24,7 +46,7 @@ function invalidateDiskCaches(): void {
 
 function saveDiskCache(key: string, places: PlaceDto[]): void {
   diskCacheWrites = diskCacheWrites.then(() =>
-    AsyncStorage.setItem(PLACES_DISK_CACHE_PREFIX + key, JSON.stringify(places.slice(0, 120)))
+    AsyncStorage.setItem(PLACES_DISK_CACHE_PREFIX + key, JSON.stringify(places.slice(0, 400)))
   ).catch((error) => console.warn('[PlacesCache] Cannot save cache', error));
 }
 
@@ -122,7 +144,7 @@ export function useNearbyPlaces(
 
   const ensureCache = useCallback((key: string): Map<string, PlaceDto> => {
     if (!cacheRef.current) {
-      const initial = warmPlacesByCriteria.get(key) ?? [];
+      const initial = warmPlacesByCriteria.get(key) ?? (allLoadedPlaces.size > 0 ? Array.from(allLoadedPlaces.values()) : []);
       cacheRef.current = new Map(initial.map((p) => [p.id, p]));
     }
     return cacheRef.current;
@@ -132,16 +154,8 @@ export function useNearbyPlaces(
     (cache: Map<string, PlaceDto>, key: string, incoming: PlaceDto[]) => {
       // Accumulative merge: keep existing loaded places so they never disappear or flash while panning
       incoming.forEach((p) => cache.set(p.id, mergePlaceDto(cache.get(p.id), p)));
-
-      // LRU eviction if cache exceeds 1200 venues
-      if (cache.size > 1200) {
-        const excess = cache.size - 1000;
-        const keys = cache.keys();
-        for (let i = 0; i < excess; i++) {
-          const k = keys.next().value;
-          if (k) cache.delete(k);
-        }
-      }
+      upsertAllLoadedPool(incoming);
+      evictOldest(cache, MAX_CACHED_PLACES, TRIM_CACHED_PLACES);
 
       const nextPlaces = Array.from(cache.values());
       warmPlacesByCriteria.set(key, nextPlaces);
@@ -229,8 +243,9 @@ export function useNearbyPlaces(
       const controller = new AbortController();
       abortControllerRef.current = controller;
 
+      const hasStrictFeatures = (criteria?.requiredFeatures?.length ?? 0) > 0;
       const seq = ++fetchSeqRef.current;
-      let clearedForCriteria = !clearBeforeMerge;
+      let clearedForStrictCriteria = !(clearBeforeMerge && hasStrictFeatures);
       const cache = ensureCache(key);
 
       setLoading(true);
@@ -243,13 +258,14 @@ export function useNearbyPlaces(
           criteria,
           (batch) => {
             if (seq !== fetchSeqRef.current || replaceOnSuccess || controller.signal.aborted) return;
-            if (!clearedForCriteria) {
+            if (!clearedForStrictCriteria) {
               cache.clear();
-              clearedForCriteria = true;
+              clearedForStrictCriteria = true;
             }
             for (const p of batch) {
               cache.set(p.id, mergePlaceDto(cache.get(p.id), p));
             }
+            upsertAllLoadedPool(batch);
             const nextPlaces = Array.from(cache.values());
             warmPlacesByCriteria.set(key, nextPlaces);
             setPlaces(nextPlaces);
@@ -262,14 +278,15 @@ export function useNearbyPlaces(
         if (!hasFilterCriteria && !skipMapFeatures) {
           lastMapFeaturesBoxRef.current = wideMapBox;
         }
-        const isCapped = hasFilterCriteria ? data.length >= 50 : data.length >= 60;
+        const isCapped = hasFilterCriteria ? data.length >= 50 : data.length >= 100;
         lastFetchCappedRef.current = isCapped;
         lastFetchedBox.current = isCapped ? box : searchBox;
 
-        if (!clearedForCriteria || replaceOnSuccess) {
+        if (!clearedForStrictCriteria || replaceOnSuccess) {
           cache.clear();
         }
         if (replaceOnSuccess) {
+          allLoadedPlaces.clear();
           warmPlacesByCriteria.clear();
           invalidateDiskCaches();
           needsRevalidationRef.current = false;
@@ -321,6 +338,7 @@ export function useNearbyPlaces(
         parsed.forEach((p) => {
           if (p?.id) cache.set(p.id, mergePlaceDto(cache.get(p.id), p));
         });
+        upsertAllLoadedPool(parsed);
         const cached = Array.from(cache.values());
         warmPlacesByCriteria.set(criteriaKey, cached);
         setPlaces(cached);
@@ -335,17 +353,20 @@ export function useNearbyPlaces(
     criteriaRef.current = discoveryCriteria;
     const clearBeforeMerge = lastCriteriaKeyRef.current !== criteriaKey;
     if (clearBeforeMerge) {
-      needsRevalidationRef.current = true;
       lastCriteriaKeyRef.current = criteriaKey;
       lastFetchedBox.current = null;
       lastFetchCappedRef.current = false;
+      const cache = ensureCache(criteriaKey);
+      const hasStrictFeatures = (discoveryCriteria?.requiredFeatures?.length ?? 0) > 0;
       const warmHit = warmPlacesByCriteria.get(criteriaKey);
-      if (warmHit && warmHit.length > 0) {
-        const cache = ensureCache(criteriaKey);
+      if (hasStrictFeatures) {
         cache.clear();
-        warmHit.forEach((p) => cache.set(p.id, p));
-        setPlaces(warmHit);
+        warmHit?.forEach((p) => cache.set(p.id, p));
+      } else {
+        allLoadedPlaces.forEach((p, id) => cache.set(id, mergePlaceDto(cache.get(id), p)));
+        warmHit?.forEach((p) => cache.set(p.id, mergePlaceDto(cache.get(p.id), p)));
       }
+      setPlaces(Array.from(cache.values()));
     }
 
     if (bbox) {
@@ -386,6 +407,7 @@ export function useNearbyPlaces(
     const key = lastCriteriaKeyRef.current;
     const cache = ensureCache(key);
     cache.delete(id);
+    allLoadedPlaces.delete(id);
     const nextPlaces = Array.from(cache.values());
     warmPlacesByCriteria.clear();
     warmPlacesByCriteria.set(key, nextPlaces);
@@ -402,6 +424,7 @@ export function useNearbyPlaces(
       const cache = ensureCache(key);
       const merged = mergePlaceDto(cache.get(updated.id), updated);
       cache.set(updated.id, merged);
+      upsertAllLoadedPool([merged]);
       const nextPlaces = Array.from(cache.values());
       warmPlacesByCriteria.set(key, nextPlaces);
       setPlaces(nextPlaces);

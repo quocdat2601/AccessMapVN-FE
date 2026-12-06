@@ -84,6 +84,8 @@ export interface PlaceDto {
   has_accessible_restroom?: boolean | null;
   door_width_ok?: boolean | null;
   accessibility_score: number;
+  access_level?: 0 | 1 | 2 | 3;
+  access_flags?: number;
   accessibility_note: string | null;
   floor_level?: number | null;
   building_id?: string | null;

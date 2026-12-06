@@ -37,7 +37,149 @@ function isVideoUrl(rawUrl?: string | null): boolean {
   return /\.(mp4|mov|webm|mkv|avi|m4v)(\?|$)/i.test(rawUrl);
 }
 
-function mapPlaceDto(p: any): PlaceDto {
+const FEATURE_CONFIDENCE_WEIGHTS: Record<'EntranceDoor' | 'Ramp' | 'AccessibleRestroom' | 'Elevator', number> = {
+  EntranceDoor: 0.3,
+  Ramp: 0.3,
+  AccessibleRestroom: 0.2,
+  Elevator: 0.2,
+};
+
+type CoreFeatureStatus = 'Available' | 'Limited' | 'NotAvailable' | 'Unknown';
+
+function normalizeCoreStatus(rawStatus: unknown, rawConfidence?: unknown): CoreFeatureStatus {
+  const s = String(rawStatus ?? '');
+  if (s !== 'Available' && s !== 'Limited' && s !== 'NotAvailable') return 'Unknown';
+  const conf = rawConfidence == null ? null : Number(rawConfidence);
+  if (conf !== null && Number.isFinite(conf)) {
+    const normConf = conf > 1 ? conf / 100 : conf;
+    if (normConf < 0.5) return 'Unknown';
+  }
+  return s;
+}
+
+function moreRestrictiveStatus(a: CoreFeatureStatus, b: CoreFeatureStatus): CoreFeatureStatus {
+  if (b === 'Unknown') return a;
+  if (a === 'Unknown') return b;
+  if (a === 'NotAvailable' || b === 'NotAvailable') return 'NotAvailable';
+  if (a === 'Limited' || b === 'Limited') return 'Limited';
+  return 'Available';
+}
+
+export function computeAccessibilityMetrics(
+  featuresList: any[],
+  nowMs: number = Date.now()
+): { accessLevel: 0 | 1 | 2 | 3; accessFlags: number; dataConfidence: number } {
+  const byType: Record<
+    keyof typeof FEATURE_CONFIDENCE_WEIGHTS,
+    { status: CoreFeatureStatus; trust: number; hasConflict: boolean }
+  > = {
+    EntranceDoor: { status: 'Unknown', trust: 0, hasConflict: false },
+    Ramp: { status: 'Unknown', trust: 0, hasConflict: false },
+    AccessibleRestroom: { status: 'Unknown', trust: 0, hasConflict: false },
+    Elevator: { status: 'Unknown', trust: 0, hasConflict: false },
+  };
+
+  let anyConflict = false;
+  for (const f of featuresList) {
+    const rawType = String(f?.featureType ?? '');
+    if (
+      rawType !== 'EntranceDoor' &&
+      rawType !== 'Ramp' &&
+      rawType !== 'AccessibleRestroom' &&
+      rawType !== 'Elevator'
+    ) {
+      continue;
+    }
+
+    const label = String(f?.community?.communityLabel ?? f?.communityLabel ?? '');
+    const conflict = label === 'ConflictReported' || label === 'CommunityUnderReview';
+    if (conflict) anyConflict = true;
+
+    let effectiveStatus = normalizeCoreStatus(f?.currentStatus, f?.confidence);
+    if (conflict && effectiveStatus === 'Available') {
+      effectiveStatus = 'Limited';
+    }
+
+    let trust = 0;
+    if (String(f?.currentStatus ?? '') !== 'Unknown' && String(f?.currentStatus ?? '') !== '') {
+      const rawConf = f?.confidence == null ? 0.75 : Number(f.confidence);
+      const normConf = Number.isFinite(rawConf)
+        ? Math.max(0, Math.min(1, rawConf > 1 ? rawConf / 100 : rawConf))
+        : 0.75;
+      const c = normConf > 0 ? normConf : 0.75;
+
+      const isStale = label === 'Stale' || label === 'NeedsRecheck' || Boolean(f?.community?.recheckRecommended);
+      let freshness = 0.7;
+      if (isStale) {
+        freshness = 0.65;
+      } else if (f?.verifiedAt) {
+        const verifiedMs = Date.parse(String(f.verifiedAt));
+        if (Number.isFinite(verifiedMs)) {
+          const ageDays = Math.max(0, (nowMs - verifiedMs) / (1000 * 60 * 60 * 24));
+          freshness = ageDays <= 180 ? 1.0 : ageDays <= 365 ? 0.85 : 0.65;
+        }
+      }
+
+      const communityFactor =
+        label === 'Reinforced'
+          ? 1.1
+          : label === 'ConflictReported'
+          ? 0.5
+          : label === 'CommunityUnderReview'
+          ? 0.7
+          : 1.0;
+
+      trust = Math.min(1, c * freshness * communityFactor);
+    }
+
+    const slot = byType[rawType];
+    slot.status = moreRestrictiveStatus(slot.status, effectiveStatus);
+    slot.trust = Math.max(slot.trust, trust);
+    slot.hasConflict = slot.hasConflict || conflict;
+  }
+
+  const door = byType.EntranceDoor.status;
+  const ramp = byType.Ramp.status;
+  const elevator = byType.Elevator.status;
+  const restroom = byType.AccessibleRestroom.status;
+
+  let accessLevel: 0 | 1 | 2 | 3 = 1;
+  let accessFlags = anyConflict ? 1 : 0;
+
+  if (door === 'Unknown' && ramp === 'Unknown' && elevator === 'Unknown' && restroom === 'Unknown') {
+    accessLevel = 0;
+    accessFlags |= 2;
+  } else if (door === 'NotAvailable' || ramp === 'NotAvailable') {
+    accessLevel = 3;
+  } else if (door === 'Limited' || ramp === 'Limited') {
+    accessLevel = 2;
+  } else if (door !== 'Available' || ramp !== 'Available') {
+    accessLevel = 0;
+    accessFlags |= 2;
+  } else if (
+    elevator === 'Limited' ||
+    elevator === 'NotAvailable' ||
+    restroom === 'Limited' ||
+    restroom === 'NotAvailable'
+  ) {
+    accessLevel = 2;
+  } else {
+    accessLevel = 1;
+  }
+
+  let weightedTrust = 0;
+  for (const key of Object.keys(FEATURE_CONFIDENCE_WEIGHTS) as Array<keyof typeof FEATURE_CONFIDENCE_WEIGHTS>) {
+    weightedTrust += FEATURE_CONFIDENCE_WEIGHTS[key] * byType[key].trust;
+  }
+
+  return {
+    accessLevel,
+    accessFlags,
+    dataConfidence: Math.round(weightedTrust * 100),
+  };
+}
+
+function mapPlaceDto(p: any, _defaultScoreOnHasData = 80): PlaceDto {
   const featuresList = Array.isArray(p.features) ? p.features : [];
   const hasRealAccessibility = Boolean(p.hasAccessibilityData || featuresList.length > 0);
   const useMockAccessibility = !hasRealAccessibility && ENABLE_MOCK_ACCESSIBILITY;
@@ -69,6 +211,20 @@ function mapPlaceDto(p: any): PlaceDto {
       }
     }
   }
+
+  const computedMetrics = featuresList.length > 0 ? computeAccessibilityMetrics(featuresList) : null;
+  const accessLevel: 0 | 1 | 2 | 3 | undefined =
+    computedMetrics != null
+      ? computedMetrics.accessLevel
+      : typeof p.accessLevel === 'number'
+      ? (p.accessLevel as 0 | 1 | 2 | 3)
+      : undefined;
+  const accessFlags =
+    computedMetrics != null
+      ? computedMetrics.accessFlags
+      : typeof p.accessFlags === 'number'
+      ? p.accessFlags
+      : undefined;
 
   const hasFeature = (typeStr: string) =>
     featuresList.some(
@@ -122,14 +278,14 @@ function mapPlaceDto(p: any): PlaceDto {
   }
 
   const rawScore =
-    typeof p.accessibilityScore === 'number'
+    computedMetrics != null
+      ? computedMetrics.dataConfidence
+      : typeof p.accessibilityScore === 'number'
       ? p.accessibilityScore
       : typeof p.accessibility_score === 'number'
       ? p.accessibility_score
-      : computedFeatureScore !== null
-      ? computedFeatureScore
-      : statusDerivedScore !== null
-      ? statusDerivedScore
+      : hasRealAccessibility
+      ? 0
       : useMockAccessibility
       ? mockScore
       : -1;
@@ -155,6 +311,8 @@ function mapPlaceDto(p: any): PlaceDto {
     has_accessible_restroom: hasRestroom,
     door_width_ok: hasDoor,
     accessibility_score: rawScore,
+    access_level: accessLevel,
+    access_flags: accessFlags,
     accessibility_note: p.accessibilityNote ?? p.accessibility_note ?? featuresList[0]?.qcvnSummaryText ?? null,
     floor_level: p.floorLevel ?? p.floor_level ?? null,
     building_id: p.buildingId ?? p.building_id ?? null,
@@ -168,7 +326,10 @@ function mapPlaceDto(p: any): PlaceDto {
     review_count: Number(
       p.reviewCount ?? p.review_count ?? p.confirmationsCount ?? p.evidenceCount ?? (featuresList.length > 0 ? featuresList.length : 0)
     ),
-    report_count: Number(p.reportCount ?? p.report_count ?? p.activeDisputeCount ?? p.disputeCount ?? 0),
+    report_count: Math.max(
+      Number(p.reportCount ?? p.report_count ?? p.activeDisputeCount ?? p.disputeCount ?? 0),
+      accessFlags != null && (accessFlags & 1) !== 0 ? 1 : 0
+    ),
     matching_label: (p.label ?? null) as DiscoveryMatchingLabel,
     matching_degraded: Boolean(p.degraded),
     matched_scope_ids: Array.isArray(p.matchedScopeIds) ? p.matchedScopeIds.map(String) : undefined,
@@ -349,7 +510,14 @@ export function mergePlaceMetadata(existing: PlaceDto | undefined, updated: Plac
     phone: updated.phone ?? existing.phone,
     website: updated.website ?? existing.website,
     opening_hours: updated.opening_hours ?? existing.opening_hours,
-    accessibility_score: Math.max(existing.accessibility_score, updated.accessibility_score),
+    accessibility_score:
+      updated.published_feature_statuses != null
+        ? updated.accessibility_score
+        : existing.accessibility_score > 0
+        ? existing.accessibility_score
+        : updated.accessibility_score,
+    access_level: updated.access_level !== undefined ? updated.access_level : existing.access_level,
+    access_flags: updated.access_flags !== undefined ? updated.access_flags : existing.access_flags,
     accessibility_note: updated.accessibility_note ?? existing.accessibility_note,
     has_ramp: existing.has_ramp || updated.has_ramp,
     has_elevator: existing.has_elevator || updated.has_elevator,
@@ -449,7 +617,7 @@ export async function fetchPlacesInBBox(
     }
     if (includeUnratedSearch) {
       requests.push(
-        collectBBoxItems(bbox, SEARCH_PAGE_LIMIT, fetchSearchPage, 3, emitUnratedSearchBatch, options?.signal)
+        collectBBoxItems(bbox, SEARCH_PAGE_LIMIT, fetchSearchPage, 5, emitUnratedSearchBatch, options?.signal)
       );
     }
 

@@ -892,9 +892,14 @@ export const MapView = memo(forwardRef<MapViewHandle, MapViewProps>(function Map
   }
 
   const selectedScore = selectedPlace ? Number(selectedPlace.accessibility_score) : -1;
-  const isSelectedRated = !isNaN(selectedScore) && selectedScore >= 0;
+  const selectedAccessLevel = selectedPlace?.access_level;
   let selectedAccentColor = '#006874';
-  if (isSelectedRated) {
+  if (typeof selectedAccessLevel === 'number') {
+    if (selectedAccessLevel === 1) selectedAccentColor = '#10b981';
+    else if (selectedAccessLevel === 2) selectedAccentColor = '#f59e0b';
+    else if (selectedAccessLevel === 3) selectedAccentColor = '#ef4444';
+    else selectedAccentColor = '#94a3b8';
+  } else if (!isNaN(selectedScore) && selectedScore >= 0) {
     const norm = selectedScore > 5 ? selectedScore / 100 : selectedScore > 1 ? selectedScore / 5 : selectedScore;
     if (norm >= 0.7) selectedAccentColor = '#10b981';
     else if (norm >= 0.4) selectedAccentColor = '#f59e0b';

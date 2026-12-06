@@ -88,15 +88,17 @@ export function AccessibilitySummary({
   const communityBoost = hasConflict ? 0 : Math.min(15, effectiveConfirmations * 3);
   const effectiveTrust =
     hasAiConfidence && clampedTrust > 0 ? Math.min(99, clampedTrust + communityBoost) : clampedTrust;
+  const rawConfidenceLabel =
+    effectiveTrust >= 75 ? 'Cao' : effectiveTrust >= 50 ? 'Trung bình' : 'Thấp';
   const confidenceLevelLabel =
-    effectiveTrust >= 80 ? 'Cao' : effectiveTrust >= 60 ? 'Trung bình' : 'Cần kiểm chứng';
+    hasConflict && rawConfidenceLabel === 'Cao' ? 'Trung bình' : rawConfidenceLabel;
   const confidenceBarColor = hasConflict
     ? '#BE123C'
-    : effectiveTrust >= 80
+    : effectiveTrust >= 75
     ? '#007D78'
-    : effectiveTrust >= 60
-    ? '#0F766E'
-    : '#B45309';
+    : effectiveTrust >= 50
+    ? '#B45309'
+    : '#BE123C';
   const surveyedCount = features.filter((f) => f.publishedStatus !== 'Unknown').length;
   const limitedCount = features.filter(
     (f) => f.publishedStatus === 'Limited' || f.verificationLevel === 'limited'
