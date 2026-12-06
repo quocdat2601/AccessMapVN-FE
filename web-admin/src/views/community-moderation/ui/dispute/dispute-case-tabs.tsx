@@ -128,6 +128,31 @@ export function DisputeCaseTabs({
     [reports, data.votes],
   );
 
+  const isResolved = data.status === "ResolvedBaseline" || data.status === "ResolvedUpdated";
+  const originalMedia = useMemo(() => {
+    const baseline =
+      data.baselineMedia && data.baselineMedia.length > 0
+        ? data.baselineMedia
+        : (data.submissionMedia ?? []);
+    if (baseline.length > 0) {
+      return baseline.map((m, idx) => ({
+        mediaId: m.mediaId,
+        url: m.url ?? "",
+        isVideo: m.mediaType === "Video",
+        label: m.mediaType === "Video" ? `Video gốc #${idx + 1}` : `Ảnh gốc #${idx + 1}`,
+      }));
+    }
+    if (!isResolved && publicMedia.length > 0) {
+      return publicMedia.map((m, idx) => ({
+        mediaId: m.mediaId,
+        url: m.url,
+        isVideo: m.isVideo,
+        label: m.label || `Ảnh gốc #${idx + 1}`,
+      }));
+    }
+    return [];
+  }, [data.baselineMedia, data.submissionMedia, isResolved, publicMedia]);
+
   const tabs: Array<{ key: TabKey; label: string; count: number; icon: typeof Camera }> = [
     { key: "overview", label: "Đối chiếu bằng chứng", count: cards.length, icon: Scale },
     { key: "history", label: "Lịch sử xử lý", count: data.decisions.length, icon: Clock3 },
@@ -183,91 +208,49 @@ export function DisputeCaseTabs({
           {activeTab === "overview" && (
             <div className="space-y-5">
               <section className="space-y-2.5">
-                <h2 className="flex items-center gap-1.5 text-sm font-bold text-slate-900">
-                  <Camera className="size-4 text-teal-700" /> Minh chứng của phiên bản bị tranh chấp
-                </h2>
-                {data.baselineMedia == null ? (
-                  <div className="space-y-2">
-                    <p className="text-xs text-slate-500">Chưa xác minh được danh sách minh chứng gốc riêng cho hạng mục này.</p>
-                    {data.submissionMedia && data.submissionMedia.length > 0 && (
-                      <details className="rounded-xl border border-amber-200 bg-amber-50/50 p-3">
-                        <summary className="cursor-pointer text-xs font-semibold text-amber-900">
-                          Ảnh từ hồ sơ gốc đa hạng mục (chưa gắn riêng cho hạng mục này) ({data.submissionMedia.length})
-                        </summary>
-                        <div className="mt-2.5 grid gap-2 sm:grid-cols-2">
-                          {data.submissionMedia.map((media, index) => (
-                            <div key={media.mediaId} className="overflow-hidden rounded-xl border border-amber-200 bg-white">
-                              {media.url ? media.mediaType === "Video" ? (
-                                <video controls playsInline preload="metadata" src={media.url} className="h-48 w-full bg-black object-contain" />
-                              ) : (
-                                <button type="button" className="block w-full" onClick={() => onPreviewMedia({ url: media.url!, title: `Ảnh hồ sơ gốc đa hạng mục ${index + 1}`, isVideo: false })}>
-                                  <img src={media.url} alt={`Ảnh hồ sơ gốc đa hạng mục ${index + 1}`} className="h-48 w-full object-contain" />
-                                </button>
-                              ) : <p className="p-3 text-xs text-slate-500">Ảnh hồ sơ gốc {index + 1} hiện không thể truy cập.</p>}
-                            </div>
-                          ))}
-                        </div>
-                      </details>
-                    )}
-                  </div>
-                ) : data.baselineMedia.length === 0 ? (
-                  <p className="text-xs text-slate-500">Phiên bản gốc không có minh chứng hiển thị.</p>
-                ) : (
-                  <div className="grid gap-2 sm:grid-cols-2">
-                    {data.baselineMedia.map((media, index) => (
-                      <div key={media.mediaId} className="overflow-hidden rounded-xl border border-slate-200">
-                        {media.url ? media.mediaType === "Video" ? (
-                          <video controls playsInline preload="metadata" src={media.url} className="h-48 w-full bg-black object-contain" />
-                        ) : (
-                          <button type="button" className="block w-full" onClick={() => onPreviewMedia({ url: media.url!, title: `Minh chứng gốc ${index + 1}`, isVideo: false })}>
-                            <img src={media.url} alt={`Minh chứng gốc ${index + 1}`} className="h-48 w-full object-contain" />
-                          </button>
-                        ) : <p className="p-3 text-xs text-slate-500">Minh chứng gốc {index + 1} hiện không thể truy cập.</p>}
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </section>
-              <section className="space-y-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h2 className="flex items-center gap-1.5 text-sm font-bold text-slate-900">
                     <Camera className="size-4 text-teal-700" />
-                    Minh chứng hiện đang công bố ({publicMedia.length})
+                    Minh chứng gốc của phiên bản bị tranh chấp ({originalMedia.length})
                   </h2>
                   <span className="text-[11px] text-slate-500">
-                    Dữ liệu hiển thị hiện tại, gồm các thay đổi sau xử lý
+                    Ảnh gốc ban đầu trước khi xử lý tranh chấp
                   </span>
                 </div>
 
-                {publicMediaLoading ? (
+                {originalMedia.length === 0 && !isResolved && publicMediaLoading ? (
                   <p className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-4 text-center text-xs text-slate-500">
-                    Đang tải ảnh đang công bố...
+                    Đang tải ảnh gốc...
                   </p>
-                ) : publicMedia.length === 0 ? (
+                ) : originalMedia.length === 0 ? (
                   <p className="rounded-xl border border-dashed border-slate-200 bg-slate-50 px-3 py-4 text-center text-xs text-slate-500">
-                    Hiện chưa có ảnh nào đang công bố trên bản đồ cho tiện ích này.
+                    Chưa có minh chứng gốc cho phiên bản bị tranh chấp này.
                   </p>
                 ) : (
                   <div
                     className={`grid gap-3 ${
-                      publicMedia.length === 1
+                      originalMedia.length === 1
                         ? "mx-auto w-full max-w-2xl grid-cols-1"
-                        : publicMedia.length === 2
+                        : originalMedia.length === 2
                           ? "grid-cols-1 sm:grid-cols-2"
                           : "grid-cols-2 sm:grid-cols-3"
                     }`}
                   >
-                    {publicMedia.map((item) => (
+                    {originalMedia.map((item) => (
                       <div
                         key={item.mediaId}
-                        className="group overflow-hidden rounded-xl border border-teal-200 bg-teal-50/20 shadow-xs"
+                        className="group overflow-hidden rounded-xl border border-slate-200 bg-slate-50/40 shadow-xs"
                       >
                         <div
                           className={`relative w-full bg-slate-100 ${
-                            publicMedia.length === 1 ? "h-72" : "h-56"
+                            originalMedia.length === 1 ? "h-72" : "h-56"
                           }`}
                         >
-                          {item.isVideo ? (
+                          {!item.url ? (
+                            <div className="flex h-full items-center justify-center p-3 text-center text-xs text-slate-500">
+                              {item.label} hiện không thể truy cập.
+                            </div>
+                          ) : item.isVideo ? (
                             <video
                               controls
                               playsInline
@@ -281,7 +264,7 @@ export function DisputeCaseTabs({
                               onClick={() =>
                                 onPreviewMedia({
                                   url: item.url,
-                                  title: `Ảnh đang công bố · ${item.label}`,
+                                  title: item.label,
                                   isVideo: false,
                                 })
                               }
@@ -299,16 +282,18 @@ export function DisputeCaseTabs({
                             </button>
                           )}
                         </div>
-                        <div className="flex items-center justify-between px-2.5 py-1.5 text-[11px] font-semibold text-teal-900">
+                        <div className="flex items-center justify-between px-2.5 py-1.5 text-[11px] font-semibold text-slate-700">
                           <span className="truncate">{item.label}</span>
-                          <a
-                            href={item.url}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="inline-flex shrink-0 items-center gap-1 text-teal-700 hover:underline"
-                          >
-                            <ExternalLink className="size-3" /> Gốc
-                          </a>
+                          {item.url && (
+                            <a
+                              href={item.url}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex shrink-0 items-center gap-1 text-teal-700 hover:underline"
+                            >
+                              <ExternalLink className="size-3" /> Gốc
+                            </a>
+                          )}
                         </div>
                       </div>
                     ))}

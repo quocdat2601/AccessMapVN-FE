@@ -126,7 +126,7 @@ export function scoreSourceLabel(source: string): string {
 }
 
 export function formatAccuracy(rate: number | null): string {
-  return rate === null ? 'Chưa đủ dữ liệu' : (rate * 100).toFixed(1) + '%';
+  return rate === null ? '0%' : (rate * 100).toFixed(1) + '%';
 }
 
 export function reputationError(error: unknown) {

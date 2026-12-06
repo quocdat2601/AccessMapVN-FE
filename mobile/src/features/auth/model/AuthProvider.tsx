@@ -267,7 +267,7 @@ export function mapAuthErrorMessage(
       case 'INVALID_PASSWORD':
         return 'Mật khẩu cần dài 8–128 ký tự, gồm ít nhất 1 chữ hoa, 1 chữ thường và 1 chữ số.';
       case 'CONTACT_ALREADY_IN_USE':
-        return 'Email hoặc số điện thoại này đã được đăng ký trước đó.';
+        return 'Email này đã được đăng ký trước đó.';
       case 'REGISTRATION_IN_PROGRESS':
         return 'Tài khoản đang hoàn tất xác thực. Vui lòng thử lại sau giây lát.';
       case 'INVALID_OTP':

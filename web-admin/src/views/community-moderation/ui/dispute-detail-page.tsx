@@ -1,19 +1,16 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import {
-  disputeStatusLabels,
-  type DisputeDecisionInput,
-} from "@/entities/community-moderation";
+import { type DisputeDecisionInput } from "@/entities/community-moderation";
 import { useDisputeDetail } from "@/features/community-moderation/model/use-dispute-detail";
 import { usePublicLocationMedia } from "@/features/community-moderation/model/use-public-location-media";
 import { reportMediaOptions } from "@/entities/community-moderation/lib/dispute-evidence";
-import { Card, CardContent, CardHeader, CardTitle } from "@/shared/ui/card";
 import { EmptyState } from "@/shared/ui/empty-state";
 import { Skeleton } from "@/shared/ui/skeleton";
 import { DisputeCaseTabs } from "./dispute/dispute-case-tabs";
 import { DisputeDecisionPanel } from "./dispute/dispute-decision-panel";
 import { DisputeHero } from "./dispute/dispute-hero";
+import { DisputeResolvedSummary } from "./dispute/dispute-resolved-summary";
 import { MediaLightbox, type LightboxMedia } from "./dispute/media-lightbox";
 import type { ReportDraft } from "./dispute/report-verdict-card";
 
@@ -236,14 +233,11 @@ export function DisputeDetailPage({ id }: { id: string }) {
 
         <div className="xl:sticky xl:top-20">
           {resolved ? (
-            <Card className="border-teal-200 bg-teal-50/40">
-              <CardHeader>
-                <CardTitle>Tranh chấp đã hoàn tất</CardTitle>
-              </CardHeader>
-              <CardContent className="text-sm text-slate-700">
-                {disputeStatusLabels[data.status] ?? data.status}
-              </CardContent>
-            </Card>
+            <DisputeResolvedSummary
+              data={data}
+              publicMedia={publicMedia.items}
+              onPreviewMedia={setPreviewMedia}
+            />
           ) : (
             <DisputeDecisionPanel
               data={data}

@@ -65,6 +65,11 @@ export function useDisputeDetail(id: string) {
             status: report.status,
             createdAt: report.createdAt,
             evidence,
+            publishedMediaIds: report.publishedMediaIds,
+            hiddenMediaIds: report.hiddenMediaIds,
+            previousFeatureStatus: report.previousFeatureStatus,
+            newFeatureStatus: report.newFeatureStatus,
+            history: report.history,
           };
         }));
 

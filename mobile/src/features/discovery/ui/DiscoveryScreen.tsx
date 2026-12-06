@@ -157,7 +157,7 @@ export function DiscoveryScreen({
     refresh,
     upsertPlace,
     removePlace,
-  } = useNearbyPlaces(isPrefsHydrated ? bbox : null, discoveryCriteria);
+  } = useNearbyPlaces(isPrefsHydrated ? bbox : null);
 
   const handlePlaceUnavailable = useCallback((id: string) => {
     if (activePlaceId.current === id) {

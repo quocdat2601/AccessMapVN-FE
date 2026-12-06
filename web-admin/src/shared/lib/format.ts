@@ -15,7 +15,7 @@ export const formatPercent = (value: number, fractionDigits = 0) =>
   `${value.toLocaleString("vi-VN", { maximumFractionDigits: fractionDigits })}%`;
 
 export function formatAccuracy(rate: number | null | undefined) {
-  return rate == null || !Number.isFinite(rate) ? "Chưa được đánh giá" : formatPercent(rate * 100, 1);
+  return rate == null || !Number.isFinite(rate) ? "0%" : formatPercent(rate * 100, 1);
 }
 
 function formatTimestamp(formatter: Intl.DateTimeFormat, value: string | Date | null | undefined) {

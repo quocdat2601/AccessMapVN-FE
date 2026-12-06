@@ -622,7 +622,7 @@ export async function fetchPlacesInBBox(
     }
     if (includeUnratedSearch) {
       requests.push(
-        collectBBoxItems(bbox, SEARCH_PAGE_LIMIT, fetchSearchPage, 5, emitUnratedSearchBatch, options?.signal)
+        collectBBoxItems(bbox, SEARCH_PAGE_LIMIT, fetchSearchPage, 2, emitUnratedSearchBatch, options?.signal)
       );
     }
 

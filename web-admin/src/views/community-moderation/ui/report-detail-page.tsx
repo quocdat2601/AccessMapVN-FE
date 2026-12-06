@@ -527,6 +527,22 @@ export function ReportDetailPage({ id }: { id: string }) {
                                   />
                                 </a>
                               )
+                            ) : (item.mediaIds?.length ?? 0) > 0 ? (
+                              <div className="flex h-[240px] flex-col items-center justify-center gap-2 p-4 text-center text-xs text-amber-800 sm:h-[260px]">
+                                <Camera className="size-6 opacity-80" />
+                                <p className="font-semibold">Đang tải lại ảnh minh chứng...</p>
+                                <p className="text-[11px] text-amber-700/80">
+                                  Đã có tệp đính kèm nhưng đường dẫn ảnh chưa sẵn sàng.
+                                </p>
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="secondary"
+                                  onClick={() => detail.reload()}
+                                >
+                                  Tải lại ảnh
+                                </Button>
+                              </div>
                             ) : (
                               <div className="flex h-[240px] flex-col items-center justify-center p-4 text-center text-xs text-amber-700/70 sm:h-[260px]">
                                 <Camera className="mb-1.5 size-6" />

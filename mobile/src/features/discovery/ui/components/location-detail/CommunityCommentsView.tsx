@@ -440,45 +440,48 @@ export function CommunityCommentsView({
         replyToAuthorLabel: replyingTo?.author ?? null,
       };
 
+      const replyRootId = replyingTo?.rootId ?? null;
       onCommentAdded(newReview);
-      if (response.status === 'Approved' && !replyingTo?.rootId && currentFeedKey.current === feedKey) {
+      if (response.status === 'Approved' && !replyRootId && currentFeedKey.current === feedKey) {
         setFeed((previous) => ({
           key: feedKey,
           items: [newReview, ...(previous.key === feedKey ? previous.items.filter((item) => item.id !== newReview.id) : [])],
           nextCursor: previous.key === feedKey ? previous.nextCursor : null,
         }));
       }
-      if (replyingTo?.rootId) {
-        setExpandedReplyGroups((prev) => ({ ...prev, [replyingTo.rootId]: true }));
-      }
-      if (response.status === 'Approved') {
-        try {
-          await loadFeed(null, feed.key === feedKey ? feed.items.length : 20);
-          if (replyingTo?.rootId) await loadReplies(replyingTo.rootId, null, replies[replyingTo.rootId]?.items.length ?? 20);
-        } catch {
-          Alert.alert('Đã gửi nhận xét', 'Không thể tải lại danh sách. Vui lòng thử lại.');
-        }
-        if (filter === 'newest' || filter === 'mine') {
-          try {
-            await onRefreshComments?.();
-          } catch {
-            Alert.alert('Đã gửi nhận xét', 'Không thể cập nhật phần xem trước nhận xét. Vui lòng thử lại ở phần xem trước.');
+      if (replyRootId) {
+        if (response.status === 'Approved') {
+          setReplies((previous) => {
+            const currentGroup = previous[replyRootId];
+            const prevItems = currentGroup?.items ?? [];
+            const filtered = prevItems.filter((item) => item.id !== newReview.id);
+            return {
+              ...previous,
+              [replyRootId]: {
+                items: [...filtered, newReview],
+                nextCursor: currentGroup?.nextCursor ?? null,
+              },
+            };
+          });
+          if (currentFeedKey.current === feedKey) {
+            setFeed((previous) =>
+              previous.key === feedKey
+                ? {
+                    ...previous,
+                    items: previous.items.map((item) =>
+                      item.id === replyRootId
+                        ? { ...item, replyCount: (item.replyCount ?? 0) + 1 }
+                        : item
+                    ),
+                  }
+                : previous
+            );
           }
         }
+        setExpandedReplyGroups((prev) => ({ ...prev, [replyRootId]: true }));
       }
+
       setReplyingTo(null);
-
-      try {
-        const rawTimestamps = await AsyncStorage.getItem(rateLimitStorageKey);
-        const now = Date.now();
-        const oneHourAgo = now - 60 * 60 * 1000;
-        const recentTimestamps: number[] = rawTimestamps
-          ? JSON.parse(rawTimestamps).filter((ts: number) => ts > oneHourAgo)
-          : [];
-        recentTimestamps.push(now);
-        await AsyncStorage.setItem(rateLimitStorageKey, JSON.stringify(recentTimestamps));
-      } catch {}
-
       setCommentBody('');
       setCensorConfirm(null);
       setSuccessBanner(
@@ -488,6 +491,35 @@ export function CommunityCommentsView({
           ? 'Đã đăng nhận xét với từ vi phạm được che ***. Hệ thống đã ghi nhận báo cáo tự động gửi Quản trị viên.'
           : 'Đã đăng nhận xét thành công! Nhận xét đã hiển thị công khai và có thể chỉnh sửa trong 60 phút.'
       );
+      setSubmitting(false);
+
+      if (response.status === 'Approved') {
+        const bgTasks: Array<Promise<unknown>> = [
+          loadFeed(null, feed.key === feedKey ? Math.max(feed.items.length, 20) : 20),
+        ];
+        if (replyRootId) {
+          bgTasks.push(
+            loadReplies(replyRootId, null, Math.max(replies[replyRootId]?.items.length ?? 0, 20))
+          );
+        }
+        if (filter === 'newest' || filter === 'mine') {
+          if (onRefreshComments) bgTasks.push(onRefreshComments());
+        }
+        void Promise.allSettled(bgTasks);
+      }
+
+      void (async () => {
+        try {
+          const rawTimestamps = await AsyncStorage.getItem(rateLimitStorageKey);
+          const now = Date.now();
+          const oneHourAgo = now - 60 * 60 * 1000;
+          const recentTimestamps: number[] = rawTimestamps
+            ? JSON.parse(rawTimestamps).filter((ts: number) => ts > oneHourAgo)
+            : [];
+          recentTimestamps.push(now);
+          await AsyncStorage.setItem(rateLimitStorageKey, JSON.stringify(recentTimestamps));
+        } catch {}
+      })();
     } catch (error) {
       if (
         error instanceof AuthenticationRequiredError ||

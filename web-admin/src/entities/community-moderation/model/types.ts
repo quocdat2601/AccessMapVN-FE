@@ -143,6 +143,11 @@ export interface DisputeRelatedReport {
   status: ReportStatus;
   createdAt: string;
   evidence: ReportEvidence[];
+  publishedMediaIds?: string[];
+  hiddenMediaIds?: string[];
+  previousFeatureStatus?: string;
+  newFeatureStatus?: string;
+  history?: ReportHistoryEntry[];
 }
 
 export interface DisputeDecisionRecord {

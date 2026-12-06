@@ -2,6 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   fetchPlacesInBBox,
+  fetchPublicPlaceById,
   mergePlaceMetadata,
   type BoundingBox,
   type DiscoveryCriteriaPayload,
@@ -131,15 +132,21 @@ export function useNearbyPlaces(
   const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const retryCountRef = useRef<number>(0);
   const needsRevalidationRef = useRef(true);
+  const hydratedDetailIdsRef = useRef<Set<string>>(new Set());
+  const isMountedRef = useRef(true);
   const fetchPlacesRef = useRef<
     ((box: BoundingBox, criteria: DiscoveryCriteriaPayload | undefined, key: string, clearBeforeMerge: boolean, replaceOnSuccess?: boolean) => Promise<void>) | null
   >(null);
 
-  useEffect(() => () => {
-    fetchSeqRef.current++;
-    abortControllerRef.current?.abort();
-    abortControllerRef.current = null;
-    if (retryTimerRef.current) clearTimeout(retryTimerRef.current);
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+      fetchSeqRef.current++;
+      abortControllerRef.current?.abort();
+      abortControllerRef.current = null;
+      if (retryTimerRef.current) clearTimeout(retryTimerRef.current);
+    };
   }, []);
 
   const ensureCache = useCallback((key: string): Map<string, PlaceDto> => {
@@ -149,6 +156,47 @@ export function useNearbyPlaces(
     }
     return cacheRef.current;
   }, []);
+
+  const hydrateRatedPlaces = useCallback(
+    (cache: Map<string, PlaceDto>, key: string, incoming: PlaceDto[]) => {
+      const toHydrate = incoming.filter((p) => {
+        if (!p?.id || hydratedDetailIdsRef.current.has(p.id)) return false;
+        const hasData = (p.access_level != null && p.access_level > 0) || p.accessibility_score >= 0;
+        return hasData && !p.published_feature_statuses;
+      });
+      if (toHydrate.length === 0) return;
+
+      toHydrate.forEach((p) => hydratedDetailIdsRef.current.add(p.id));
+
+      void (async () => {
+        const BATCH_SIZE = 4;
+        for (let i = 0; i < toHydrate.length; i += BATCH_SIZE) {
+          if (!isMountedRef.current) return;
+          const chunk = toHydrate.slice(i, i + BATCH_SIZE);
+          const settled = await Promise.allSettled(
+            chunk.map((item) => fetchPublicPlaceById(item.id))
+          );
+          if (!isMountedRef.current) return;
+
+          const hydrated: PlaceDto[] = [];
+          for (const res of settled) {
+            if (res.status === 'fulfilled' && res.value) {
+              hydrated.push(res.value);
+            }
+          }
+          if (hydrated.length > 0) {
+            hydrated.forEach((p) => cache.set(p.id, mergePlaceDto(cache.get(p.id), p)));
+            upsertAllLoadedPool(hydrated);
+            const nextPlaces = Array.from(cache.values());
+            warmPlacesByCriteria.set(key, nextPlaces);
+            setPlaces(nextPlaces);
+            saveDiskCache(key, nextPlaces);
+          }
+        }
+      })();
+    },
+    []
+  );
 
   const commitCacheResults = useCallback(
     (cache: Map<string, PlaceDto>, key: string, incoming: PlaceDto[]) => {
@@ -161,8 +209,9 @@ export function useNearbyPlaces(
       warmPlacesByCriteria.set(key, nextPlaces);
       setPlaces(nextPlaces);
       saveDiskCache(key, nextPlaces);
+      hydrateRatedPlaces(cache, key, nextPlaces);
     },
-    []
+    [hydrateRatedPlaces]
   );
 
   const selectedPlace = places.find((p) => p.id === selectedId) ?? null;

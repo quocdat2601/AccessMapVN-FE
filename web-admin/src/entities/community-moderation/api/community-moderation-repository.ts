@@ -250,6 +250,38 @@ function normalizeMediaList(list: unknown) {
     : null;
 }
 
+async function resolveAdminMediaUrlWithRetry(
+  mediaId: string,
+  signal?: AbortSignal,
+): Promise<string> {
+  const retryDelays = [350, 800];
+  for (let attempt = 0; attempt <= retryDelays.length; attempt++) {
+    if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
+    try {
+      const { data } = await apiRequest<{ url?: string }>(
+        `/api/v1/admin/media/${encodeURIComponent(mediaId)}/url`,
+        { signal },
+      );
+      if (data?.url) return data.url;
+    } catch (error) {
+      if (signal?.aborted || (error instanceof DOMException && error.name === "AbortError")) {
+        throw error;
+      }
+      if (attempt >= retryDelays.length) return "";
+    }
+    if (attempt < retryDelays.length) {
+      await new Promise<void>((resolve) => {
+        const timer = setTimeout(resolve, retryDelays[attempt]);
+        signal?.addEventListener("abort", () => {
+          clearTimeout(timer);
+          resolve();
+        }, { once: true });
+      });
+    }
+  }
+  return "";
+}
+
 async function resolveAdminMediaUrls(
   items: { mediaId: string; mediaType: string; url?: string }[] | null | undefined,
   signal?: AbortSignal,
@@ -257,16 +289,8 @@ async function resolveAdminMediaUrls(
   if (!items) return null;
   return Promise.all(
     items.map(async (item) => {
-      try {
-        const { data } = await apiRequest<{ url: string }>(
-          `/api/v1/admin/media/${encodeURIComponent(item.mediaId)}/url`,
-          { signal },
-        );
-        return { ...item, url: data.url };
-      } catch (error) {
-        if (signal?.aborted) throw error;
-        return item;
-      }
+      const url = await resolveAdminMediaUrlWithRetry(item.mediaId, signal);
+      return url ? { ...item, url } : item;
     }),
   );
 }
@@ -519,17 +543,8 @@ export const communityModerationRepository = {
       { signal },
     );
     const normalized = normalizeReportDetail(response.data);
-    const resolveMediaUrl = async (mediaId: string) => {
-      try {
-        const res = await apiRequest<{ url?: string }>(
-          `/api/v1/admin/media/${encodeURIComponent(mediaId)}/url`,
-          { signal },
-        );
-        return res.data?.url ?? "";
-      } catch {
-        return "";
-      }
-    };
+    const resolveMediaUrl = (mediaId: string) =>
+      resolveAdminMediaUrlWithRetry(mediaId, signal);
     const [evidenceWithUrls, currentMediaWithUrls] = await Promise.all([
       Promise.all(
         normalized.evidence.map(async (ev) => {
