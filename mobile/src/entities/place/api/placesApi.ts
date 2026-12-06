@@ -154,7 +154,7 @@ export function computeAccessibilityMetrics(
   } else if (door === 'Limited' || ramp === 'Limited') {
     accessLevel = 2;
   } else if (door !== 'Available' || ramp !== 'Available') {
-    accessLevel = 0;
+    accessLevel = 2;
     accessFlags |= 2;
   } else if (
     elevator === 'Limited' ||
