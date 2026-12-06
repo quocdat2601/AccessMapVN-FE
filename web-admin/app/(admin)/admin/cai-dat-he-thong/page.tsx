@@ -2,27 +2,22 @@
 
 import { useEffect, useState } from "react";
 import {
-  Activity,
   Settings2,
   Save,
   RotateCcw,
-  RefreshCw,
   CheckCircle2,
   MapPin,
-  Clock,
   Sparkles,
-  Info,
-  ShieldCheck,
   ShieldAlert,
   Plus,
   X,
 } from "lucide-react";
-import { apiRequest, getStoredPortalAuth } from "@/shared/api/api-client";
+import { apiRequest } from "@/shared/api/api-client";
 import {
   communityModerationRepository,
   type CommentModerationPolicy,
 } from "@/entities/community-moderation";
-import { formatVietnamTime } from "@/shared/lib/format";
+import { formatPercent } from "@/shared/lib/format";
 import { Badge } from "@/shared/ui/badge";
 import { Button } from "@/shared/ui/button";
 import {
@@ -35,25 +30,15 @@ import {
 
 interface SystemSettings {
   gpsProximityThresholdMeters: number;
-  autoVerifyScoreThreshold: number;
-  needsSupplementScoreThreshold: number;
-  baselineObservationWindowDays: number;
-  reviewSlaMinutes: number;
   minVideoDurationSeconds: number;
   maxVideoDurationSeconds: number;
-  enableAutoVerify: boolean;
   enableStrictGpsCheck: boolean;
 }
 
 const DEFAULT_SETTINGS: SystemSettings = {
   gpsProximityThresholdMeters: 50,
-  autoVerifyScoreThreshold: 80,
-  needsSupplementScoreThreshold: 60,
-  baselineObservationWindowDays: 90,
-  reviewSlaMinutes: 120,
   minVideoDurationSeconds: 5,
   maxVideoDurationSeconds: 10,
-  enableAutoVerify: true,
   enableStrictGpsCheck: true,
 };
 
@@ -74,18 +59,8 @@ export default function SystemSettingsPage() {
     return DEFAULT_SETTINGS;
   });
   const [savedSuccess, setSavedSuccess] = useState(false);
-  const [healthState, setHealthState] = useState<{
-    backend: "checking" | "online" | "offline";
-    ai: "checking" | "online" | "offline";
-    portalAuthActive: boolean;
-    checkedAt: string | null;
-  }>({
-    backend: "checking",
-    ai: "checking",
-    portalAuthActive: false,
-    checkedAt: null,
-  });
-  const [healthReload, setHealthReload] = useState(0);
+  const [policy, setPolicy] = useState<PolicyReference | null>(null);
+  const [policyUnavailable, setPolicyUnavailable] = useState(false);
 
   // Comment Moderation & Banned Keywords Policy (persisted in PostgreSQL)
   const [commentPolicy, setCommentPolicy] = useState<CommentModerationPolicy>({
@@ -111,37 +86,12 @@ export default function SystemSettingsPage() {
   }, []);
 
   useEffect(() => {
-    let cancelled = false;
-    async function checkServices() {
-      const aiBaseUrl = (
-        process.env.NEXT_PUBLIC_AI_SERVICE_URL ?? "http://localhost:8000"
-      ).replace(/\/$/, "");
-      const portalActive = Boolean(getStoredPortalAuth()?.accessToken);
-
-      const [backendResult, aiResult] = await Promise.all([
-        apiRequest("/api/v1/admin/dashboard?range=7d")
-          .then(() => "online" as const)
-          .catch(() => "offline" as const),
-        fetch(`${aiBaseUrl}/health`)
-          .then((res) => (res.ok ? ("online" as const) : ("offline" as const)))
-          .catch(() => "offline" as const),
-      ]);
-
-      if (!cancelled) {
-        setHealthState({
-          backend: backendResult,
-          ai: aiResult,
-          portalAuthActive: portalActive,
-          checkedAt: formatVietnamTime(new Date()),
-        });
-      }
-    }
-
-    void checkServices();
-    return () => {
-      cancelled = true;
-    };
-  }, [healthReload]);
+    let active = true;
+    void apiRequest<PolicyReference>("/api/v1/admin/policy-reference")
+      .then(({ data }) => { if (active) setPolicy(data); })
+      .catch(() => { if (active) setPolicyUnavailable(true); });
+    return () => { active = false; };
+  }, []);
 
   const handleSave = async () => {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
@@ -204,8 +154,7 @@ export default function SystemSettingsPage() {
               </h1>
             </div>
             <p className="mt-0.5 text-sm text-slate-500">
-              Quản trị tập trung các ngưỡng tự động hóa AI, bán kính định vị,
-              thời hạn kiểm duyệt và bảo vệ hiện trạng tiếp cận.
+              Xem chính sách đánh giá AI và tính điểm. Quản lý định vị, minh chứng và kiểm duyệt bình luận.
             </p>
           </div>
         </div>
@@ -228,233 +177,37 @@ export default function SystemSettingsPage() {
         <div className="flex items-center gap-3 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm font-medium text-emerald-800 shadow-sm animate-in fade-in duration-200">
           <CheckCircle2 className="size-5 text-emerald-600 shrink-0" />
           <div>
-            <strong>Đã cập nhật cấu hình tham số thành công!</strong> Các tiến
-            trình kiểm duyệt và thuật toán phân luồng AI áp dụng ngay lập tức mà
-            không cần khởi động lại dịch vụ.
+            <strong>Đã cập nhật tuỳ chọn trên trình duyệt này.</strong>
           </div>
         </div>
       )}
 
-      {/* Service Health & Active Policy Banner */}
-      <Card className="shadow-sm border-slate-200">
-        <CardHeader className="flex flex-row items-center justify-between gap-4 pb-3">
-          <div>
-            <div className="flex items-center gap-2 text-teal-700 font-semibold text-sm">
-              <Activity className="size-4" /> Trạng thái kết nối dịch vụ &amp;
-              Chính sách đang áp dụng
-            </div>
-            <CardDescription>
-              Kiểm tra API .NET, dịch vụ kiểm định AI và phiên đăng nhập quản
-              trị.
-              {healthState.checkedAt
-                ? ` Cập nhật lúc ${healthState.checkedAt}.`
-                : ""}
-            </CardDescription>
-          </div>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => {
-              setHealthState((prev) => ({
-                ...prev,
-                backend: "checking",
-                ai: "checking",
-              }));
-              setHealthReload((v) => v + 1);
-            }}
-          >
-            <RefreshCw className="size-3.5" /> Kiểm tra lại
-          </Button>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <div className="grid gap-3 sm:grid-cols-3">
-            <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-slate-600">
-                  API .NET
-                </span>
-                <Badge
-                  variant={
-                    healthState.backend === "online"
-                      ? "teal"
-                      : healthState.backend === "checking"
-                        ? "neutral"
-                        : "red"
-                  }
-                >
-                  {healthState.backend === "online"
-                    ? "Hoạt động"
-                    : healthState.backend === "checking"
-                      ? "Đang kiểm tra"
-                      : "Mất kết nối"}
-                </Badge>
-              </div>
-              <p className="mt-1 font-mono text-[11px] text-slate-500">
-                /api/v1/admin/dashboard
-              </p>
-            </div>
-            <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-slate-600">
-                  Dịch vụ kiểm định AI
-                </span>
-                <Badge
-                  variant={
-                    healthState.ai === "online"
-                      ? "teal"
-                      : healthState.ai === "checking"
-                        ? "neutral"
-                        : "amber"
-                  }
-                >
-                  {healthState.ai === "online"
-                    ? "Hoạt động"
-                    : healthState.ai === "checking"
-                      ? "Đang kiểm tra"
-                      : "Không phản hồi"}
-                </Badge>
-              </div>
-              <p className="mt-1 font-mono text-[11px] text-slate-500">
-                /health · Quét và kiểm định AI
-              </p>
-            </div>
-            <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-slate-600">
-                  Phiên đăng nhập quản trị
-                </span>
-                <Badge
-                  variant={healthState.portalAuthActive ? "teal" : "neutral"}
-                >
-                  {healthState.portalAuthActive
-                    ? "Đã xác thực"
-                    : "Chưa xác thực"}
-                </Badge>
-              </div>
-              <p className="mt-1 font-mono text-[11px] text-slate-500">
-                Bảo vệ phiên và mã CSRF
-              </p>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2 rounded-lg border border-teal-100 bg-teal-50/50 px-3 py-2.5 text-xs text-slate-700">
-            <ShieldCheck className="size-4 text-teal-700 shrink-0" />
-            <span className="font-semibold text-teal-900">
-              Phiên bản chính sách chuẩn:
-            </span>
-            <Badge variant="neutral" className="font-mono">
-              qcvn10-2024-accessmap-v1
-            </Badge>
-            <Badge variant="blue">Chính sách điểm: v3-metrics-3</Badge>
-            <Badge variant="teal">Giới hạn tỷ trọng phiếu: 60%/người</Badge>
-          </div>
-        </CardContent>
-      </Card>
-
       {/* Grid Content */}
       <div className="grid gap-6 md:grid-cols-2">
-        {/* Card 1: Ngưỡng AI & Phân luồng */}
         <Card className="shadow-sm">
           <CardHeader>
             <div className="flex items-center gap-2 text-teal-700 font-semibold text-sm">
-              <Sparkles className="size-4" /> Trọng số & Phân luồng AI
+              <Sparkles className="size-4" /> Kiểm duyệt đóng góp
             </div>
-            <CardTitle className="text-lg">
-              Ngưỡng tự động duyệt đóng góp
-            </CardTitle>
+            <CardTitle className="text-lg">Ngưỡng đánh giá AI</CardTitle>
             <CardDescription>
-              Kiểm soát ngưỡng tự động duyệt, chờ bổ sung và đối chiếu cho hồ sơ
-              gửi từ ứng dụng di động.
+              AI đưa ra khuyến nghị. Kiểm duyệt viên quyết định công bố hoặc từ chối.
             </CardDescription>
           </CardHeader>
-          <CardContent className="space-y-5">
-            <div>
-              <div className="flex justify-between items-center text-sm mb-1.5">
-                <span className="font-medium text-slate-800">
-                  Điểm tự động duyệt
-                </span>
-                <span className="font-bold text-teal-700 font-mono">
-                  ≥ {settings.autoVerifyScoreThreshold}%
-                </span>
-              </div>
-              <input
-                type="range"
-                min="70"
-                max="95"
-                step="5"
-                className="w-full accent-teal-600 cursor-pointer"
-                value={settings.autoVerifyScoreThreshold}
-                onChange={(e) =>
-                  setSettings({
-                    ...settings,
-                    autoVerifyScoreThreshold: Number(e.target.value),
-                  })
-                }
-              />
-              <p className="text-xs text-slate-500 mt-1">
-                Bài đóng góp đạt điểm tổng hợp từ ngưỡng này sẽ tự động xuất bản
-                và tạo sự kiện cộng điểm uy tín và điểm danh vọng
-                (v3-metrics-3).
+          <CardContent className="space-y-4">
+            {policy ? (
+              <>
+                <PolicyThreshold id="ai-high" label="Ngưỡng tin cậy cao" value={policy.ai.highConfidenceAdvisoryThreshold} />
+                <PolicyThreshold id="ai-low" label="Ngưỡng tin cậy thấp" value={policy.ai.lowConfidenceAdvisoryThreshold} />
+                <p className="text-xs text-slate-500">Chỉ xem. Khoảng điều chỉnh trên Admin chưa được hỗ trợ.</p>
+              </>
+            ) : (
+              <p className="text-sm text-slate-500" role="status">
+                {policyUnavailable ? "Không thể tải ngưỡng AI đang áp dụng." : "Đang tải ngưỡng AI…"}
               </p>
-            </div>
-
-            <div className="border-t border-slate-100 pt-4">
-              <div className="flex justify-between items-center text-sm mb-1.5">
-                <span className="font-medium text-slate-800">
-                  Ngưỡng tối thiểu vào hàng đợi kiểm duyệt
-                </span>
-                <span className="font-bold text-amber-700 font-mono">
-                  ≥ {settings.needsSupplementScoreThreshold}%
-                </span>
-              </div>
-              <input
-                type="range"
-                min="40"
-                max="75"
-                step="5"
-                className="w-full accent-amber-600 cursor-pointer"
-                value={settings.needsSupplementScoreThreshold}
-                onChange={(e) =>
-                  setSettings({
-                    ...settings,
-                    needsSupplementScoreThreshold: Number(e.target.value),
-                  })
-                }
-              />
-              <p className="text-xs text-slate-500 mt-1">
-                Dưới {settings.needsSupplementScoreThreshold}%, hồ sơ chuyển
-                sang trạng thái <strong>Chờ bổ sung thông tin</strong>. Khoảng
-                từ {settings.needsSupplementScoreThreshold}% đến{" "}
-                {settings.autoVerifyScoreThreshold}% chuyển vào hàng đợi chờ
-                kiểm duyệt.
-              </p>
-            </div>
-
-            <div className="border-t border-slate-100 pt-4 flex items-center justify-between">
-              <div>
-                <p className="text-sm font-medium text-slate-900">
-                  Bật cơ chế tự động duyệt qua AI
-                </p>
-                <p className="text-xs text-slate-500">
-                  Cho phép hệ thống bỏ qua bước duyệt thủ công khi độ tin cậy
-                  vượt ngưỡng.
-                </p>
-              </div>
-              <input
-                type="checkbox"
-                className="size-5 rounded border-slate-300 text-teal-600 focus:ring-teal-500 cursor-pointer"
-                checked={settings.enableAutoVerify}
-                onChange={(e) =>
-                  setSettings({
-                    ...settings,
-                    enableAutoVerify: e.target.checked,
-                  })
-                }
-              />
-            </div>
+            )}
           </CardContent>
         </Card>
-
         {/* Card 2: Bán kính GPS & Minh chứng */}
         <Card className="shadow-sm">
           <CardHeader>
@@ -559,134 +312,17 @@ export default function SystemSettingsPage() {
           </CardContent>
         </Card>
 
-        {/* Card 3: SLA & Chu kỳ hiện trạng (WF-02) */}
-        <Card className="shadow-sm">
+        <Card className="shadow-sm border-teal-100 bg-teal-50/30 md:col-span-2">
           <CardHeader>
-            <div className="flex items-center gap-2 text-teal-700 font-semibold text-sm">
-              <Clock className="size-4" /> Thời hạn &amp; Chu kỳ dữ liệu
-            </div>
-            <CardTitle className="text-lg">
-              Cam kết xử lý &amp; Tái thẩm tra
-            </CardTitle>
-            <CardDescription>
-              Quy định thời hạn xử lý báo cáo sai lệch và chu kỳ làm mới độ tin
-              cậy của tiện ích tiếp cận.
-            </CardDescription>
+            <CardTitle className="text-lg">Quy tắc tính điểm</CardTitle>
+            <CardDescription>Chính sách WF04{policy ? ` · ${policy.policyVersion}` : ""}</CardDescription>
           </CardHeader>
-          <CardContent className="space-y-4">
-            <div>
-              <label className="block text-sm font-medium text-slate-800 mb-1">
-                Thời gian bảo vệ hiện trạng gốc
-              </label>
-              <div className="flex items-center gap-3">
-                <input
-                  type="number"
-                  min="30"
-                  max="365"
-                  className="h-10 w-36 rounded-lg border border-slate-200 px-3 text-sm font-mono"
-                  value={settings.baselineObservationWindowDays}
-                  onChange={(e) =>
-                    setSettings({
-                      ...settings,
-                      baselineObservationWindowDays: Number(e.target.value),
-                    })
-                  }
-                />
-                <span className="text-sm text-slate-600 font-medium">ngày</span>
-              </div>
-              <p className="text-xs text-slate-500 mt-1">
-                Tiện ích đã xuất bản giữ nguyên độ tin cậy trong{" "}
-                {settings.baselineObservationWindowDays} ngày trước khi cần cộng
-                đồng xác nhận lại.
-              </p>
-            </div>
-
-            <div className="border-t border-slate-100 pt-3">
-              <label className="block text-sm font-medium text-slate-800 mb-1">
-                Thời hạn xử lý báo cáo sai lệch
-              </label>
-              <div className="flex items-center gap-3">
-                <input
-                  type="number"
-                  min="30"
-                  max="720"
-                  step="15"
-                  className="h-10 w-36 rounded-lg border border-slate-200 px-3 text-sm font-mono"
-                  value={settings.reviewSlaMinutes}
-                  onChange={(e) =>
-                    setSettings({
-                      ...settings,
-                      reviewSlaMinutes: Number(e.target.value),
-                    })
-                  }
-                />
-                <span className="text-sm text-slate-600 font-medium">
-                  phút ({Math.round((settings.reviewSlaMinutes / 60) * 10) / 10}{" "}
-                  giờ)
-                </span>
-              </div>
-              <p className="text-xs text-slate-500 mt-1">
-                Hệ thống cảnh báo đỏ trong hàng đợi nếu báo cáo sai lệch chưa
-                được kiểm duyệt viên tiếp nhận sau thời hạn này.
-              </p>
-            </div>
-          </CardContent>
-        </Card>
-
-        {/* Card 4: Tóm tắt Quy chuẩn & Hiệu lực Vận hành */}
-        <Card className="shadow-sm border-teal-100 bg-teal-50/30">
-          <CardHeader>
-            <div className="flex items-center gap-2 text-teal-800 font-semibold text-sm">
-              <Info className="size-4" /> Quy chuẩn &amp; Hiệu lực Vận hành
-            </div>
-            <CardTitle className="text-lg text-teal-950">
-              Tóm tắt chính sách đang áp dụng
-            </CardTitle>
-            <CardDescription>
-              Các ngưỡng kiểm duyệt và tiêu chuẩn kỹ thuật được đồng bộ với ứng
-              dụng di động và dịch vụ AI.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-3 text-sm text-slate-700 leading-relaxed">
-            <div className="grid grid-cols-2 gap-2.5 rounded-xl border border-teal-100 bg-white/80 p-3 text-xs">
-              <div>
-                <p className="text-slate-500">Hàng đợi duyệt</p>
-                <p className="mt-0.5 font-semibold text-slate-900">
-                  {settings.needsSupplementScoreThreshold}% –{" "}
-                  {settings.enableAutoVerify
-                    ? `${settings.autoVerifyScoreThreshold}%`
-                    : "100%"}
-                </p>
-              </div>
-              <div>
-                <p className="text-slate-500">Video minh chứng</p>
-                <p className="mt-0.5 font-semibold text-slate-900">
-                  {settings.minVideoDurationSeconds}–
-                  {settings.maxVideoDurationSeconds} giây
-                </p>
-              </div>
-              <div>
-                <p className="text-slate-500">Chu kỳ tái thẩm tra</p>
-                <p className="mt-0.5 font-semibold text-slate-900">
-                  {settings.baselineObservationWindowDays} ngày
-                </p>
-              </div>
-              <div>
-                <p className="text-slate-500">Thời hạn xử lý</p>
-                <p className="mt-0.5 font-semibold text-slate-900">
-                  {settings.reviewSlaMinutes} phút
-                </p>
-              </div>
-            </div>
-            <p className="text-xs text-slate-600">
-              • <strong>Quy chuẩn QCVN 10:2024/BXD:</strong> Đối chiếu tự động
-              độ dốc ram dốc, chiều rộng cửa thông thủy, buồng vệ sinh tiếp cận
-              và đường dẫn xúc giác.
-            </p>
-            <p className="text-xs text-slate-600">
-              • <strong>Nhật ký kiểm toán:</strong> Mọi thay đổi cấu hình đều
-              được lưu vết kèm thời điểm và tài khoản quản trị viên thực hiện.
-            </p>
+          <CardContent className="space-y-3 text-sm text-slate-700">
+            {policy ? (
+              <ScoringReference scoring={policy.scoring} />
+            ) : (
+              <p role="status">{policyUnavailable ? "Không thể tải chính sách tính điểm." : "Đang tải chính sách tính điểm…"}</p>
+            )}
           </CardContent>
         </Card>
       </div>
@@ -967,5 +603,87 @@ export default function SystemSettingsPage() {
         </CardContent>
       </Card>
     </div>
+  );
+}
+
+type Award = { standingDelta: number; reputationPoints: number };
+
+interface PolicyReference {
+  policyVersion: string;
+  ai: {
+    lowConfidenceAdvisoryThreshold: number;
+    highConfidenceAdvisoryThreshold: number;
+  };
+  scoring: {
+    initialStanding: number;
+    initialReputation: number;
+    firstPublication: Award;
+    enrichment: Award;
+    usefulReport: Award;
+    falseContribution: number;
+    fabrication: number;
+    maliciousReport: number;
+    spam: number;
+    harassment: number;
+    privacyThreat: number;
+    manipulation: number;
+  };
+}
+
+function PolicyThreshold({ id, label, value }: { id: string; label: string; value: number }) {
+  const percent = value * 100;
+  return (
+    <div>
+      <div className="flex justify-between text-sm font-medium text-slate-800">
+        <label htmlFor={id}>{label}</label>
+        <output htmlFor={id}>{formatPercent(percent)}</output>
+      </div>
+      <input id={id} type="range" min={0} max={100} step="any" value={percent}
+        disabled className="w-full cursor-not-allowed accent-teal-700" />
+      <div className="flex justify-between text-xs text-slate-500" aria-hidden="true"><span>0%</span><span>100%</span></div>
+    </div>
+  );
+}
+
+function ScoringReference({ scoring }: { scoring: PolicyReference["scoring"] }) {
+  const rewards = [
+    { label: "Công bố lần đầu một địa điểm chuẩn", award: scoring.firstPublication },
+    { label: "Bổ sung đủ điều kiện cho địa điểm hiện có", award: scoring.enrichment },
+    { label: "Báo cáo sai lệch mới và hữu ích đã được xác minh", award: scoring.usefulReport },
+  ];
+  const deductions = [
+    { label: "Đóng góp sai có thể quy trách nhiệm", amount: scoring.falseContribution },
+    { label: "Cố ý làm giả (thay mức nhẹ hơn)", amount: scoring.fabrication },
+    { label: "Báo cáo ác ý", amount: scoring.maliciousReport },
+    { label: "Thư rác hoặc quảng cáo", amount: scoring.spam },
+    { label: "Quấy rối hoặc thù ghét", amount: scoring.harassment },
+    { label: "Xâm phạm riêng tư hoặc đe dọa", amount: scoring.privacyThreat },
+    { label: "Thao túng có phối hợp", amount: scoring.manipulation },
+  ];
+  return (
+    <>
+      <p>Ban đầu <strong>{scoring.initialStanding}/100 Điểm uy tín</strong> và <strong>{scoring.initialReputation} Điểm danh vọng</strong>.</p>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <div>
+          <p className="font-semibold">Thưởng đủ điều kiện</p>
+          <ul className="space-y-1 text-xs">
+            {rewards.map(({ label, award }) => (
+              <li key={label}>{label} · +{award.standingDelta} Điểm uy tín, +{award.reputationPoints} Điểm danh vọng</li>
+            ))}
+          </ul>
+          <p className="mt-1 text-xs text-slate-500">Áp dụng điều kiện nguồn, chống trùng và chống lặp.</p>
+        </div>
+        <div>
+          <p className="font-semibold">Trừ Điểm uy tín</p>
+          <ul className="space-y-1 text-xs">
+            {deductions.map(({ label, amount }) => <li key={label}>{label} · −{amount}</li>)}
+          </ul>
+        </div>
+      </div>
+      <p className="text-xs"><strong>Độ tin cậy đóng góp</strong> = số đúng ÷ (số đúng + số sai) × 100%.
+        Chỉ tính đánh giá đủ điều kiện đã xử lý. Kết quả chưa đủ căn cứ được loại khỏi mẫu số.
+        Không có nhận định được tính thì hiển thị “Chưa được đánh giá”. Việc công bố hồ sơ độc lập với chỉ số này.
+      </p>
+    </>
   );
 }

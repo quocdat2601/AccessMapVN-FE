@@ -151,6 +151,18 @@ export function useDisputeDetail(id: string) {
         return true;
       } catch (reason) {
         if (reason instanceof ApiError) {
+          const inputErrors: Record<string, string> = {
+            INVALID_DISPUTE_DECISION: "Quyết định hoặc lý do chung chưa hợp lệ. Kiểm tra lại bước xử lý và hồ sơ đính chính.",
+            INVALID_DISPUTE_REPORT_OUTCOMES: "Kết luận từng báo cáo không hợp lệ hoặc bị trùng. Kiểm tra lại báo cáo liên kết.",
+            INVALID_REPORT_OUTCOME: "Kết quả, phân loại hoặc lý do của một báo cáo chưa hợp lệ.",
+            INVALID_DISPUTE_MEDIA_SELECTION: "Danh sách ảnh chọn ẩn hoặc công bố không hợp lệ. Kiểm tra quyền sử dụng và ảnh trùng.",
+            INVALID_REPORT_MEDIA_SELECTION: "Ảnh công bố phải thuộc minh chứng báo cáo và không đồng thời bị ẩn.",
+            INVALID_REPORT_EVIDENCE: "Minh chứng không còn thuộc báo cáo đang xử lý.",
+          };
+          if (reason.code && inputErrors[reason.code]) {
+            setError(inputErrors[reason.code]);
+            return false;
+          }
           if (reason.code === "INVOLVED_DISPUTE_REVIEW_FORBIDDEN" || reason.code === "INVOLVED_REPORT_REVIEW_FORBIDDEN") {
             setError("Không thể xử lý tranh chấp vì tài khoản của bạn có liên quan đến báo cáo, lượt bình chọn, hồ sơ đóng góp hoặc minh chứng. Hãy nhờ quản trị viên khác không liên quan xử lý.");
             return false;

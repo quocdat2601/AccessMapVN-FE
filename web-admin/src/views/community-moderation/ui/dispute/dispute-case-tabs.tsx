@@ -182,15 +182,60 @@ export function DisputeCaseTabs({
         <CardContent className="p-4">
           {activeTab === "overview" && (
             <div className="space-y-5">
-              {/* Khối 1: Ảnh gốc đang công bố trên bản đồ (để Admin đối chiếu trước) */}
+              <section className="space-y-2.5">
+                <h2 className="flex items-center gap-1.5 text-sm font-bold text-slate-900">
+                  <Camera className="size-4 text-teal-700" /> Minh chứng của phiên bản bị tranh chấp
+                </h2>
+                {data.baselineMedia == null ? (
+                  <div className="space-y-2">
+                    <p className="text-xs text-slate-500">Chưa xác minh được danh sách minh chứng gốc riêng cho hạng mục này.</p>
+                    {data.submissionMedia && data.submissionMedia.length > 0 && (
+                      <details className="rounded-xl border border-amber-200 bg-amber-50/50 p-3">
+                        <summary className="cursor-pointer text-xs font-semibold text-amber-900">
+                          Ảnh từ hồ sơ gốc đa hạng mục (chưa gắn riêng cho hạng mục này) ({data.submissionMedia.length})
+                        </summary>
+                        <div className="mt-2.5 grid gap-2 sm:grid-cols-2">
+                          {data.submissionMedia.map((media, index) => (
+                            <div key={media.mediaId} className="overflow-hidden rounded-xl border border-amber-200 bg-white">
+                              {media.url ? media.mediaType === "Video" ? (
+                                <video controls playsInline preload="metadata" src={media.url} className="h-48 w-full bg-black object-contain" />
+                              ) : (
+                                <button type="button" className="block w-full" onClick={() => onPreviewMedia({ url: media.url!, title: `Ảnh hồ sơ gốc đa hạng mục ${index + 1}`, isVideo: false })}>
+                                  <img src={media.url} alt={`Ảnh hồ sơ gốc đa hạng mục ${index + 1}`} className="h-48 w-full object-contain" />
+                                </button>
+                              ) : <p className="p-3 text-xs text-slate-500">Ảnh hồ sơ gốc {index + 1} hiện không thể truy cập.</p>}
+                            </div>
+                          ))}
+                        </div>
+                      </details>
+                    )}
+                  </div>
+                ) : data.baselineMedia.length === 0 ? (
+                  <p className="text-xs text-slate-500">Phiên bản gốc không có minh chứng hiển thị.</p>
+                ) : (
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    {data.baselineMedia.map((media, index) => (
+                      <div key={media.mediaId} className="overflow-hidden rounded-xl border border-slate-200">
+                        {media.url ? media.mediaType === "Video" ? (
+                          <video controls playsInline preload="metadata" src={media.url} className="h-48 w-full bg-black object-contain" />
+                        ) : (
+                          <button type="button" className="block w-full" onClick={() => onPreviewMedia({ url: media.url!, title: `Minh chứng gốc ${index + 1}`, isVideo: false })}>
+                            <img src={media.url} alt={`Minh chứng gốc ${index + 1}`} className="h-48 w-full object-contain" />
+                          </button>
+                        ) : <p className="p-3 text-xs text-slate-500">Minh chứng gốc {index + 1} hiện không thể truy cập.</p>}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </section>
               <section className="space-y-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h2 className="flex items-center gap-1.5 text-sm font-bold text-slate-900">
                     <Camera className="size-4 text-teal-700" />
-                    Ảnh gốc đang công bố trên bản đồ ({publicMedia.length})
+                    Minh chứng hiện đang công bố ({publicMedia.length})
                   </h2>
                   <span className="text-[11px] text-slate-500">
-                    Dùng để đối chiếu xem các báo cáo dưới đây có đúng thực tế hay không
+                    Dữ liệu hiển thị hiện tại, gồm các thay đổi sau xử lý
                   </span>
                 </div>
 

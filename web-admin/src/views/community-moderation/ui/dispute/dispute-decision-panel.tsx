@@ -34,7 +34,7 @@ export function DisputeDecisionPanel({
   reason,
   isMutating,
   cannotCloseReports,
-  incompleteReports,
+  validation,
   onChangePendingAction,
   onChangeUpdatedFeatureStatus,
   onUpdateDraft,
@@ -56,7 +56,7 @@ export function DisputeDecisionPanel({
   reason: string;
   isMutating: boolean;
   cannotCloseReports: boolean;
-  incompleteReports: boolean;
+  validation: string[];
   onChangePendingAction: (value: "RecordPublication" | "ResumeReview" | "") => void;
   onChangeUpdatedFeatureStatus: (value: "" | "Available" | "Limited" | "NotAvailable" | "Unknown") => void;
   onUpdateDraft: (reportId: string, version: number, patch: Partial<ReportDraft>) => void;
@@ -117,7 +117,7 @@ export function DisputeDecisionPanel({
       </CardHeader>
 
       <CardContent>
-        <form className="space-y-4" onSubmit={onSubmit}>
+        <form noValidate className="space-y-4" onSubmit={onSubmit}>
           {correctionPending && (
             <div className="space-y-2 rounded-xl border border-amber-200 bg-amber-50/70 p-3">
               <p className="text-xs font-medium text-amber-900">
@@ -311,14 +311,12 @@ export function DisputeDecisionPanel({
             />
           </section>
 
+          {validation.length > 0 && <ul role="alert" className="list-disc space-y-1 pl-4 text-xs text-red-700">
+            {validation.map((message) => <li key={message}>{message}</li>)}
+          </ul>}
           <Button
             className="w-full"
-            disabled={
-              isMutating ||
-              !decision ||
-              reasonLen < 10 ||
-              (closing && (cannotCloseReports || incompleteReports))
-            }
+            disabled={isMutating}
             type="submit"
           >
             {isMutating

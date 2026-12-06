@@ -58,9 +58,9 @@ export function MetricCard({ metric }: { metric: DashboardMetric }) {
   const badgeValue = metric.trend != null && Number.isFinite(metric.trend)
     ? metric.trend.toLocaleString("vi-VN", numberFormat)
     : null;
-  const showBadge = badgeValue != null && isResolutionMetric && badgeValue !== "0" && badgeValue !== "-0";
+  const showBadge = badgeValue != null && (isOverdue || (isResolutionMetric && badgeValue !== "0" && badgeValue !== "-0"));
   const badgeTitle = isOverdue
-    ? "Tỷ lệ vụ việc quá hạn trong tổng số vụ việc đang chờ xử lý."
+    ? metric.comparison
     : isOnTime
       ? `${metric.comparison}. Giá trị là hiệu giữa tỷ lệ đúng hạn kỳ hiện tại và kỳ liền trước.`
       : metric.comparison;

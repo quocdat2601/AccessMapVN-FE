@@ -11,12 +11,6 @@ import { EmptyState } from "@/shared/ui/empty-state";
 import { Progress } from "@/shared/ui/progress";
 import { Skeleton } from "@/shared/ui/skeleton";
 
-const CONFIGURED_REGIONS = [
-  { id: "hcm-thu-duc-pilot", label: "TP. Thủ Đức (FPT & Vinhomes Grand Park)" },
-  { id: "hcm-quan-1", label: "Quận 1 (Trung tâm TP.HCM)" },
-  { id: "hcm-binh-thanh", label: "Quận Bình Thạnh (Landmark 81)" },
-] as const;
-
 const REGION_LABELS: Record<string, string> = {
   "hcm-thu-duc-pilot": "TP. Thủ Đức (FPT & Vinhomes Grand Park)",
   "hcm-quan-1": "Quận 1 (Trung tâm TP.HCM)",
@@ -113,6 +107,7 @@ interface QualityFeatureChangeCountView {
   floorNumber?: number | null;
   missingCount: number | null;
   scopeKind: string;
+  suppressionKind?: "InsufficientSamples" | "PrivacySuppressed" | null;
 }
 
 interface QualityInsightsResponse {
@@ -132,7 +127,23 @@ export default function CoverageReportsPage() {
   const [insights, setInsights] = useState<QualityInsightsResponse | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [selectedRegion, setSelectedRegion] = useState<string>(CONFIGURED_REGIONS[0].id);
+  const [selectedRegion, setSelectedRegion] = useState("");
+  const [regionIds, setRegionIds] = useState<string[]>([]);
+  const [insightError, setInsightError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    void apiRequest<string[]>("/api/v1/admin/quality-insights/regions")
+      .then(({ data: ids }) => {
+        if (!active) return;
+        setRegionIds(ids);
+        setSelectedRegion(ids.includes("hcm-thu-duc-pilot") ? "hcm-thu-duc-pilot" : ids[0] ?? "");
+      })
+      .catch(() => {
+        if (active) setInsightError("Không thể tải danh mục khu vực đối soát.");
+      });
+    return () => { active = false; };
+  }, []);
   const [reloadToken, setReloadToken] = useState(0);
 
   const triggerReload = useCallback(() => {
@@ -146,13 +157,14 @@ export default function CoverageReportsPage() {
       try {
         const [covRes, insightsRes] = await Promise.all([
           apiRequest<CoverageOverviewResponse>("/api/v1/admin/coverage-reports"),
-          apiRequest<QualityInsightsResponse>(
+          selectedRegion ? apiRequest<QualityInsightsResponse>(
             `/api/v1/admin/quality-insights?regionId=${encodeURIComponent(selectedRegion)}`,
-          ).catch(() => null),
+          ).catch(() => null) : null,
         ]);
         if (!cancelled) {
           setData(covRes.data);
           setInsights(insightsRes?.data ?? null);
+          if (selectedRegion) setInsightError(insightsRes ? null : "Không thể tải dữ liệu đối soát cho khu vực này.");
           setError(null);
         }
       } catch (cause) {
@@ -262,15 +274,15 @@ export default function CoverageReportsPage() {
             </Card>
           </div>
 
-          {insights && (
+          {(insights || insightError || regionIds.length > 0) && (
             <Card>
               <CardHeader className="flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <div>
                   <CardTitle>
-                    Đối soát chất lượng dữ liệu — {REGION_LABELS[insights.regionId] ?? insights.regionId}
+                    Đối soát chất lượng dữ liệu
                   </CardTitle>
                   <CardDescription>
-                    Theo dõi mức độ đầy đủ dữ liệu theo từng hạng mục (ẩn số liệu nhóm có ít hơn {insights.smallCellThreshold} mẫu để bảo vệ riêng tư)
+                    Theo dõi mức độ đầy đủ dữ liệu theo hạng mục và phạm vi.
                   </CardDescription>
                 </div>
                 <select
@@ -279,67 +291,34 @@ export default function CoverageReportsPage() {
                   onChange={(e) => setSelectedRegion(e.target.value)}
                   className="h-9 rounded-lg border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700"
                 >
-                  {CONFIGURED_REGIONS.map((r) => (
-                    <option key={r.id} value={r.id}>
-                      {r.label}
+                  {regionIds.map((id) => (
+                    <option key={id} value={id}>
+                      {REGION_LABELS[id] ?? id}
                     </option>
                   ))}
                 </select>
               </CardHeader>
               <CardContent className="space-y-4">
+                {insightError && <p role="alert" className="text-sm text-rose-700">{insightError}</p>}
+                {insights?.regionId === selectedRegion && <>
                 <div className="flex items-start gap-2 rounded-lg border border-teal-200 bg-teal-50/70 px-3.5 py-2.5 text-xs leading-5 text-teal-900">
                   <Info className="mt-0.5 size-4 shrink-0 text-teal-700" />
                   <span>
-                    Bảng này cho biết hạng mục nào còn thiếu khảo sát thực tế. Các dòng ghi <strong>Chưa đủ {insights.smallCellThreshold} mẫu</strong> là do khu vực đó chưa có đủ {insights.smallCellThreshold} địa điểm/quan sát theo quy tắc bảo mật thống kê trong đặc tả.
+                    Chỉ hiển thị số liệu đáp ứng ngưỡng {insights.smallCellThreshold} mẫu và quy tắc ẩn ô bổ sung. Dấu gạch ngang biểu thị dữ liệu đã ẩn.
                   </span>
                 </div>
 
                 {(() => {
                   const sortedChanges = [...insights.featureChanges].sort(
-                    (a, b) => Number(a.suppressed) - Number(b.suppressed),
+                    (a, b) => a.featureType.localeCompare(b.featureType)
+                      || a.scopeKind.localeCompare(b.scopeKind)
+                      || (a.floorNumber ?? 0) - (b.floorNumber ?? 0),
                   );
-                  const visibleChanges = sortedChanges.filter((f) => !f.suppressed);
-                  const totalPublishedInVisible = visibleChanges.reduce((acc, f) => acc + (f.publishedCount ?? 0), 0);
-                  const totalMissingInVisible = visibleChanges.reduce((acc, f) => acc + (f.missingCount ?? 0), 0);
-                  const visibleReports = insights.reports.filter((r) => !r.suppressed);
-                  const visibleCorrections = insights.corrections.filter((c) => !c.suppressed);
-
+                  if (sortedChanges.length === 0) {
+                    return <p className="text-sm text-slate-500">Chưa có quan sát độ phủ cho khu vực này.</p>;
+                  }
                   return (
                     <>
-                      <div className="grid gap-3 sm:grid-cols-3">
-                        <div className="rounded-lg border border-slate-200 p-3">
-                          <p className="text-xs text-slate-500">Hạng mục đủ ngưỡng thống kê</p>
-                          <p className="mt-1 text-xl font-bold text-slate-900">
-                            {visibleChanges.length} / {insights.featureChanges.length} phạm vi
-                          </p>
-                          <p className="mt-0.5 text-[11px] text-slate-500">
-                            {visibleReports.length > 0
-                              ? `${visibleReports.reduce((acc, r) => acc + (r.count ?? 0), 0)} báo cáo đủ ngưỡng`
-                              : `Các nhóm báo cáo đang < ${insights.smallCellThreshold} mẫu`}
-                          </p>
-                        </div>
-                        <div className="rounded-lg border border-slate-200 p-3">
-                          <p className="text-xs text-slate-500">Đã công bố (nhóm đạt ngưỡng)</p>
-                          <p className="mt-1 text-xl font-bold text-teal-700">
-                            {totalPublishedInVisible} hạng mục
-                          </p>
-                          <p className="mt-0.5 text-[11px] text-slate-500">
-                            {visibleCorrections.length > 0
-                              ? `${visibleCorrections.reduce((acc, c) => acc + (c.count ?? 0), 0)} chỉnh sửa đã duyệt`
-                              : "Chưa phát sinh chỉnh sửa vượt ngưỡng"}
-                          </p>
-                        </div>
-                        <div className="rounded-lg border border-slate-200 p-3">
-                          <p className="text-xs text-slate-500">Cần ưu tiên khảo sát thêm</p>
-                          <p className="mt-1 text-xl font-bold text-amber-600">
-                            {totalMissingInVisible} vị trí
-                          </p>
-                          <p className="mt-0.5 text-[11px] text-slate-500">
-                            Tính trên các phạm vi đã đủ {insights.smallCellThreshold}+ địa điểm
-                          </p>
-                        </div>
-                      </div>
-
                       <div className="overflow-x-auto">
                         <table className="w-full text-left text-sm">
                           <thead>
@@ -356,23 +335,26 @@ export default function CoverageReportsPage() {
                             {sortedChanges.map((item, idx) => (
                               <tr key={`${item.featureType}-${item.scopeKind}-${idx}`} className={item.suppressed ? "opacity-70" : "bg-emerald-50/30"}>
                                 <td className="py-2.5 pr-3 font-medium text-slate-900">
-                                  {FEATURE_LABELS[item.featureType] ?? item.featureType}
+                                  {sortedChanges[idx - 1]?.featureType !== item.featureType && (FEATURE_LABELS[item.featureType] ?? item.featureType)}
                                 </td>
                                 <td className="py-2.5 px-3 text-slate-600">
                                   {SCOPE_LABELS[item.scopeKind] ?? item.scopeKind}
+                                  {item.floorNumber != null && ` · Tầng ${formatNumber(item.floorNumber)}`}
                                 </td>
                                 <td className="py-2.5 px-3 text-right font-semibold text-teal-700">
-                                  {item.suppressed ? "—" : item.publishedCount ?? 0}
+                                  {item.suppressed ? "—" : item.publishedCount ?? "—"}
                                 </td>
                                 <td className="py-2.5 px-3 text-right text-slate-700">
-                                  {item.suppressed ? "—" : item.denominator ?? 0}
+                                  {item.suppressed ? "—" : item.denominator ?? "—"}
                                 </td>
                                 <td className="py-2.5 px-3 text-right font-semibold text-amber-700">
-                                  {item.suppressed ? "—" : item.missingCount ?? 0}
+                                  {item.suppressed ? "—" : item.missingCount ?? "—"}
                                 </td>
                                 <td className="py-2.5 pl-3 text-right">
                                   <Badge variant={item.suppressed ? "neutral" : "teal"}>
-                                    {item.suppressed ? `Chưa đủ ${insights.smallCellThreshold} mẫu` : "Đủ dữ liệu hiển thị"}
+                                    {item.suppressed
+                                      ? (item.suppressionKind === "InsufficientSamples" ? "Chưa đủ mẫu" : "Ẩn để bảo vệ riêng tư")
+                                      : (item.publishedCount === 0 ? "0 công bố trong kỳ" : "Đủ dữ liệu hiển thị")}
                                   </Badge>
                                 </td>
                               </tr>
@@ -383,6 +365,7 @@ export default function CoverageReportsPage() {
                     </>
                   );
                 })()}
+                </>}
               </CardContent>
             </Card>
           )}

@@ -8,9 +8,9 @@ export function BacklogAging({ data }: { data: DistributionItem[] }) {
   const total = data.reduce((sum, item) => sum + item.value, 0);
   return (
     <Card className="h-full">
-      <CardHeader className="p-4 pb-3"><div><CardTitle className="flex items-center gap-2"><Clock3 className="size-4 text-slate-400" />Tuổi tồn đọng</CardTitle><CardDescription>{total} hồ sơ chờ duyệt, tính từ lúc tạo; không bao gồm báo cáo và tranh chấp</CardDescription></div></CardHeader>
+      <CardHeader className="p-4 pb-3"><div><CardTitle className="flex items-center gap-2"><Clock3 className="size-4 text-slate-400" />Thời gian chờ duyệt hồ sơ</CardTitle><CardDescription>{total} hồ sơ đã gửi hoặc chờ kiểm duyệt, tính từ lúc tạo. Quá hạn khi chờ trên 2 giờ.</CardDescription></div></CardHeader>
       <CardContent className="px-4 pb-4 pt-0">
-        <div className="flex h-2.5 overflow-hidden rounded-full bg-slate-100" aria-label="Phân bố tuổi tồn đọng">
+        <div className="flex h-2.5 overflow-hidden rounded-full bg-slate-100" aria-label="Phân bố thời gian chờ duyệt hồ sơ">
           {data.map((item) => <span key={item.label} className={tones[item.tone]} style={{ width: `${item.percentage}%` }} title={`${item.label}: ${item.value} mục`} />)}
         </div>
         <div className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2">

@@ -179,6 +179,8 @@ export interface DisputeDetail extends DisputeQueueItem {
   freshnessFactor?: number;
   relatedReports?: DisputeRelatedReport[];
   linkedReportIds: string[];
+  baselineMedia?: { mediaId: string; mediaType: string; url?: string }[] | null;
+  submissionMedia?: { mediaId: string; mediaType: string; url?: string }[] | null;
 }
 
 export interface DisputeDecisionInput {

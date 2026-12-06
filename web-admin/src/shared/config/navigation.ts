@@ -1,6 +1,5 @@
 import type { LucideIcon } from "lucide-react";
 import {
-  BellRing,
   ChartNoAxesCombined,
   CircleGauge,
   FileCheck2,
@@ -47,7 +46,6 @@ export const navigationGroups: NavigationGroup[] = [
   {
     label: "Hệ thống",
     items: [
-      { label: "Cảnh báo & Sự cố", href: "/admin/canh-bao-su-co", icon: BellRing },
       { label: "Cài đặt hệ thống", href: "/admin/cai-dat-he-thong", icon: Settings2 },
     ],
   },

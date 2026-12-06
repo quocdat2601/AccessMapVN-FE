@@ -9,6 +9,7 @@ import { EmptyState } from "@/shared/ui/empty-state";
 
 const typeMeta: Record<PriorityType, { label: string; icon: typeof FileCheck2; className: string }> = {
   submission: { label: "Đóng góp", icon: FileCheck2, className: "bg-teal-50 text-teal-700" },
+  report: { label: "Báo cáo", icon: FileCheck2, className: "bg-amber-50 text-amber-700" },
   dispute: { label: "Tranh chấp", icon: Gavel, className: "bg-amber-50 text-amber-700" },
   "ai-failure": { label: "AI thất bại", icon: Bot, className: "bg-red-50 text-red-700" },
   "suspicious-user": { label: "Tài khoản", icon: ShieldAlert, className: "bg-violet-50 text-violet-700" },
@@ -25,12 +26,12 @@ export function PriorityList({ items, workflow, isLoading }: { items?: PriorityI
           {items?.length ?? 0} mục hiển thị
         </Badge>
       </CardHeader>
-      <p className="px-4 pt-2 text-[11px] text-slate-500">Chờ phân công và đang xử lý là hồ sơ đóng góp; quá hạn gồm hồ sơ và báo cáo, có thể trùng với các nhóm trên. Danh sách hiển thị tối đa 5 mục.</p>
+      <p className="px-4 pt-2 text-[11px] text-slate-500">Quá hạn áp dụng cho hồ sơ chờ duyệt và báo cáo độc lập chờ xử lý trên 2 giờ. Danh sách hiển thị tối đa 5 mục.</p>
       <CardContent className="p-2">
         {isLoading || !items ? (
           <div className="space-y-2">{Array.from({ length: 4 }).map((_, index) => <Skeleton key={index} className="h-[76px]" />)}</div>
         ) : items.length === 0 ? (
-          <EmptyState title="Không có mục ưu tiên" description="Tất cả yêu cầu khẩn đã được xử lý." />
+          <EmptyState title="Không có mục ưu tiên" description="Không có mục cần xử lý trong danh sách." />
         ) : (
           <div className="divide-y divide-slate-100">
             {items.map((item) => {
@@ -40,7 +41,7 @@ export function PriorityList({ items, workflow, isLoading }: { items?: PriorityI
                 <div key={item.id} className="group flex items-center gap-2.5 rounded-lg px-2 py-2 transition hover:bg-emerald-50/45">
                   <div className={`grid size-8 shrink-0 place-items-center rounded-lg ${meta.className}`}><Icon className="size-4" /></div>
                   <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-1.5"><p className="truncate text-xs font-bold text-slate-900">{item.title}</p><Badge variant={item.priority === "high" ? "red" : "amber"} className="shrink-0 px-1.5 py-0 text-[9px]">{item.priority === "high" ? "Khẩn" : "Chú ý"}</Badge></div>
+                    <div className="flex items-center gap-1.5"><p className="truncate text-xs font-bold text-slate-900">{item.title}</p><Badge variant={item.isOverdue ? "red" : "amber"} className="shrink-0 px-1.5 py-0 text-[9px]">{item.isOverdue ? "Quá hạn" : item.priority === "high" ? "Cần chú ý" : "Cần xử lý"}</Badge></div>
                     <p className="mt-0.5 truncate text-[11px] text-slate-500">{item.context}</p>
                     <p className="mt-0.5 text-[10px] font-medium text-slate-400">{item.waitingTime}</p>
                   </div>
@@ -51,7 +52,6 @@ export function PriorityList({ items, workflow, isLoading }: { items?: PriorityI
             })}
           </div>
         )}
-        {!isLoading && items && items.length > 0 && <div className="border-t border-slate-100 px-2 pt-2"><Link href="/admin/canh-bao-su-co" className="text-[11px] font-semibold text-teal-700 hover:text-teal-800">Xem toàn bộ danh sách ưu tiên →</Link></div>}
       </CardContent>
     </Card>
   );

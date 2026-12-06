@@ -15,7 +15,7 @@ export interface DashboardMetric {
   icon: "inbox" | "clock-alert" | "timer" | "circle-check";
 }
 
-export type PriorityType = "submission" | "dispute" | "ai-failure" | "suspicious-user";
+export type PriorityType = "submission" | "report" | "dispute" | "ai-failure" | "suspicious-user";
 export type PriorityLevel = "high" | "medium";
 
 export interface PriorityItem {
@@ -27,6 +27,7 @@ export interface PriorityItem {
   priority: PriorityLevel;
   actionLabel: string;
   href: string;
+  isOverdue?: boolean;
 }
 
 export interface TrendPoint {
@@ -71,6 +72,7 @@ export interface DashboardSummary {
   resolved: number;
   pendingSubmissions: number;
   pendingDisputes: number;
+  pendingReports?: number;
   locationsPublished: number;
   coverageDistricts: number;
   coverageDistrictsTotal: number;
