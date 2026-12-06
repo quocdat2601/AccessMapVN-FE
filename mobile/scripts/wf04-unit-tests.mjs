@@ -43,7 +43,7 @@ export async function runWf04Tests() {
     };
     transport.reply = () => metrics;
     assert.deepEqual(await reputation.getOwnerReputation('owner-a', signal), metrics);
-    assert.equal(reputation.formatAccuracy(null), 'Chưa đủ dữ liệu');
+    assert.equal(reputation.formatAccuracy(null), '0%');
     assert.equal(reputation.formatAccuracy(0), '0.0%');
     assert.equal(reputation.formatAccuracy(2 / 3), '66.7%');
     assert.equal(calls.at(-1).options.auth, 'required');

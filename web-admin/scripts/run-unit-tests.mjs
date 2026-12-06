@@ -188,9 +188,9 @@ async function runDisputePageRenderTests() {
   const iconsStub = moduleUrl(`
     import React from '${reactUrl}';
     const icon = () => React.createElement('span');
-    export const ArrowLeft = icon, Camera = icon, Check = icon, ChevronDown = icon,
+    export const ArrowLeft = icon, Camera = icon, Check = icon, CheckCircle2 = icon, ChevronDown = icon,
       ChevronUp = icon, Clock3 = icon, Copy = icon, ExternalLink = icon, Eye = icon,
-      EyeOff = icon, MapPin = icon, Maximize2 = icon, MessageSquare = icon, Scale = icon,
+      EyeOff = icon, FileCheck2 = icon, MapPin = icon, Maximize2 = icon, MessageSquare = icon, Scale = icon,
       ShieldCheck = icon, Video = icon, X = icon;
   `);
   const entitiesStub = moduleUrl(`
@@ -233,6 +233,7 @@ async function runDisputePageRenderTests() {
     const mediaPickerUrl = await transpileUrl('src/views/community-moderation/ui/dispute/media-visibility-picker.tsx', { ...reactImports, './media-lightbox': mediaLightboxUrl });
     const reportCardUrl = await transpileUrl('src/views/community-moderation/ui/dispute/report-verdict-card.tsx', reactImports);
     const heroUrl = await transpileUrl('src/views/community-moderation/ui/dispute/dispute-hero.tsx', reactImports);
+    const resolvedSummaryUrl = await transpileUrl('src/views/community-moderation/ui/dispute/dispute-resolved-summary.tsx', { ...reactImports, './media-lightbox': mediaLightboxUrl });
     const tabsUrl = await transpileUrl('src/views/community-moderation/ui/dispute/dispute-case-tabs.tsx', { ...reactImports, './media-lightbox': mediaLightboxUrl });
     const panelUrl = await transpileUrl('src/views/community-moderation/ui/dispute/dispute-decision-panel.tsx', {
       ...reactImports,
@@ -245,6 +246,7 @@ async function runDisputePageRenderTests() {
       './dispute/dispute-case-tabs': tabsUrl,
       './dispute/dispute-decision-panel': panelUrl,
       './dispute/dispute-hero': heroUrl,
+      './dispute/dispute-resolved-summary': resolvedSummaryUrl,
       './dispute/media-lightbox': mediaLightboxUrl,
       './dispute/report-verdict-card': reportCardUrl,
     };

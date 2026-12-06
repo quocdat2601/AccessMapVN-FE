@@ -134,6 +134,7 @@ const hookModule = await loadTs('../src/features/discovery/model/hooks/useNearby
   react,
   '@/entities/place': {
     mergePlaceMetadata: placesApi.mergePlaceMetadata,
+    fetchPublicPlaceById: async () => null,
     fetchPlacesInBBox: () => {
       const response = responses.shift();
       if (!response) throw new Error('Unexpected region request');
