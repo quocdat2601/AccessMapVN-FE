@@ -1,4 +1,4 @@
-import React, { useCallback, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Animated,
   Easing,
@@ -10,8 +10,10 @@ import { useAccessibility } from '@/features/accessibility';
 import { DiscoveryScreen } from '@/features/discovery';
 import { startContributionFlow } from '@/features/contribution';
 import { CommunityScreen } from '@/features/community';
-import { ProfileScreen } from '@/features/auth';
-import { requestFavoriteMapFocus, type SavedFavoritePlace } from '@/features/auth/model/favoritesStorage';
+import { ProfileScreen, useAuth } from '@/features/auth';
+import { fetchUserAccessibilityPreferences } from '@/features/auth/model/AuthProvider';
+import { loadSavedFavorites, requestFavoriteMapFocus, type SavedFavoritePlace } from '@/features/auth/model/favoritesStorage';
+import { prefetchReputationData } from '@/features/auth/model/useReputationRead';
 import { BottomNavBar, type BottomNavTab } from './BottomNavBar';
 
 export type MainNavTab = 'map' | 'community' | 'profile';
@@ -23,10 +25,21 @@ interface MainTabContainerProps {
 export function MainTabContainer({ initialTab = 'map' }: MainTabContainerProps) {
   const router = useRouter();
   const { settings } = useAccessibility();
+  const { user, isGuest } = useAuth();
 
   const [activeTab, setActiveTab] = useState<MainNavTab>(initialTab);
   const [prevTab, setPrevTab] = useState<MainNavTab | null>(null);
   const [isPlaceSelected, setIsPlaceSelected] = useState(false);
+
+  // Prefetch Community & Profile data in the background as soon as app opens or session changes
+  useEffect(() => {
+    const activeUserId = !isGuest ? user?.id : undefined;
+    void prefetchReputationData(activeUserId);
+    if (activeUserId) {
+      void loadSavedFavorites(true).catch(() => {});
+      void fetchUserAccessibilityPreferences().catch(() => {});
+    }
+  }, [isGuest, user?.id]);
 
   const fadeAnim = useRef(new Animated.Value(1)).current;
   const isAnimatingRef = useRef(false);
@@ -127,47 +140,51 @@ export function MainTabContainer({ initialTab = 'map' }: MainTabContainerProps) 
         pointerEvents={showNonMapOverlay ? 'auto' : 'none'}
       >
         <View style={styles.nonMapViewport}>
-          {(activeTab === 'community' || prevTab === 'community') && (
-            <Animated.View
-              style={[
-                styles.screenSlide,
-                activeTab === 'community' && prevTab !== null
+          <Animated.View
+            style={[
+              styles.screenSlide,
+              activeTab !== 'community' && prevTab !== 'community'
+                ? styles.layerHidden
+                : activeTab === 'community' && prevTab !== null
                   ? styles.screenIncoming
                   : styles.screenElevated,
-                { opacity: getTabOpacity('community') },
-              ]}
-              pointerEvents={activeTab === 'community' && !prevTab ? 'auto' : 'none'}
-            >
-              <CommunityScreen
-                hideBottomNav={true}
-                onSelectContributionPlace={(place) => {
-                  handleTabPress('map');
-                  requestFavoriteMapFocus(place);
-                }}
-              />
-            </Animated.View>
-          )}
+              activeTab !== 'community' && prevTab !== 'community'
+                ? undefined
+                : { opacity: getTabOpacity('community') },
+            ]}
+            pointerEvents={activeTab === 'community' && !prevTab ? 'auto' : 'none'}
+          >
+            <CommunityScreen
+              hideBottomNav={true}
+              onSelectContributionPlace={(place) => {
+                handleTabPress('map');
+                requestFavoriteMapFocus(place);
+              }}
+            />
+          </Animated.View>
 
-          {(activeTab === 'profile' || prevTab === 'profile') && (
-            <Animated.View
-              style={[
-                styles.screenSlide,
-                activeTab === 'profile' && prevTab !== null
+          <Animated.View
+            style={[
+              styles.screenSlide,
+              activeTab !== 'profile' && prevTab !== 'profile'
+                ? styles.layerHidden
+                : activeTab === 'profile' && prevTab !== null
                   ? styles.screenIncoming
                   : styles.screenElevated,
-                { opacity: getTabOpacity('profile') },
-              ]}
-              pointerEvents={activeTab === 'profile' && !prevTab ? 'auto' : 'none'}
-            >
-              <ProfileScreen
-                hideBottomNav={true}
-                onSelectFavoritePlace={(place: SavedFavoritePlace) => {
-                  handleTabPress('map');
-                  requestFavoriteMapFocus(place);
-                }}
-              />
-            </Animated.View>
-          )}
+              activeTab !== 'profile' && prevTab !== 'profile'
+                ? undefined
+                : { opacity: getTabOpacity('profile') },
+            ]}
+            pointerEvents={activeTab === 'profile' && !prevTab ? 'auto' : 'none'}
+          >
+            <ProfileScreen
+              hideBottomNav={true}
+              onSelectFavoritePlace={(place: SavedFavoritePlace) => {
+                handleTabPress('map');
+                requestFavoriteMapFocus(place);
+              }}
+            />
+          </Animated.View>
         </View>
 
         {activeTab !== 'map' && (

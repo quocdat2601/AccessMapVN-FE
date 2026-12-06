@@ -21,6 +21,7 @@ interface FeatureVerificationModalProps {
   features: CommunityFeatureInput[];
   isFullyVerified?: boolean;
   onRequestReport?: (feature: CommunityFeatureInput, editingData?: SubmittedObservation['reportData']) => void;
+  onVoteConfirmed?: () => void;
   refreshTrigger?: number;
 }
 
@@ -32,6 +33,7 @@ export function FeatureVerificationModal({
   features,
   isFullyVerified,
   onRequestReport,
+  onVoteConfirmed,
   refreshTrigger,
 }: FeatureVerificationModalProps) {
   const [showGuidance, setShowGuidance] = useState(false);
@@ -78,7 +80,7 @@ export function FeatureVerificationModal({
           {/* Main Title & Subtitle */}
           <View style={styles.header}>
             <View style={styles.titleRow}>
-              <Text style={styles.mainTitle}>Xác thực thông tin tiếp cận</Text>
+              <Text style={styles.mainTitle}>Xác nhận hiện trạng tiếp cận</Text>
               {isFullyVerified && (
                 <View style={styles.verifiedBadge}>
                   <MaterialCommunityIcons name="check-decagram" size={13} color="#007D78" />
@@ -116,13 +118,13 @@ export function FeatureVerificationModal({
                 <View style={styles.guidanceRow}>
                   <Text style={styles.guidanceBullet}>•</Text>
                   <Text style={styles.guidanceText}>
-                    Chọn <Text style={styles.guidanceBold}>Vẫn chính xác</Text> nếu tiện ích thực tế hoạt động tốt.
+                    Chọn <Text style={styles.guidanceBold}>Vẫn chính xác</Text> nếu tiện ích thực tế đúng như công bố để tăng độ tin cậy dữ liệu.
                   </Text>
                 </View>
                 <View style={styles.guidanceRow}>
                   <Text style={styles.guidanceBullet}>•</Text>
                   <Text style={styles.guidanceText}>
-                    Chọn <Text style={styles.guidanceBold}>Báo thay đổi</Text> nếu bị rào chắn, hư hỏng hoặc sai lệch.
+                    Nếu tiện ích đã thay đổi hoặc sai lệch, hãy dùng nút <Text style={styles.guidanceBold}>Báo sai lệch</Text> ở màn hình chi tiết địa điểm.
                   </Text>
                 </View>
                 <View style={styles.guidanceRow}>
@@ -155,6 +157,7 @@ export function FeatureVerificationModal({
                 features={features}
                 hideHeader
                 onRequestReport={onRequestReport}
+                onVoteConfirmed={onVoteConfirmed}
                 refreshTrigger={refreshTrigger}
               />
             )}

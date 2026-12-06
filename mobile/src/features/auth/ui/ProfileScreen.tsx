@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -16,7 +16,7 @@ import {
 import { Text, TextInput } from '@/shared/ui/AppText';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ContributionHistorySheet } from '@/entities/contribution';
@@ -61,6 +61,10 @@ export default function ProfileScreen({
   onSelectFavoritePlace,
 }: ProfileScreenProps = {}) {
   const router = useRouter();
+  const params = useLocalSearchParams<{ onboarding?: string }>();
+  const isOnboardingFlow = params.onboarding === '1';
+  const onboardingOpenedRef = useRef(false);
+  const onboardingHandledRef = useRef(false);
   const insets = useSafeAreaInsets();
   const safeTop = Math.max(
     insets.top,
@@ -169,11 +173,21 @@ export default function ProfileScreen({
     });
   }, [user?.id]);
 
+  useEffect(() => {
+    if (!isOnboardingFlow || isGuest || !user?.id || onboardingOpenedRef.current) return;
+    onboardingOpenedRef.current = true;
+    onboardingHandledRef.current = false;
+    setShowProfileFilterModal(true);
+  }, [isOnboardingFlow, isGuest, user?.id]);
+
   const handleSaveAccessibilityProfile = useCallback(
     async (filters: AccessibilityFilterState) => {
       if (isGuest || !user) {
         router.push('/login' as any);
         return;
+      }
+      if (isOnboardingFlow) {
+        onboardingHandledRef.current = true;
       }
       setIsSavingPrefs(true);
       try {
@@ -183,11 +197,18 @@ export default function ProfileScreen({
         setSavedFilters(normalized);
         setSessionAccessibilityFilters(user.id, normalized);
         await saveUserAccessibilityPreferences(normalized as unknown as Record<string, unknown>);
+        if (isOnboardingFlow) {
+          showToast({
+            message: 'Đã lưu hồ sơ tiếp cận! Bắt đầu khám phá bản đồ.',
+            variant: 'success',
+          });
+          router.replace('/map');
+        }
       } finally {
         setIsSavingPrefs(false);
       }
     },
-    [isGuest, router, user, userProfile.id]
+    [isGuest, isOnboardingFlow, router, showToast, user, userProfile.id]
   );
 
   const selectedCriteria = useMemo(() => getSelectedCriteriaList(savedFilters), [savedFilters]);
@@ -1005,7 +1026,13 @@ export default function ProfileScreen({
         currentFilters={savedFilters}
         onApply={(next) => void handleSaveAccessibilityProfile(next)}
         isSavingDefault={isSavingPrefs}
-        onClose={() => setShowProfileFilterModal(false)}
+        onClose={() => {
+          setShowProfileFilterModal(false);
+          if (isOnboardingFlow && !onboardingHandledRef.current) {
+            onboardingHandledRef.current = true;
+            router.replace('/map');
+          }
+        }}
       />
 
       {!hideBottomNav && <BottomNavBar activeTab="profile" />}

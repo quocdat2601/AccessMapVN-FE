@@ -57,6 +57,7 @@ interface FinalScorecardScreenProps {
   flow?: string;
   locationName?: string;
   locationAddress?: string | null;
+  targetCoords?: { latitude: number; longitude: number } | null;
   resubmitSubmissionId?: string;
   expectedRevision?: number;
   moderatorNote?: string;
@@ -93,6 +94,7 @@ export function FinalScorecardScreen({
   flow,
   locationName,
   locationAddress,
+  targetCoords,
   resubmitSubmissionId,
   expectedRevision,
   moderatorNote,
@@ -304,11 +306,11 @@ export function FinalScorecardScreen({
         }
       } catch {}
     }
-    if (!resolvedGps) {
+    const effectiveLocationId = override?.locationId ?? resolvedLocationIdOverride ?? media.locationId ?? 'custom-location';
+    if (!resolvedGps && !targetCoords && effectiveLocationId === 'custom-location') {
       setSubmitError('Chưa xác định được tọa độ địa điểm. Vui lòng bật GPS hoặc chọn lại địa điểm.');
       return;
     }
-    const effectiveLocationId = override?.locationId ?? resolvedLocationIdOverride ?? media.locationId ?? 'custom-location';
     setIsSubmitting(true);
     setUploadProgressText(null);
     setSubmitError(null);
@@ -342,7 +344,7 @@ export function FinalScorecardScreen({
       }
 
       // 1. Upload 1..3 media files (cached across duplicate-location retry)
-      const batchKey = effectiveMediaList.map((m) => m.uri).join('|');
+      const batchKey = `${effectiveMediaList.map((m) => m.uri).join('|')}|${effectiveLocationId}|${targetCoords?.latitude ?? ''},${targetCoords?.longitude ?? ''}`;
       let uploadedUrls: string[] = effectiveMediaList.map((m) => m.uri);
       let uploadedMediaIds: string[] = [];
       let suggestionCorrelationId: string | undefined;
@@ -363,8 +365,10 @@ export function FinalScorecardScreen({
           const batchResult = await uploadMediaBatchToBackend(
             effectiveMediaList.map((m) => ({ uri: m.uri, base64: m.base64 })),
             {
-              latitude: resolvedGps.latitude,
-              longitude: resolvedGps.longitude,
+              latitude: resolvedGps?.latitude,
+              longitude: resolvedGps?.longitude,
+              targetLatitude: targetCoords?.latitude,
+              targetLongitude: targetCoords?.longitude,
               accuracyMeters: resolvedGps?.accuracy ?? 5.0,
               locationId: effectiveLocationId,
               textDescription: notes || undefined,
@@ -429,8 +433,8 @@ export function FinalScorecardScreen({
                 status: 'not_measured',
               },
         },
-        gps_lat: resolvedGps.latitude,
-        gps_lng: resolvedGps.longitude,
+        gps_lat: resolvedGps?.latitude,
+        gps_lng: resolvedGps?.longitude,
         accuracy_meters: resolvedGps?.accuracy ?? 5.0,
         is_mocked: (resolvedGps as any)?.mocked ?? false,
         client_timestamp: resolvedGps?.timestamp ?? Date.now(),
@@ -471,7 +475,9 @@ export function FinalScorecardScreen({
         uploadedUrls,
         mediaIds: uploadedMediaIds.length > 0 ? uploadedMediaIds : undefined,
         suggestionCorrelationId,
-        locationName: media.locationName,
+        locationName: locationName || media.locationName,
+        targetLatitude: targetCoords?.latitude,
+        targetLongitude: targetCoords?.longitude,
         proposedScope,
         userMeasurements,
         identityConfirmation: override?.identityConfirmation,

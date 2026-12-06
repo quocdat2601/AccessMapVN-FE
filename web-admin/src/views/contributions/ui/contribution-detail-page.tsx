@@ -61,8 +61,9 @@ function DetailContent({ detail, moderation }: { detail: ContributionDetail; mod
           <h1 className="text-lg font-extrabold tracking-tight text-slate-950 sm:text-xl">{detail.place.name}</h1>
           <Badge variant={status.badge} className="gap-1.5"><span className="size-1.5 rounded-full bg-current" />{status.label}</Badge>
           <Badge variant="neutral">{contributionTypeLabels[detail.type]}</Badge>
-          <Badge variant={integrity.gpsAccuracyMeters <= 5 ? "teal" : "amber"}>
-            <LocateFixed className="mr-1 size-3" />GPS sai số {integrity.gpsAccuracyMeters} m
+          <Badge variant={integrity.gpsAccuracyMeters != null && integrity.gpsAccuracyMeters <= 5 ? "teal" : "amber"}>
+            <LocateFixed className="mr-1 size-3" />
+            {integrity.gpsAccuracyMeters != null ? `GPS sai số ${integrity.gpsAccuracyMeters} m` : "Không có GPS"}
           </Badge>
         </div>
         <div className="flex shrink-0 flex-wrap items-center gap-2">

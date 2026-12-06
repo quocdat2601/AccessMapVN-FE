@@ -1,5 +1,5 @@
 import type { CapturedContributionMedia, GpsSnapshot } from '@/entities/contribution';
-import { getPoiAnchorCoords, type GeoCoordinate } from '../mocks/mockPoiAnchor.ts';
+import type { GeoCoordinate } from '../mocks/mockPoiAnchor.ts';
 
 export interface PickerImageInput {
   uri: string;
@@ -13,36 +13,20 @@ export interface PickerImageInput {
 }
 
 /**
- * Adapter pattern: Transforms an image selected from the local phone gallery into
- * a standardized `CapturedContributionMedia` object.
- *
- * It automatically injects the ground-truth GPS coordinates of the target POI
- * (`mockPoiAnchor`) so that when the tester picks a photo from home, the spatial
- * distance is 0m and the 50m geofence validation rule passes smoothly.
+ * Adapter pattern: Transforms an image/video selected from the local phone gallery into
+ * a standardized `CapturedContributionMedia` object using the real device GPS (or null).
  */
 export function adaptPickerImageToMediaResult(
   input: PickerImageInput,
   targetPoiId: string = 'saigon-centre',
   targetPoiName: string = 'Saigon Centre (Takashimaya)',
-  targetCoordinates?: GeoCoordinate | null
+  _targetCoordinates?: GeoCoordinate | null,
+  deviceGps?: GpsSnapshot | null
 ): CapturedContributionMedia {
-  const anchor =
-    targetCoordinates &&
-    !isNaN(targetCoordinates.latitude) &&
-    !isNaN(targetCoordinates.longitude)
-      ? targetCoordinates
-      : getPoiAnchorCoords(targetPoiId, targetPoiName);
   const now = Date.now();
 
-  const mockGps: GpsSnapshot = {
-    latitude: anchor.latitude,
-    longitude: anchor.longitude,
-    accuracy: 3,
-    timestamp: now,
-  };
-
   return {
-    id: `test-gallery-${now}-${Math.random().toString(36).slice(2, 7)}`,
+    id: `gallery-${now}-${Math.random().toString(36).slice(2, 7)}`,
     type: input.type ?? 'photo',
     width: input.width ?? 1280,
     height: input.height ?? 720,
@@ -52,6 +36,6 @@ export function adaptPickerImageToMediaResult(
     capturedAt: now,
     locationId: targetPoiId,
     locationName: targetPoiName,
-    gps: mockGps,
+    gps: deviceGps ?? null,
   };
 }

@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import vm from 'node:vm';
 import ts from 'typescript';
 
-const context = vm.createContext({ console, process, setTimeout, clearTimeout, setInterval, clearInterval });
+const context = vm.createContext({ console, process, setTimeout, clearTimeout, setInterval, clearInterval, AbortController });
 
 async function loadTs(path, imports) {
   const source = await fs.readFile(new URL(path, import.meta.url), 'utf8');
@@ -132,11 +132,14 @@ const responses = [];
 const hookModule = await loadTs('../src/features/discovery/model/hooks/useNearbyPlaces.ts', {
   '@react-native-async-storage/async-storage': { default: storage },
   react,
-  '@/entities/place': { fetchPlacesInBBox: () => {
-    const response = responses.shift();
-    if (!response) throw new Error('Unexpected region request');
-    return response;
-  } },
+  '@/entities/place': {
+    mergePlaceMetadata: placesApi.mergePlaceMetadata,
+    fetchPlacesInBBox: () => {
+      const response = responses.shift();
+      if (!response) throw new Error('Unexpected region request');
+      return response;
+    },
+  },
 });
 const box = { north: 11, south: 10, east: 107, west: 106 };
 const criteria = {};

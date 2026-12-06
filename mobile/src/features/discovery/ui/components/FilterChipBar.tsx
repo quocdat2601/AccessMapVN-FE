@@ -28,13 +28,13 @@ export const FILTER_CATEGORIES: FilterCategory[] = [
     id: 'cafe',
     label: 'Cà phê',
     icon: 'cafe-outline',
-    categoryKeys: ['cafe', 'coffee'],
+    categoryKeys: ['cafe', 'coffee', 'coffee_shop'],
   },
   {
     id: 'mall',
     label: 'Siêu thị / TTTM',
     icon: 'cart-outline',
-    categoryKeys: ['mall', 'supermarket', 'market', 'convenience', 'shop', 'store', 'department_store'],
+    categoryKeys: ['mall', 'shopping_mall', 'supermarket', 'market', 'convenience', 'shop', 'store', 'department_store'],
   },
   {
     id: 'hospital',
@@ -46,7 +46,7 @@ export const FILTER_CATEGORIES: FilterCategory[] = [
     id: 'park',
     label: 'Công viên',
     icon: 'leaf-outline',
-    categoryKeys: ['park', 'cinema', 'attraction', 'museum'],
+    categoryKeys: ['park', 'garden', 'cinema', 'attraction', 'museum'],
   },
 ];
 

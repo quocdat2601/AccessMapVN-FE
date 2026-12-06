@@ -226,7 +226,6 @@ export function ReportDetailScreen() {
                   <View style={styles.statusBadge}><Text style={styles.statusText}>{STATUS_LABELS[report.status] ?? report.status}</Text></View>
                 </View>
                 <Text style={styles.description}>{report.description}</Text>
-                <Text style={styles.meta}>Mã báo cáo: {report.id}</Text>
                 {report.featureType ? <Text style={styles.meta}>Tiện ích: {report.featureType} · phiên bản quan sát {report.observedFeatureVersion ?? 'không rõ'}</Text> : null}
                 {report.isStaleBaseline ? <Text style={styles.warning}>Phiên bản bạn quan sát đã cũ; báo cáo vẫn được lưu làm lịch sử và không trở thành phiếu.</Text> : null}
                 {report.publicResolutionNote ? <Text style={styles.resolution}>{report.publicResolutionNote}</Text> : null}

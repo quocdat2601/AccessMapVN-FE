@@ -30,6 +30,7 @@ import {
   fetchPublicPlaceById,
   fetchPlaceEvidence,
   fetchPlaceSurroundings,
+  mergePlaceMetadata,
   type DiscoveryMatchingLabel,
   type PlaceSurroundingsDto,
 } from '@/entities/place';
@@ -435,7 +436,11 @@ export function LocationDetailSheet({
         : Math.min(rawScore, 100)
   );
 
-  const trustPercent = isUnrated ? 0 : normalizedScore;
+  const hasAiConfidence =
+    resolvedPlace.has_ai_confidence !== undefined
+      ? resolvedPlace.has_ai_confidence
+      : rawScore > 0;
+  const trustPercent = !hasAiConfidence || isUnrated || rawScore <= 0 ? 0 : normalizedScore;
 
   const distanceStr = useMemo(
     () => calculateDistance(userLatitude, userLongitude, resolvedPlace.lat, resolvedPlace.lng),
@@ -464,7 +469,34 @@ export function LocationDetailSheet({
       let status = 'Chưa rõ';
       let specLabel: string | undefined;
 
-      if (definition.id === 'door') {
+      const directStatus =
+        resolvedPlace.published_feature_statuses?.[
+          definition.featureType as 'Ramp' | 'EntranceDoor' | 'Elevator' | 'AccessibleRestroom'
+        ];
+      if (directStatus) {
+        if (directStatus === 'Available') {
+          verificationLevel = isFullyVerified ? 'verified_compliant' : 'unverified_presence';
+          status = isFullyVerified
+            ? 'Đạt chuẩn'
+            : definition.id === 'door'
+              ? 'Có cửa vào'
+              : definition.id === 'ramp'
+                ? 'Có ram dốc'
+                : 'Có tiện ích';
+          specLabel = isFullyVerified ? 'Đạt chuẩn QCVN' : 'Khảo sát cộng đồng';
+        } else if (directStatus === 'Limited') {
+          verificationLevel = 'limited';
+          status = 'Hạn chế';
+          specLabel = 'Hỗ trợ hạn chế';
+        } else if (directStatus === 'NotAvailable') {
+          verificationLevel = 'not_available';
+          status = 'Không có';
+          specLabel = 'Không có tiện ích';
+        } else {
+          verificationLevel = 'unknown';
+          status = 'Chưa rõ';
+        }
+      } else if (definition.id === 'door') {
         if (value === true || resolvedPlace.door_width_ok === true) {
           verificationLevel = isFullyVerified ? 'verified_compliant' : 'unverified_presence';
           status = isFullyVerified ? 'Đạt chuẩn' : 'Có cửa vào';
@@ -500,9 +532,11 @@ export function LocationDetailSheet({
       const publishedStatus: PublishedFeatureStatus =
         verificationLevel === 'verified_compliant' || verificationLevel === 'unverified_presence'
           ? 'Available'
-          : verificationLevel === 'not_available'
-            ? 'NotAvailable'
-            : 'Unknown';
+          : verificationLevel === 'limited'
+            ? 'Limited'
+            : verificationLevel === 'not_available'
+              ? 'NotAvailable'
+              : 'Unknown';
 
       return {
         ...definition,
@@ -510,6 +544,10 @@ export function LocationDetailSheet({
         verificationLevel,
         status,
         specLabel,
+        confidencePercent:
+          resolvedPlace.feature_confidences?.[
+            definition.featureType as 'Ramp' | 'EntranceDoor' | 'Elevator' | 'AccessibleRestroom'
+          ],
       };
     }).map((item): AccessibilityDetailFeature => {
       const liveState = liveFeatureStates[item.featureType];
@@ -712,6 +750,35 @@ export function LocationDetailSheet({
         try {
           await AsyncStorage.setItem(storageKey, JSON.stringify(observation));
         } catch { }
+
+        // Optimistically show "Có phản ánh thay đổi" immediately before background evaluation completes
+        setLiveFeatureStates((prev) => {
+          const existing = prev[primaryFeatureType];
+          const updated: CommunityFeatureState = existing
+            ? {
+                ...existing,
+                label: 'ConflictReported',
+                contradictingVoterCount: Math.max(1, existing.contradictingVoterCount ?? 0),
+              }
+            : {
+                locationId: place.id,
+                featureType: primaryFeatureType,
+                publishedStatus:
+                  resolvedPlace.published_feature_statuses?.[
+                    primaryFeatureType as 'Ramp' | 'EntranceDoor' | 'Elevator' | 'AccessibleRestroom'
+                  ] ?? 'Unknown',
+                featureVersion: currentVersion,
+                label: 'ConflictReported',
+                eligibleVoterCount: 0,
+                contradictingVoterCount: 1,
+                lastTrustedReconfirmedAt: null,
+                freshnessFactor: 1,
+                advisory: null,
+              };
+          const nextMap = { ...prev, [primaryFeatureType]: updated };
+          featureCacheByPlaceId.set(place.id, nextMap);
+          return nextMap;
+        });
       }
 
       setVerificationRefreshKey((k) => k + 1);
@@ -1049,14 +1116,7 @@ export function LocationDetailSheet({
             return;
           }
           setPlaceRefreshError(false);
-          setLivePlace((prev) => ({
-            ...prev,
-            ...fresh,
-            matching_label: fresh.matching_label ?? prev.matching_label,
-            matching_degraded: fresh.matching_degraded ?? prev.matching_degraded,
-            matched_scope_ids: fresh.matched_scope_ids ?? prev.matched_scope_ids,
-            scope_matching_reasons: fresh.scope_matching_reasons ?? prev.scope_matching_reasons,
-          }));
+          setLivePlace((prev) => mergePlaceMetadata(prev, fresh));
           onPlaceRefreshedRef.current?.(fresh);
         })
         .catch((error) => {
@@ -1519,6 +1579,7 @@ export function LocationDetailSheet({
             <AccessibilitySummary
               isUnrated={isUnrated}
               trustPercent={trustPercent}
+              hasAiConfidence={hasAiConfidence}
               features={features}
               note={displayAccessibilityNote}
               hasRamp={Boolean(resolvedPlace.has_ramp)}
@@ -1763,6 +1824,7 @@ export function LocationDetailSheet({
         features={verifiableFeatures}
         isFullyVerified={isFullyVerified}
         onRequestReport={handleRequestReportFromFeature}
+        onVoteConfirmed={() => setVerificationRefreshKey((k) => k + 1)}
         refreshTrigger={verificationRefreshKey}
         onClose={() => setShowVerificationModal(false)}
       />

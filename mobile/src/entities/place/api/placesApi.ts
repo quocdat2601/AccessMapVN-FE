@@ -22,6 +22,7 @@ export interface DiscoveryCriteriaPayload {
   preferredFeatures: DiscoveryFeatureCondition[];
   travelingAlone?: boolean;
   requestedFloor?: number | null;
+  categories?: string[];
 }
 
 const ENABLE_MOCK_ACCESSIBILITY = process.env.EXPO_PUBLIC_ENABLE_MOCK_ACCESSIBILITY === 'true';
@@ -36,7 +37,154 @@ function isVideoUrl(rawUrl?: string | null): boolean {
   return /\.(mp4|mov|webm|mkv|avi|m4v)(\?|$)/i.test(rawUrl);
 }
 
-function mapPlaceDto(p: any, defaultScoreOnHasData = 80): PlaceDto {
+const FEATURE_CONFIDENCE_WEIGHTS: Record<'EntranceDoor' | 'Ramp' | 'AccessibleRestroom' | 'Elevator', number> = {
+  EntranceDoor: 0.3,
+  Ramp: 0.3,
+  AccessibleRestroom: 0.2,
+  Elevator: 0.2,
+};
+
+type CoreFeatureStatus = 'Available' | 'Limited' | 'NotAvailable' | 'Unknown';
+
+function normalizeCoreStatus(rawStatus: unknown, rawConfidence?: unknown): CoreFeatureStatus {
+  const s = String(rawStatus ?? '');
+  if (s !== 'Available' && s !== 'Limited' && s !== 'NotAvailable') return 'Unknown';
+  const conf = rawConfidence == null ? null : Number(rawConfidence);
+  if (conf !== null && Number.isFinite(conf)) {
+    const normConf = conf > 1 ? conf / 100 : conf;
+    if (normConf < 0.5) return 'Unknown';
+  }
+  return s;
+}
+
+function moreRestrictiveStatus(a: CoreFeatureStatus, b: CoreFeatureStatus): CoreFeatureStatus {
+  if (b === 'Unknown') return a;
+  if (a === 'Unknown') return b;
+  if (a === 'NotAvailable' || b === 'NotAvailable') return 'NotAvailable';
+  if (a === 'Limited' || b === 'Limited') return 'Limited';
+  return 'Available';
+}
+
+export function computeAccessibilityMetrics(
+  featuresList: any[],
+  nowMs: number = Date.now()
+): { accessLevel: 0 | 1 | 2 | 3; accessFlags: number; dataConfidence: number } {
+  const byType: Record<
+    keyof typeof FEATURE_CONFIDENCE_WEIGHTS,
+    { status: CoreFeatureStatus; trust: number; hasConflict: boolean }
+  > = {
+    EntranceDoor: { status: 'Unknown', trust: 0, hasConflict: false },
+    Ramp: { status: 'Unknown', trust: 0, hasConflict: false },
+    AccessibleRestroom: { status: 'Unknown', trust: 0, hasConflict: false },
+    Elevator: { status: 'Unknown', trust: 0, hasConflict: false },
+  };
+
+  let anyConflict = false;
+  for (const f of featuresList) {
+    const rawType = String(f?.featureType ?? '');
+    if (
+      rawType !== 'EntranceDoor' &&
+      rawType !== 'Ramp' &&
+      rawType !== 'AccessibleRestroom' &&
+      rawType !== 'Elevator'
+    ) {
+      continue;
+    }
+
+    const label = String(f?.community?.communityLabel ?? f?.communityLabel ?? '');
+    const conflict = label === 'ConflictReported' || label === 'CommunityUnderReview';
+    if (conflict) anyConflict = true;
+
+    let effectiveStatus = normalizeCoreStatus(f?.currentStatus, f?.confidence);
+    if (conflict && effectiveStatus === 'Available') {
+      effectiveStatus = 'Limited';
+    }
+
+    let trust = 0;
+    if (String(f?.currentStatus ?? '') !== 'Unknown' && String(f?.currentStatus ?? '') !== '') {
+      const rawConf = f?.confidence == null ? 0.75 : Number(f.confidence);
+      const normConf = Number.isFinite(rawConf)
+        ? Math.max(0, Math.min(1, rawConf > 1 ? rawConf / 100 : rawConf))
+        : 0.75;
+      const c = normConf > 0 ? normConf : 0.75;
+
+      const isStale = label === 'Stale' || label === 'NeedsRecheck' || Boolean(f?.community?.recheckRecommended);
+      let freshness = 0.7;
+      if (isStale) {
+        freshness = 0.65;
+      } else if (f?.verifiedAt) {
+        const verifiedMs = Date.parse(String(f.verifiedAt));
+        if (Number.isFinite(verifiedMs)) {
+          const ageDays = Math.max(0, (nowMs - verifiedMs) / (1000 * 60 * 60 * 24));
+          freshness = ageDays <= 180 ? 1.0 : ageDays <= 365 ? 0.85 : 0.65;
+        }
+      }
+
+      const communityFactor =
+        label === 'Reinforced'
+          ? 1.1
+          : label === 'ConflictReported'
+          ? 0.5
+          : label === 'CommunityUnderReview'
+          ? 0.7
+          : 1.0;
+
+      trust = Math.min(1, c * freshness * communityFactor);
+    }
+
+    const slot = byType[rawType];
+    slot.status = moreRestrictiveStatus(slot.status, effectiveStatus);
+    slot.trust = Math.max(slot.trust, trust);
+    slot.hasConflict = slot.hasConflict || conflict;
+  }
+
+  const door = byType.EntranceDoor.status;
+  const ramp = byType.Ramp.status;
+  const elevator = byType.Elevator.status;
+  const restroom = byType.AccessibleRestroom.status;
+
+  let accessLevel: 0 | 1 | 2 | 3 = 1;
+  let accessFlags = anyConflict ? 1 : 0;
+
+  if (door === 'Unknown' && ramp === 'Unknown' && elevator === 'Unknown' && restroom === 'Unknown') {
+    accessLevel = 0;
+    accessFlags |= 2;
+  } else if (door === 'NotAvailable' || ramp === 'NotAvailable') {
+    accessLevel = 3;
+  } else if (door === 'Limited' || ramp === 'Limited') {
+    accessLevel = 2;
+  } else if (door !== 'Available' || ramp !== 'Available') {
+    accessLevel = 0;
+    accessFlags |= 2;
+  } else if (
+    elevator === 'Limited' ||
+    elevator === 'NotAvailable' ||
+    restroom === 'Limited' ||
+    restroom === 'NotAvailable'
+  ) {
+    accessLevel = 2;
+  } else {
+    accessLevel = 1;
+  }
+
+  let weightedTrust = 0;
+  let activeWeightSum = 0;
+  for (const key of Object.keys(FEATURE_CONFIDENCE_WEIGHTS) as Array<keyof typeof FEATURE_CONFIDENCE_WEIGHTS>) {
+    const slotTrust = byType[key].trust;
+    if (slotTrust > 0) {
+      weightedTrust += FEATURE_CONFIDENCE_WEIGHTS[key] * slotTrust;
+      activeWeightSum += FEATURE_CONFIDENCE_WEIGHTS[key];
+    }
+  }
+
+  return {
+    accessLevel,
+    accessFlags,
+    dataConfidence: activeWeightSum > 0 ? Math.round((weightedTrust / activeWeightSum) * 100) : 0,
+  };
+}
+
+function mapPlaceDto(p: any, _defaultScoreOnHasData = 80): PlaceDto {
   const featuresList = Array.isArray(p.features) ? p.features : [];
   const hasRealAccessibility = Boolean(p.hasAccessibilityData || featuresList.length > 0);
   const useMockAccessibility = !hasRealAccessibility && ENABLE_MOCK_ACCESSIBILITY;
@@ -51,6 +199,37 @@ function mapPlaceDto(p: any, defaultScoreOnHasData = 80): PlaceDto {
   const mockElevator = charSum % 4 === 0;
   const mockRestroom = charSum % 5 === 0;
   const mockScore = 55 + (charSum % 40);
+
+  const publishedFeatureStatuses: PlaceDto['published_feature_statuses'] = {};
+  const featureConfidencesMap: PlaceDto['feature_confidences'] = {};
+  for (const f of featuresList) {
+    const typeKey = String(f.featureType ?? '');
+    const rawStatus = String(f.currentStatus ?? '');
+    if (
+      (typeKey === 'Ramp' || typeKey === 'EntranceDoor' || typeKey === 'Elevator' || typeKey === 'AccessibleRestroom')
+    ) {
+      if (rawStatus === 'Available' || rawStatus === 'Limited' || rawStatus === 'NotAvailable' || rawStatus === 'Unknown') {
+        publishedFeatureStatuses[typeKey] = rawStatus;
+      }
+      if (typeof f?.confidence === 'number' && Number.isFinite(f.confidence)) {
+        featureConfidencesMap[typeKey] = Math.round(f.confidence <= 1 ? f.confidence * 100 : f.confidence);
+      }
+    }
+  }
+
+  const computedMetrics = featuresList.length > 0 ? computeAccessibilityMetrics(featuresList) : null;
+  const accessLevel: 0 | 1 | 2 | 3 | undefined =
+    computedMetrics != null
+      ? computedMetrics.accessLevel
+      : typeof p.accessLevel === 'number'
+      ? (p.accessLevel as 0 | 1 | 2 | 3)
+      : undefined;
+  const accessFlags =
+    computedMetrics != null
+      ? computedMetrics.accessFlags
+      : typeof p.accessFlags === 'number'
+      ? p.accessFlags
+      : undefined;
 
   const hasFeature = (typeStr: string) =>
     featuresList.some(
@@ -72,13 +251,46 @@ function mapPlaceDto(p: any, defaultScoreOnHasData = 80): PlaceDto {
     ? mockDoor
     : hasFeature('EntranceDoor') || nullableBoolean(p.doorWidthOk, p.door_width_ok);
 
+  const featureConfidences = featuresList
+    .map((f: any) =>
+      typeof f?.confidence === 'number' && Number.isFinite(f.confidence) ? f.confidence : null
+    )
+    .filter((v: number | null): v is number => v !== null);
+  const hasAiConfidence = featureConfidences.length > 0;
+  const computedFeatureScore = hasAiConfidence
+    ? Math.round(
+        featureConfidences.reduce((sum: number, c: number) => sum + (c <= 1 ? c * 100 : c), 0) /
+          featureConfidences.length
+      )
+    : null;
+
+  // Derive map pin readiness score from published statuses when AI confidence is null (manual admin approvals)
+  let statusDerivedScore: number | null = null;
+  if (computedFeatureScore === null && hasRealAccessibility) {
+    const knownStatusScores = featuresList
+      .map((f: any) => {
+        const s = String(f?.currentStatus ?? '');
+        if (s === 'Available') return 80;
+        if (s === 'Limited') return 55;
+        if (s === 'NotAvailable') return 25;
+        return null;
+      })
+      .filter((v: number | null): v is number => v !== null);
+    statusDerivedScore =
+      knownStatusScores.length > 0
+        ? Math.round(knownStatusScores.reduce((a: number, b: number) => a + b, 0) / knownStatusScores.length)
+        : 75;
+  }
+
   const rawScore =
-    typeof p.accessibilityScore === 'number'
+    computedMetrics != null
+      ? computedMetrics.dataConfidence
+      : typeof p.accessibilityScore === 'number'
       ? p.accessibilityScore
       : typeof p.accessibility_score === 'number'
       ? p.accessibility_score
       : hasRealAccessibility
-      ? defaultScoreOnHasData
+      ? 0
       : useMockAccessibility
       ? mockScore
       : -1;
@@ -95,12 +307,17 @@ function mapPlaceDto(p: any, defaultScoreOnHasData = 80): PlaceDto {
     operator: p.operator ?? null,
     lng: Number(p.longitude ?? p.lng ?? 0),
     lat: Number(p.latitude ?? p.lat ?? 0),
+    published_feature_statuses: Object.keys(publishedFeatureStatuses).length > 0 ? publishedFeatureStatuses : undefined,
+    has_ai_confidence: hasAiConfidence,
+    feature_confidences: Object.keys(featureConfidencesMap).length > 0 ? featureConfidencesMap : undefined,
     has_ramp: hasRamp,
     has_elevator: hasElevator,
     has_tactile_paving: Boolean(p.hasTactilePaving ?? p.has_tactile_paving),
     has_accessible_restroom: hasRestroom,
     door_width_ok: hasDoor,
     accessibility_score: rawScore,
+    access_level: accessLevel,
+    access_flags: accessFlags,
     accessibility_note: p.accessibilityNote ?? p.accessibility_note ?? featuresList[0]?.qcvnSummaryText ?? null,
     floor_level: p.floorLevel ?? p.floor_level ?? null,
     building_id: p.buildingId ?? p.building_id ?? null,
@@ -114,7 +331,10 @@ function mapPlaceDto(p: any, defaultScoreOnHasData = 80): PlaceDto {
     review_count: Number(
       p.reviewCount ?? p.review_count ?? p.confirmationsCount ?? p.evidenceCount ?? (featuresList.length > 0 ? featuresList.length : 0)
     ),
-    report_count: Number(p.reportCount ?? p.report_count ?? p.activeDisputeCount ?? p.disputeCount ?? 0),
+    report_count: Math.max(
+      Number(p.reportCount ?? p.report_count ?? p.activeDisputeCount ?? p.disputeCount ?? 0),
+      accessFlags != null && (accessFlags & 1) !== 0 ? 1 : 0
+    ),
     matching_label: (p.label ?? null) as DiscoveryMatchingLabel,
     matching_degraded: Boolean(p.degraded),
     matched_scope_ids: Array.isArray(p.matchedScopeIds) ? p.matchedScopeIds.map(String) : undefined,
@@ -144,7 +364,8 @@ async function fetchDiscoveryPage(
   radiusMeters: number,
   pageSize: number,
   cursor?: string,
-  criteria?: DiscoveryCriteriaPayload
+  criteria?: DiscoveryCriteriaPayload,
+  signal?: AbortSignal
 ): Promise<{ items: any[]; nextCursor?: string } | null> {
   const clampedRadius = Math.min(20000, Math.max(100, Math.round(radiusMeters)));
   const clampedPageSize = Math.min(50, Math.max(1, Math.round(pageSize)));
@@ -162,8 +383,9 @@ async function fetchDiscoveryPage(
       requestedFloor: criteria?.requestedFloor ?? null,
       pageSize: clampedPageSize,
       cursor: cursor ?? null,
+      categories: criteria?.categories?.length ? criteria.categories : null,
     },
-    { auth: 'none' }
+    { auth: 'none', signal }
   );
   const items = Array.isArray(raw) ? raw : Array.isArray(raw?.items) ? raw.items : null;
   if (!items) return null;
@@ -177,7 +399,8 @@ async function fetchSearchPage(
   lng: number,
   radiusMeters: number,
   limit: number,
-  cursor?: string
+  cursor?: string,
+  signal?: AbortSignal
 ): Promise<{ items: any[]; nextCursor?: string } | null> {
   const clampedLimit = Math.min(20, Math.max(1, Math.round(limit)));
   const raw = await apiClient.get<any>('/api/v1/locations/search', {
@@ -190,6 +413,7 @@ async function fetchSearchPage(
       ...(cursor ? { cursor } : {}),
     },
     auth: 'none',
+    signal,
   });
   const items = Array.isArray(raw) ? raw : Array.isArray(raw?.items) ? raw.items : null;
   if (!items) return null;
@@ -206,66 +430,32 @@ async function collectBBoxItems(
     lng: number,
     radiusMeters: number,
     limit: number,
-    cursor?: string
+    cursor?: string,
+    signal?: AbortSignal
   ) => Promise<{ items: any[]; nextCursor?: string } | null>,
-  maxPages: number = 3,
-  onPageItems?: (items: any[]) => void
+  maxPages: number = 1,
+  onPageItems?: (items: any[]) => void,
+  signal?: AbortSignal
 ): Promise<any[] | null> {
   const centerLat = (bbox.north + bbox.south) / 2;
   const centerLng = (bbox.east + bbox.west) / 2;
   const latSpan = Math.abs(bbox.north - bbox.south);
   const lngSpan = Math.abs(bbox.east - bbox.west);
-
-  if (latSpan > 0.018) {
-    const points: Array<[number, number]> = [
-      [centerLat, centerLng],
-      [bbox.south + latSpan * 0.25, bbox.west + lngSpan * 0.25],
-      [bbox.south + latSpan * 0.25, bbox.west + lngSpan * 0.75],
-      [bbox.south + latSpan * 0.75, bbox.west + lngSpan * 0.25],
-      [bbox.south + latSpan * 0.75, bbox.west + lngSpan * 0.75],
-    ];
-    const quadrantRadius = Math.min(20000, Math.max(500, Math.round((latSpan * 111320) / 3)));
-    const settled = await Promise.allSettled(
-      points.map(async ([lat, lng]) => {
-        const res = await fetchPage(lat, lng, quadrantRadius, pageLimit, undefined);
-        if (res?.items?.length) {
-          onPageItems?.(res.items);
-        }
-        return res;
-      })
-    );
-    const fulfilled = settled.filter(
-      (res): res is PromiseFulfilledResult<{ items: any[]; nextCursor?: string } | null> =>
-        res.status === 'fulfilled'
-    );
-    if (fulfilled.length === 0) {
-      const firstRejected = settled.find((res) => res.status === 'rejected') as
-        | PromiseRejectedResult
-        | undefined;
-      throw firstRejected?.reason ?? new Error('ALL_SEARCH_POINTS_FAILED');
-    }
-
-    const collected: any[] = [];
-    let hasValidArray = false;
-    for (const res of fulfilled) {
-      if (res.value) {
-        hasValidArray = true;
-        collected.push(...res.value.items);
-      }
-    }
-    return hasValidArray ? collected : null;
-  }
-
-  const radiusMeters = Math.min(15000, Math.max(500, Math.round((latSpan * 111320) / 2)));
+  const radiusMeters = Math.min(
+    20000,
+    Math.max(800, Math.round((Math.hypot(latSpan, lngSpan) * 111320) / 2))
+  );
   const collected: any[] = [];
   let hasValidPage = false;
   let cursor: string | undefined;
 
   for (let page = 0; page < maxPages; page += 1) {
+    if (signal?.aborted) break;
     let pageResult: { items: any[]; nextCursor?: string } | null;
     try {
-      pageResult = await fetchPage(centerLat, centerLng, radiusMeters, pageLimit, cursor);
+      pageResult = await fetchPage(centerLat, centerLng, radiusMeters, pageLimit, cursor, signal);
     } catch (err) {
+      if (signal?.aborted || (err instanceof Error && err.name === 'AbortError')) throw err;
       if (page === 0) throw err;
       break;
     }
@@ -287,15 +477,89 @@ async function collectBBoxItems(
   return hasValidPage ? collected : null;
 }
 
+async function fetchMapFeaturesBBox(
+  bbox: BoundingBox,
+  limit = 200,
+  onItems?: (items: any[]) => void,
+  signal?: AbortSignal
+): Promise<any[] | null> {
+  const raw = await apiClient.get<any>('/api/v1/map/features', {
+    params: {
+      minLng: bbox.west,
+      minLat: bbox.south,
+      maxLng: bbox.east,
+      maxLat: bbox.north,
+      zoom: 18,
+      limit,
+    },
+    auth: 'none',
+    signal,
+  });
+  const items = Array.isArray(raw?.items)
+    ? raw.items.filter((item: any) => item?.subtype !== 'Cluster')
+    : null;
+  if (!items) return null;
+  if (items.length > 0) {
+    onItems?.(items);
+  }
+  return items;
+}
+
+export function mergePlaceMetadata(existing: PlaceDto | undefined, updated: PlaceDto): PlaceDto {
+  if (!existing) return updated;
+  return {
+    ...existing,
+    ...updated,
+    category: updated.category && updated.category !== 'other' ? updated.category : existing.category,
+    address: updated.address ?? existing.address,
+    phone: updated.phone ?? existing.phone,
+    website: updated.website ?? existing.website,
+    opening_hours: updated.opening_hours ?? existing.opening_hours,
+    accessibility_score:
+      updated.published_feature_statuses != null
+        ? updated.accessibility_score
+        : existing.accessibility_score > 0
+        ? existing.accessibility_score
+        : updated.accessibility_score,
+    access_level: updated.access_level !== undefined ? updated.access_level : existing.access_level,
+    access_flags: updated.access_flags !== undefined ? updated.access_flags : existing.access_flags,
+    accessibility_note: updated.accessibility_note ?? existing.accessibility_note,
+    has_ramp: existing.has_ramp || updated.has_ramp,
+    has_elevator: existing.has_elevator || updated.has_elevator,
+    has_accessible_elevator: existing.has_accessible_elevator || updated.has_accessible_elevator,
+    has_tactile_paving: existing.has_tactile_paving || updated.has_tactile_paving,
+    has_accessible_restroom: existing.has_accessible_restroom || updated.has_accessible_restroom,
+    has_accessible_parking: existing.has_accessible_parking || updated.has_accessible_parking,
+    has_step_free: existing.has_step_free || updated.has_step_free,
+    door_width_ok: updated.door_width_ok ?? existing.door_width_ok,
+    matching_label: updated.matching_label ?? existing.matching_label,
+    matching_degraded: updated.matching_degraded ?? existing.matching_degraded,
+    matched_scope_ids: updated.matched_scope_ids ?? existing.matched_scope_ids,
+    scope_matching_reasons: updated.scope_matching_reasons ?? existing.scope_matching_reasons,
+    published_feature_statuses: updated.published_feature_statuses ?? existing.published_feature_statuses,
+    last_verified_at: updated.last_verified_at ?? existing.last_verified_at,
+    review_count: Math.max(existing.review_count ?? 0, updated.review_count ?? 0),
+    report_count: Math.max(existing.report_count ?? 0, updated.report_count ?? 0),
+  };
+}
+
 export async function fetchPlacesInBBox(
   bbox: BoundingBox,
   zoomLevel: number = 14,
   categories?: string[],
   discoveryCriteria?: DiscoveryCriteriaPayload,
-  onBatch?: (places: PlaceDto[]) => void
+  onBatch?: (places: PlaceDto[]) => void,
+  options?: { signal?: AbortSignal; mapFeaturesBBox?: BoundingBox | null; skipMapFeatures?: boolean }
 ): Promise<PlaceDto[]> {
   const DISCOVERY_PAGE_LIMIT = 50;
   const SEARCH_PAGE_LIMIT = 50;
+  const hasFilterCriteria = Boolean(
+    (discoveryCriteria?.requiredFeatures?.length ?? 0) > 0 ||
+      (discoveryCriteria?.preferredFeatures?.length ?? 0) > 0 ||
+      (discoveryCriteria?.categories?.length ?? 0) > 0 ||
+      discoveryCriteria?.travelingAlone ||
+      discoveryCriteria?.requestedFloor != null
+  );
   const includeUnratedSearch = !(
     discoveryCriteria?.requiredFeatures && discoveryCriteria.requiredFeatures.length > 0
   );
@@ -304,9 +568,25 @@ export async function fetchPlacesInBBox(
     ? (rawItems: any[]) => {
         const batchMap = new Map<string, PlaceDto>();
         for (const rawItem of rawItems) {
-          const mapped = mapPlaceDto(rawItem, 80);
-          if (mapped.id && !batchMap.has(mapped.id)) {
-            batchMap.set(mapped.id, mapped);
+          const mapped = mapPlaceDto(rawItem);
+          if (mapped.id) {
+            batchMap.set(mapped.id, mergePlaceMetadata(batchMap.get(mapped.id), mapped));
+          }
+        }
+        if (batchMap.size > 0) {
+          onBatch(Array.from(batchMap.values()));
+        }
+      }
+    : undefined;
+
+  const emitUnratedSearchBatch = onBatch
+    ? (rawItems: any[]) => {
+        const batchMap = new Map<string, PlaceDto>();
+        for (const rawItem of rawItems) {
+          if (rawItem?.hasAccessibilityData) continue;
+          const mapped = mapPlaceDto(rawItem);
+          if (mapped.id) {
+            batchMap.set(mapped.id, mergePlaceMetadata(batchMap.get(mapped.id), mapped));
           }
         }
         if (batchMap.size > 0) {
@@ -317,18 +597,33 @@ export async function fetchPlacesInBBox(
 
   let items: any[] | null = null;
   try {
-    const requests: Array<Promise<any[] | null>> = [
-      collectBBoxItems(
-        bbox,
-        DISCOVERY_PAGE_LIMIT,
-        (lat, lng, radiusMeters, limit, cursor) =>
-          fetchDiscoveryPage(lat, lng, radiusMeters, limit, cursor, discoveryCriteria),
-        3,
-        emitPageBatch
-      ),
-    ];
+    const requests: Array<Promise<any[] | null>> = [];
+    if (hasFilterCriteria) {
+      requests.push(
+        collectBBoxItems(
+          bbox,
+          DISCOVERY_PAGE_LIMIT,
+          (lat, lng, radiusMeters, limit, cursor, signal) =>
+            fetchDiscoveryPage(lat, lng, radiusMeters, limit, cursor, discoveryCriteria, signal),
+          1,
+          emitPageBatch,
+          options?.signal
+        )
+      );
+    } else if (!options?.skipMapFeatures) {
+      requests.push(
+        fetchMapFeaturesBBox(
+          options?.mapFeaturesBBox ?? bbox,
+          200,
+          emitPageBatch,
+          options?.signal
+        )
+      );
+    }
     if (includeUnratedSearch) {
-      requests.push(collectBBoxItems(bbox, SEARCH_PAGE_LIMIT, fetchSearchPage, 3, emitPageBatch));
+      requests.push(
+        collectBBoxItems(bbox, SEARCH_PAGE_LIMIT, fetchSearchPage, 5, emitUnratedSearchBatch, options?.signal)
+      );
     }
 
     const settled = await Promise.allSettled(requests);
@@ -355,7 +650,11 @@ export async function fetchPlacesInBBox(
     }
     items = collected;
   } catch (err) {
-    if (err instanceof ApiError && (err.status === 429 || err.status === 408 || err.status === 0)) {
+    if (
+      options?.signal?.aborted ||
+      (err instanceof Error && err.name === 'AbortError') ||
+      (err instanceof ApiError && (err.status === 429 || err.status === 408 || err.status === 0))
+    ) {
       throw err;
     }
     const legacyRaw = await apiClient.get<any[]>('/api/v1/places', {
@@ -367,6 +666,7 @@ export async function fetchPlacesInBBox(
         zoomLevel,
         categories: categories?.join(','),
       },
+      signal: options?.signal,
     });
     items = Array.isArray(legacyRaw) ? legacyRaw : null;
   }
@@ -375,10 +675,16 @@ export async function fetchPlacesInBBox(
 
   const deduped = new Map<string, PlaceDto>();
   for (const rawItem of items) {
-    const mapped = mapPlaceDto(rawItem, 80);
-    if (mapped.id && !deduped.has(mapped.id)) {
-      deduped.set(mapped.id, mapped);
+    const mapped = mapPlaceDto(rawItem);
+    if (!mapped.id) continue;
+    if (
+      rawItem?.hasAccessibilityData &&
+      !Array.isArray(rawItem?.features) &&
+      deduped.has(mapped.id)
+    ) {
+      continue;
     }
+    deduped.set(mapped.id, mergePlaceMetadata(deduped.get(mapped.id), mapped));
   }
   return Array.from(deduped.values());
 }
@@ -387,27 +693,25 @@ const inFlightDetailRequests = new Map<string, Promise<any>>();
 
 export async function fetchPublicPlaceById(id: string): Promise<PlaceDto | null> {
   try {
-    const raw = await apiClient.get<any>(`/api/v1/locations/${encodeURIComponent(id)}`, { auth: 'none' });
+    const raw = await fetchRawLocationDetail(id);
     if (!raw || !(raw.locationId ?? raw.id)) throw new Error('Invalid location detail response');
-    return mapPlaceDto(raw, 85);
+    return mapPlaceDto(raw);
   } catch (error) {
     if (error instanceof ApiError && error.status === 404) return null;
     throw error;
   }
 }
 
-function fetchRawLocationDetail(id: string): Promise<any> {
+export function fetchRawLocationDetail(id: string): Promise<any> {
   const existing = inFlightDetailRequests.get(id);
   if (existing) return existing;
 
   const pending = apiClient
     .get<any>(`/api/v1/locations/${encodeURIComponent(id)}`, { auth: 'none' })
     .finally(() => {
-      setTimeout(() => {
-        if (inFlightDetailRequests.get(id) === pending) {
-          inFlightDetailRequests.delete(id);
-        }
-      }, 1500);
+      if (inFlightDetailRequests.get(id) === pending) {
+        inFlightDetailRequests.delete(id);
+      }
     });
 
   inFlightDetailRequests.set(id, pending);
@@ -426,7 +730,7 @@ export async function fetchPlaceById(id: string): Promise<PlaceDto | null> {
       p = await apiClient.get<any>(`/api/v1/places/${encodeURIComponent(id)}`);
     }
     if (!p || !(p.locationId ?? p.id)) return null;
-    return mapPlaceDto(p, 85);
+    return mapPlaceDto(p);
   } catch {
     return null;
   }
@@ -748,7 +1052,7 @@ export async function searchAccessMapPlaces(
 
     if (!items) return [];
 
-    return items.map((p) => mapPlaceDto(p, 80)).filter((p) => Boolean(p.id));
+    return items.map((p) => mapPlaceDto(p)).filter((p) => Boolean(p.id));
   } catch {
     return [];
   }

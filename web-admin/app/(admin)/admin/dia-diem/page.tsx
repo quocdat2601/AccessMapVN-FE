@@ -591,17 +591,17 @@ export default function AdminLocationsPage() {
         return;
       }
       const body = {
-          sourceProposalId: null,
-          sourceReportId: null,
-          sourceSubmissionId: null,
-          decision: "Approve",
-          name: metaName.trim() || null,
-          formattedAddress: metaAddress.trim() || null,
-          latitude: Number.isFinite(latNum) ? latNum : null,
-          longitude: Number.isFinite(lngNum) ? lngNum : null,
-          confirmScopeId: null,
-          expectedMetadataVersion: detail.metadataVersion,
-          reason: metaReason.trim(),
+        sourceProposalId: null,
+        sourceReportId: null,
+        sourceSubmissionId: null,
+        decision: "Approve",
+        name: metaName.trim() || null,
+        formattedAddress: metaAddress.trim() || null,
+        latitude: Number.isFinite(latNum) ? latNum : null,
+        longitude: Number.isFinite(lngNum) ? lngNum : null,
+        confirmScopeId: null,
+        expectedMetadataVersion: detail.metadataVersion,
+        reason: metaReason.trim(),
       };
       const result = await mutationAttempt.current.run(`metadata:${detail.id}`, body, (idempotencyKey) =>
         apiRequest(`/api/v1/admin/locations/${encodeURIComponent(detail.id)}/metadata`, {
@@ -618,6 +618,38 @@ export default function AdminLocationsPage() {
     }
   }
 
+  async function handleFeatureStatusUpdate(feature: AdminLocationFeature, nextStatus: "Unknown" | "NotAvailable" | "Available") {
+    if (!detail || feature.currentStatus === nextStatus) return;
+    setActionError(null);
+    setActionSuccess(null);
+    setIsSubmitting(true);
+    try {
+      const body = {
+        featureId: feature.id,
+        scopeId: feature.scopeId,
+        featureType: feature.featureType,
+        currentStatus: nextStatus,
+        reason: `Admin cập nhật trực tiếp trạng thái ${displayLabel(featureLabels, feature.featureType)} thành ${displayLabel(publishedStatusLabels, nextStatus)}.`,
+      };
+      const result = await mutationAttempt.current.run(`feature:${detail.id}:${feature.id}`, body, (idempotencyKey) =>
+        apiRequest(`/api/v1/admin/locations/${encodeURIComponent(detail.id)}/features`, {
+          method: "PATCH",
+          body,
+          idempotencyKey,
+        }),
+      );
+      if (!result) return;
+      setActionSuccess(
+        `Đã cập nhật ${displayLabel(featureLabels, feature.featureType)} thành "${displayLabel(publishedStatusLabels, nextStatus)}" trên bản đồ.`,
+      );
+      triggerReload();
+    } catch (cause) {
+      setActionError(cause instanceof Error ? cause.message : "Không thể cập nhật trạng thái tiện ích.");
+    } finally {
+      setIsSubmitting(false);
+    }
+  }
+
   async function handleProposal(proposal: AdminMetadataHistoryItem, decision: "Approve" | "Dismiss") {
     if (!detail || isSubmitting) return;
     setActionError(null);
@@ -629,17 +661,17 @@ export default function AdminLocationsPage() {
     setIsSubmitting(true);
     try {
       const body = {
-          sourceProposalId: proposal.id,
-          sourceReportId: proposal.sourceReportId ?? null,
-          sourceSubmissionId: proposal.sourceSubmissionId ?? null,
-          decision,
-          name: null,
-          formattedAddress: null,
-          latitude: null,
-          longitude: null,
-          confirmScopeId: null,
-          expectedMetadataVersion: detail.metadataVersion,
-          reason: metaReason.trim(),
+        sourceProposalId: proposal.id,
+        sourceReportId: proposal.sourceReportId ?? null,
+        sourceSubmissionId: proposal.sourceSubmissionId ?? null,
+        decision,
+        name: null,
+        formattedAddress: null,
+        latitude: null,
+        longitude: null,
+        confirmScopeId: null,
+        expectedMetadataVersion: detail.metadataVersion,
+        reason: metaReason.trim(),
       };
       const result = await mutationAttempt.current.run(`metadata:${detail.id}`, body, (idempotencyKey) =>
         apiRequest(`/api/v1/admin/locations/${encodeURIComponent(detail.id)}/metadata`, {
@@ -699,7 +731,7 @@ export default function AdminLocationsPage() {
 
     const lifecycleAction = detail.status === "Hidden" ? "Unhide"
       : detail.status === "Active" || detail.status === "Provisional" ? "Hide"
-      : null;
+        : null;
     if (!lifecycleAction) {
       setActionError("Không thể thay đổi hiển thị địa điểm ở trạng thái hiện tại.");
       return;
@@ -717,16 +749,16 @@ export default function AdminLocationsPage() {
     setIsSubmitting(true);
     try {
       const body = {
-          action: lifecycleAction,
-          effectiveAt: null,
-          evidenceSubmissionId: null,
-          reportId: null,
-          sourceProposalId: null,
-          affectedScopeIds: null,
-          replacementLocationId: null,
-          expectedMetadataVersion: detail.metadataVersion,
-          reason: lifecycleReason.trim(),
-          ...(lifecycleAction === "Unhide" && restoreStatusNeeded ? { restoreStatus } : {}),
+        action: lifecycleAction,
+        effectiveAt: null,
+        evidenceSubmissionId: null,
+        reportId: null,
+        sourceProposalId: null,
+        affectedScopeIds: null,
+        replacementLocationId: null,
+        expectedMetadataVersion: detail.metadataVersion,
+        reason: lifecycleReason.trim(),
+        ...(lifecycleAction === "Unhide" && restoreStatusNeeded ? { restoreStatus } : {}),
       };
       const result = await mutationAttempt.current.run(`lifecycle:${detail.id}`, body, (idempotencyKey) =>
         apiRequest(`/api/v1/admin/locations/${encodeURIComponent(detail.id)}/lifecycle`, {
@@ -923,11 +955,10 @@ export default function AdminLocationsPage() {
                     }
                     setSelectedId(loc.id);
                   }}
-                  className={`w-full rounded-xl border p-3 text-left transition ${
-                    selectedId === loc.id
-                      ? "border-teal-600 bg-teal-50/70 ring-1 ring-teal-600/20"
-                      : "border-slate-200 bg-white hover:border-slate-300"
-                  }`}
+                  className={`w-full rounded-xl border p-3 text-left transition ${selectedId === loc.id
+                    ? "border-teal-600 bg-teal-50/70 ring-1 ring-teal-600/20"
+                    : "border-slate-200 bg-white hover:border-slate-300"
+                    }`}
                 >
                   <div className="flex items-start justify-between gap-2">
                     <p className="font-semibold text-slate-900">{loc.name}</p>
@@ -1083,6 +1114,69 @@ export default function AdminLocationsPage() {
                     </div>
                   </form>
 
+                  <div className="space-y-3 rounded-xl border border-slate-200 bg-white p-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <h3 className="text-sm font-bold text-slate-900">Hạng mục tiếp cận đang công bố</h3>
+                        <p className="text-xs text-slate-500">
+                          Chỉnh trực tiếp trạng thái hiển thị lên bản đồ Mobile (Không · Chưa rõ · Có)
+                        </p>
+                      </div>
+                      <Badge variant="neutral">
+                        {detail.currentFeatures.filter((f) => !f.isMergeRetired).length} hạng mục
+                      </Badge>
+                    </div>
+                    {detail.currentFeatures.filter((f) => !f.isMergeRetired).length === 0 ? (
+                      <p className="text-xs text-slate-500">Chưa có hạng mục tiếp cận nào được công bố cho địa điểm này.</p>
+                    ) : (
+                      <div className="space-y-2">
+                        {detail.currentFeatures
+                          .filter((f) => !f.isMergeRetired)
+                          .map((feat) => {
+                            const statusChoices: Array<{ value: "NotAvailable" | "Unknown" | "Available"; label: string }> = [
+                              { value: "NotAvailable", label: "Không" },
+                              { value: "Unknown", label: "Chưa rõ" },
+                              { value: "Available", label: "Có" },
+                            ];
+                            return (
+                              <div
+                                key={feat.id}
+                                className="flex flex-col justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50/60 p-3 sm:flex-row sm:items-center"
+                              >
+                                <div className="min-w-0">
+                                  <p className="text-xs font-bold text-slate-900">
+                                    {displayLabel(featureLabels, feat.featureType)}
+                                  </p>
+                                  <p className="text-[11px] text-slate-500">
+                                    Đang công bố: <strong>{displayLabel(publishedStatusLabels, feat.currentStatus)}</strong> · v{feat.version}
+                                  </p>
+                                </div>
+                                <div className="flex flex-wrap gap-1.5">
+                                  {statusChoices.map((choice) => {
+                                    const active = feat.currentStatus === choice.value;
+                                    return (
+                                      <button
+                                        key={choice.value}
+                                        type="button"
+                                        disabled={isSubmitting || active}
+                                        onClick={() => handleFeatureStatusUpdate(feat, choice.value)}
+                                        className={`rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition ${active
+                                          ? "border-teal-700 bg-teal-700 text-white"
+                                          : "border-slate-200 bg-white text-slate-700 hover:bg-slate-100 disabled:opacity-60"
+                                          }`}
+                                      >
+                                        {choice.label}
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              </div>
+                            );
+                          })}
+                      </div>
+                    )}
+                  </div>
+
                   {detail.pendingSourceProposals.length > 0 && (
                     <div className="space-y-2">
                       <h3 className="text-sm font-bold text-slate-900">Đề xuất đang chờ</h3>
@@ -1195,29 +1289,29 @@ export default function AdminLocationsPage() {
                   </CardHeader>
                   <CardContent>
                     {detail.status === "Hidden" || detail.status === "Active" || detail.status === "Provisional" ? (
-                    <form onSubmit={handleLifecycleSubmit} className="space-y-3">
-                      <p className="text-xs text-slate-600">{detail.status === "Hidden" ? "Địa điểm đang bị ẩn. Hiện lại sẽ khôi phục trạng thái trước khi ẩn." : "Ẩn tạm thời sẽ giữ nguyên thông tin và tiện ích đã có."}</p>
-                      {detail.status === "Hidden" && restoreStatusNeeded && (
-                        <label className="block space-y-1 text-xs text-slate-700">
-                          <span>Chọn trạng thái khôi phục khi không có lịch sử trước khi ẩn</span>
-                          <select value={restoreStatus} onChange={(e) => setRestoreStatus(e.target.value as typeof restoreStatus)} className="h-9 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm">
-                            <option value="">Chọn trạng thái...</option>
-                            <option value="Active">Đang hoạt động</option>
-                            <option value="Provisional">Chờ xác minh</option>
-                          </select>
-                          <span className="block text-slate-500">Chọn theo tình trạng thực tế; hệ thống sẽ lưu lựa chọn và lý do.</span>
-                        </label>
-                      )}
-                      <input
-                        value={lifecycleReason}
-                        onChange={(e) => setLifecycleReason(e.target.value)}
-                        placeholder="Lý do thay đổi hiển thị (ít nhất 10 ký tự)..."
-                        className="h-9 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm"
-                      />
-                      <Button type="submit" size="sm" disabled={isSubmitting} className="w-full">
-                        {detail.status === "Hidden" ? "Hiện lại địa điểm" : "Ẩn địa điểm"}
-                      </Button>
-                    </form>
+                      <form onSubmit={handleLifecycleSubmit} className="space-y-3">
+                        <p className="text-xs text-slate-600">{detail.status === "Hidden" ? "Địa điểm đang bị ẩn. Hiện lại sẽ khôi phục trạng thái trước khi ẩn." : "Ẩn tạm thời sẽ giữ nguyên thông tin và tiện ích đã có."}</p>
+                        {detail.status === "Hidden" && restoreStatusNeeded && (
+                          <label className="block space-y-1 text-xs text-slate-700">
+                            <span>Chọn trạng thái khôi phục khi không có lịch sử trước khi ẩn</span>
+                            <select value={restoreStatus} onChange={(e) => setRestoreStatus(e.target.value as typeof restoreStatus)} className="h-9 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm">
+                              <option value="">Chọn trạng thái...</option>
+                              <option value="Active">Đang hoạt động</option>
+                              <option value="Provisional">Chờ xác minh</option>
+                            </select>
+                            <span className="block text-slate-500">Chọn theo tình trạng thực tế; hệ thống sẽ lưu lựa chọn và lý do.</span>
+                          </label>
+                        )}
+                        <input
+                          value={lifecycleReason}
+                          onChange={(e) => setLifecycleReason(e.target.value)}
+                          placeholder="Lý do thay đổi hiển thị (ít nhất 10 ký tự)..."
+                          className="h-9 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm"
+                        />
+                        <Button type="submit" size="sm" disabled={isSubmitting} className="w-full">
+                          {detail.status === "Hidden" ? "Hiện lại địa điểm" : "Ẩn địa điểm"}
+                        </Button>
+                      </form>
                     ) : <p className="text-xs text-slate-500">Không thể ẩn hoặc hiện lại địa điểm ở trạng thái {displayLabel(locationStatusLabels, detail.status)}.</p>}
                   </CardContent>
                 </Card>

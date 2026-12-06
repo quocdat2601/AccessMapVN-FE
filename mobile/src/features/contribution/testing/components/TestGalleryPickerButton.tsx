@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, StyleSheet, View } from 'react-native';
 import { Text } from '@/shared/ui/AppText';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import type { CapturedContributionMedia } from '@/entities/contribution';
+import type { CapturedContributionMedia, GpsSnapshot } from '@/entities/contribution';
 import { validateCapturedMedia } from '../../lib/verificationEngine';
 import { adaptPickerImageToMediaResult } from '../adapters/testImageAdapter';
 
@@ -23,6 +23,7 @@ interface TestGalleryPickerButtonProps {
   locationId: string;
   locationName: string;
   targetCoordinates?: { latitude: number; longitude: number } | null;
+  deviceGps?: GpsSnapshot | null;
   mode?: 'photo' | 'video';
   maxSelection?: number;
   disabled?: boolean;
@@ -31,15 +32,13 @@ interface TestGalleryPickerButtonProps {
 }
 
 /**
- * Isolated TEST-ONLY component.
- * Allows picking existing photos/videos from the mobile device to test AI Pre-scan and Verification.
- * Wrapped in __DEV__ guard so it is completely tree-shaken in production.
+ * Allows picking existing photos/videos from the mobile device gallery.
  */
-// ponytail: kept enabled in Release builds for capstone demo; restore __DEV__ or feature-flag gate before public store release
 export function TestGalleryPickerButton({
   locationId,
   locationName,
   targetCoordinates,
+  deviceGps,
   mode = 'photo',
   maxSelection = 1,
   disabled = false,
@@ -116,7 +115,8 @@ export function TestGalleryPickerButton({
             },
             locationId,
             locationName,
-            targetCoordinates
+            targetCoordinates,
+            deviceGps
           );
           validItems.push(adaptedMedia);
         }
@@ -167,11 +167,6 @@ export function TestGalleryPickerButton({
       ) : (
         <MaterialCommunityIcons name="image-multiple-outline" size={22} color="#ffffff" />
       )}
-      {__DEV__ ? (
-        <View style={styles.testBadge} pointerEvents="none">
-          <Text style={styles.testBadgeText} allowFontScaling={false} numberOfLines={1}>TEST</Text>
-        </View>
-      ) : null}
     </Pressable>
   );
 }
@@ -193,23 +188,5 @@ const styles = StyleSheet.create({
   },
   disabled: {
     opacity: 0.4,
-  },
-  testBadge: {
-    position: 'absolute',
-    top: -6,
-    right: -6,
-    backgroundColor: '#facc15',
-    borderRadius: 4,
-    paddingHorizontal: 3,
-    paddingVertical: 1,
-    borderWidth: 1,
-    borderColor: 'rgba(0, 0, 0, 0.3)',
-  },
-  testBadgeText: {
-    color: '#0f172a',
-    fontSize: 7.5,
-    lineHeight: 9,
-    fontWeight: '800',
-    letterSpacing: 0.2,
   },
 });

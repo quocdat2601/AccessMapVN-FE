@@ -198,7 +198,13 @@ function normalizeReportDetail(raw: unknown): ReportDetail {
             ? h.findingType
             : undefined,
       occurredAt: String(h.occurredAt ?? base.createdAt),
+      verificationOutcome: typeof h.verificationOutcome === "string" ? h.verificationOutcome : undefined,
+      findingType: typeof h.findingType === "string" ? h.findingType : undefined,
     })),
+    publishedMediaIds: Array.isArray(outerRec.publishedMediaIds) ? outerRec.publishedMediaIds.map(String) : undefined,
+    hiddenMediaIds: Array.isArray(outerRec.hiddenMediaIds) ? outerRec.hiddenMediaIds.map(String) : undefined,
+    previousFeatureStatus: typeof outerRec.previousFeatureStatus === "string" ? outerRec.previousFeatureStatus : undefined,
+    newFeatureStatus: typeof outerRec.newFeatureStatus === "string" ? outerRec.newFeatureStatus : undefined,
     version: Number(innerReport.version ?? 1),
   };
 }

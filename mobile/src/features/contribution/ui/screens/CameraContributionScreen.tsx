@@ -126,6 +126,7 @@ function ActiveCameraContributionScreen() {
   const [targetCoords, setTargetCoords] = useState<{ latitude: number; longitude: number } | null>(
     !isNaN(paramLat) && !isNaN(paramLng) ? { latitude: paramLat, longitude: paramLng } : null
   );
+  const hasExplicitTargetRef = useRef(!isNaN(paramLat) && !isNaN(paramLng));
   const [showLocationModal, setShowLocationModal] = useState(false);
 
   const [cameraPermission, requestCameraPermission, getCameraPermission] = ExpoCamera.useCameraPermissions();
@@ -241,10 +242,12 @@ function ActiveCameraContributionScreen() {
             if (parts.length > 0) {
               const fullAddr = parts.join(', ');
               setCurrentAddress(fullAddr);
-              setTargetAddress((prev) => prev || fullAddr);
-              setTargetLocationName((prev) =>
-                !prev || prev === 'Địa điểm mới gần bạn' || prev === 'S9.01' ? parts[0] || 'Vị trí hiện tại' : prev
-              );
+              if (!hasExplicitTargetRef.current) {
+                setTargetAddress((prev) => prev || fullAddr);
+                setTargetLocationName((prev) =>
+                  !prev || prev === 'Địa điểm mới gần bạn' || prev === 'S9.01' ? parts[0] || 'Vị trí hiện tại' : prev
+                );
+              }
               return;
             }
           }
@@ -255,10 +258,12 @@ function ActiveCameraContributionScreen() {
           const fallback = await reverseGeocode(current.coords.latitude, current.coords.longitude);
           if (fallback && mounted.current) {
             setCurrentAddress(fallback);
-            setTargetAddress((prev) => prev || fallback);
-            setTargetLocationName((prev) =>
-              !prev || prev === 'Địa điểm mới gần bạn' || prev === 'S9.01' ? fallback.split(',')[0]?.trim() || 'Vị trí hiện tại' : prev
-            );
+            if (!hasExplicitTargetRef.current) {
+              setTargetAddress((prev) => prev || fallback);
+              setTargetLocationName((prev) =>
+                !prev || prev === 'Địa điểm mới gần bạn' || prev === 'S9.01' ? fallback.split(',')[0]?.trim() || 'Vị trí hiện tại' : prev
+              );
+            }
           }
         } catch {
           // ignore fallback error
@@ -372,29 +377,17 @@ function ActiveCameraContributionScreen() {
 
   const handleSelectLocation = useCallback(
     (data: SelectedLocationData) => {
+      hasExplicitTargetRef.current = true;
       setTargetLocationId(data.id);
       setTargetLocationName(data.name);
       setTargetAddress(data.address || null);
       setTargetCoords({ latitude: data.latitude, longitude: data.longitude });
-      setGps({
-        latitude: data.latitude,
-        longitude: data.longitude,
-        accuracy: 5.0,
-        timestamp: Date.now(),
-      });
       if (capturedMediaList.length > 0) {
-        const nextGps = {
-          latitude: data.latitude,
-          longitude: data.longitude,
-          accuracy: 5.0,
-          timestamp: Date.now(),
-        };
         setCapturedMediaList((prev) =>
           prev.map((item) => ({
             ...item,
             locationId: data.id,
             locationName: data.name,
-            gps: nextGps,
           }))
         );
       }
@@ -611,13 +604,7 @@ function ActiveCameraContributionScreen() {
         capturedAt: Date.now(),
         locationId: targetLocationId,
         locationName: targetLocationName,
-        gps:
-          targetCoords
-            ? { latitude: targetCoords.latitude, longitude: targetCoords.longitude, accuracy: 5.0, timestamp: Date.now() }
-            : gps ??
-              (targetPoiCoords
-                ? { latitude: targetPoiCoords.latitude, longitude: targetPoiCoords.longitude, accuracy: 5.0, timestamp: Date.now() }
-                : null),
+        gps: gps ?? null,
       };
       startPreScanForMedia(media);
     } catch {
@@ -656,13 +643,7 @@ function ActiveCameraContributionScreen() {
           capturedAt: Date.now(),
           locationId: targetLocationId,
           locationName: targetLocationName,
-          gps:
-            targetCoords
-              ? { latitude: targetCoords.latitude, longitude: targetCoords.longitude, accuracy: 5.0, timestamp: Date.now() }
-              : gps ??
-                (targetPoiCoords
-                  ? { latitude: targetPoiCoords.latitude, longitude: targetPoiCoords.longitude, accuracy: 5.0, timestamp: Date.now() }
-                  : null),
+          gps: gps ?? null,
         });
       }
     } catch (error) {
@@ -734,11 +715,7 @@ function ActiveCameraContributionScreen() {
         capturedMedia.gps ??
         capturedMediaList.find((m) => m.gps)?.gps ??
         gps ??
-        (targetCoords
-          ? { latitude: targetCoords.latitude, longitude: targetCoords.longitude, accuracy: 5.0, timestamp: Date.now() }
-          : targetPoiCoords
-            ? { latitude: targetPoiCoords.latitude, longitude: targetPoiCoords.longitude, accuracy: 5.0, timestamp: Date.now() }
-            : null);
+        null;
 
       if (!capturedMedia.gps && resolvedGpsSnapshot) {
         setCapturedMediaList((prev) =>
@@ -755,7 +732,7 @@ function ActiveCameraContributionScreen() {
         : null;
 
       const poiCoords =
-        targetCoords ?? targetPoiCoords ?? getPoiAnchorCoords(targetLocationId, targetLocationName, contributorCoords);
+        targetCoords ?? targetPoiCoords ?? getPoiAnchorCoords(targetLocationId, targetLocationName);
 
       const evalInput: VerificationMatrixInput = {
         cvConfidence,
@@ -792,6 +769,7 @@ function ActiveCameraContributionScreen() {
           qualityWarning={preScanQualityWarning}
           locationName={targetLocationName}
           locationAddress={targetAddress}
+          targetCoords={targetCoords ?? targetPoiCoords}
           resubmitSubmissionId={resubmitSubmissionId}
           expectedRevision={expectedRevision}
           moderatorNote={moderatorNote}
@@ -1022,6 +1000,7 @@ function ActiveCameraContributionScreen() {
               locationId={targetLocationId}
               locationName={targetLocationName}
               targetCoordinates={targetCoords ?? targetPoiCoords}
+              deviceGps={gps}
               mode={mode}
               maxSelection={
                 flow === 'report'

@@ -73,12 +73,19 @@ export interface PlaceDto {
   operator?: string | null;
   lng: number;
   lat: number;
+  published_feature_statuses?: Partial<
+    Record<'Ramp' | 'EntranceDoor' | 'Elevator' | 'AccessibleRestroom', 'Available' | 'Limited' | 'NotAvailable' | 'Unknown'>
+  >;
+  has_ai_confidence?: boolean;
+  feature_confidences?: Partial<Record<'Ramp' | 'EntranceDoor' | 'Elevator' | 'AccessibleRestroom', number>>;
   has_ramp?: boolean | null;
   has_elevator?: boolean | null;
   has_tactile_paving?: boolean | null;
   has_accessible_restroom?: boolean | null;
   door_width_ok?: boolean | null;
   accessibility_score: number;
+  access_level?: 0 | 1 | 2 | 3;
+  access_flags?: number;
   accessibility_note: string | null;
   floor_level?: number | null;
   building_id?: string | null;

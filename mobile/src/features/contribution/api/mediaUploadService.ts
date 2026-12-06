@@ -43,6 +43,8 @@ export interface SubmissionUserMeasurements {
 export interface UploadCaptureContext {
   latitude?: number;
   longitude?: number;
+  targetLatitude?: number;
+  targetLongitude?: number;
   accuracyMeters?: number;
   locationId?: string;
   scopeId?: string;
@@ -158,8 +160,12 @@ async function tryUploadViaBackendIntent(
 ): Promise<string | null> {
   lastUploadIntentError = null;
   const nowIso = new Date().toISOString();
-  const lat = captureContext?.latitude ?? 10.7736;
-  const lng = captureContext?.longitude ?? 106.7011;
+  const hasGps = captureContext?.latitude != null && captureContext?.longitude != null;
+  const lat = captureContext?.latitude;
+  const lng = captureContext?.longitude;
+  const proposedLat = captureContext?.targetLatitude ?? lat;
+  const proposedLng = captureContext?.targetLongitude ?? lng;
+  const hasProposedPosition = proposedLat != null && proposedLng != null;
   const hasLocationUuid = Boolean(
     captureContext?.locationId && UUID_V4_RE.test(captureContext.locationId)
   );
@@ -183,15 +189,21 @@ async function tryUploadViaBackendIntent(
         captureMetadata: {
           source: 'InAppCamera',
           capturedAt: nowIso,
-          position: {
-            latitude: lat,
-            longitude: lng,
-            accuracyMeters: captureContext?.accuracyMeters ?? 5,
-            fixRecordedAt: nowIso,
-          },
+          ...(hasGps
+            ? {
+                position: {
+                  latitude: lat,
+                  longitude: lng,
+                  accuracyMeters: captureContext?.accuracyMeters ?? 5,
+                  fixRecordedAt: nowIso,
+                },
+              }
+            : {}),
           ...(hasLocationUuid
             ? { locationId: captureContext!.locationId }
-            : { proposedPlacePosition: { latitude: lat, longitude: lng } }),
+            : hasProposedPosition
+              ? { proposedPlacePosition: { latitude: proposedLat, longitude: proposedLng } }
+              : {}),
         },
         ...(hasScopeUuid
           ? { scopeId: captureContext!.scopeId }
@@ -438,8 +450,8 @@ export async function submitContributionToBackend(
     client_submission_id: string;
     location_id: string;
     feature_tags: string[];
-    gps_lat: number;
-    gps_lng: number;
+    gps_lat?: number;
+    gps_lng?: number;
     text_description?: string;
     [key: string]: unknown;
   },
@@ -449,6 +461,8 @@ export async function submitContributionToBackend(
     mediaIds?: string[];
     suggestionCorrelationId?: string;
     locationName?: string;
+    targetLatitude?: number;
+    targetLongitude?: number;
     scopeId?: string;
     proposedScope?: ProposedUploadScope;
     claimedStatus?: 'Available' | 'Limited' | 'NotAvailable' | 'Unknown';
@@ -577,8 +591,8 @@ export async function submitContributionToBackend(
         ? { locationId: legacyPayload.location_id }
         : {
             placeName: options.locationName || 'Địa điểm khảo sát',
-            latitude: legacyPayload.gps_lat,
-            longitude: legacyPayload.gps_lng,
+            latitude: options.targetLatitude ?? legacyPayload.gps_lat,
+            longitude: options.targetLongitude ?? legacyPayload.gps_lng,
             positionSource: 'ManualPin',
           }),
       ...(hasUuidScope

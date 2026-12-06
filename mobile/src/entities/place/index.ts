@@ -2,8 +2,10 @@ export * from './model/types';
 export * from './model/mockS901Places';
 export {
   fetchPlacesInBBox,
+  mergePlaceMetadata,
   fetchPlaceById,
   fetchPublicPlaceById,
+  fetchRawLocationDetail,
   fetchPlaceEvidence,
   fetchPlaceSurroundings,
   reverseGeocode,

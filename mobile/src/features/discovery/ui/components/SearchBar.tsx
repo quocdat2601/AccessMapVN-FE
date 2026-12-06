@@ -90,17 +90,6 @@ export function SearchBar({
           </TouchableOpacity>
         )}
 
-        {/* Voice Search Button */}
-        <TouchableOpacity
-          style={styles.voiceButton}
-          onPress={onVoicePress}
-          accessibilityRole="button"
-          accessibilityLabel="Tìm kiếm bằng giọng nói"
-          activeOpacity={0.7}
-        >
-          <Ionicons name="mic-outline" size={19} color={Colors.textSecondary} />
-        </TouchableOpacity>
-
         {/* Filter Button */}
         <TouchableOpacity
           style={[styles.filterButton, activeFilterCount > 0 && styles.filterButtonActive]}
@@ -169,14 +158,6 @@ const styles = StyleSheet.create({
   clearButton: {
     padding: 4,
     marginRight: 2,
-  },
-  voiceButton: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginLeft: 4,
   },
   filterButton: {
     width: 34,

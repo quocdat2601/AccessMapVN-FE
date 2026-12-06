@@ -166,7 +166,7 @@ export interface LocationIntegrity {
   poiCode: string;
   latitude: number;
   longitude: number;
-  gpsAccuracyMeters: number;
+  gpsAccuracyMeters: number | null;
   surveyArea: string;
   scope?: AccessScopeDto;
   mismatchMeters?: number;
