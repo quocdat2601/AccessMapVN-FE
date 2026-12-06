@@ -15,7 +15,7 @@ const isServer = typeof window === 'undefined' && Platform.OS === 'web';
 export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
   auth: {
     storage: isServer || !isSupabaseConfigured ? undefined : AsyncStorage,
-    autoRefreshToken: isSupabaseConfigured && !isServer,
+    autoRefreshToken: false,
     persistSession: isSupabaseConfigured && !isServer,
     detectSessionInUrl: false,
   },

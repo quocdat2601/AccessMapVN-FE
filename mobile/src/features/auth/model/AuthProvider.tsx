@@ -666,7 +666,6 @@ export function AuthProvider({ children }: PropsWithChildren) {
         ? identifier.trim().toLowerCase()
         : normalizeVietnamPhone(identifier) ?? identifier.trim();
 
-      let allowSupabaseFallback = false;
       try {
         const tokens = await apiClient.post<BackendLoginTokensResponse>(
           '/api/v1/auth/login',
@@ -678,31 +677,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
           return;
         }
       } catch (error) {
-        if (
-          error instanceof ApiError &&
-          (error.status === 401 || error.status === 404 || error.status === 503) &&
-          normalizedIdentifier.includes('@') &&
-          isSupabaseConfigured
-        ) {
-          allowSupabaseFallback = true;
-        } else {
-          throw new Error(mapAuthErrorMessage(error, 'Không thể đăng nhập tài khoản.'));
-        }
-      }
-
-      if (allowSupabaseFallback && isSupabaseConfigured) {
-        const { data: signInData, error } = await supabase.auth.signInWithPassword({
-          email: normalizedIdentifier,
-          password,
-        });
-        if (error) throw new Error(mapAuthErrorMessage(error, 'Không thể đăng nhập tài khoản.'));
-        const userRole = String(signInData?.user?.app_metadata?.role ?? '').toLowerCase();
-        if (userRole === 'admin' || userRole === 'moderator') {
-          await supabase.auth.signOut();
-          throw new Error('Tài khoản quản trị viên không được phép đăng nhập trên ứng dụng di động. Vui lòng sử dụng tài khoản người dùng thông thường.');
-        }
-        await refreshProfile();
-        return;
+        throw new Error(mapAuthErrorMessage(error, 'Không thể đăng nhập tài khoản.'));
       }
 
       throw new Error('Không thể xác thực tài khoản qua máy chủ.');
