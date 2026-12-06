@@ -62,7 +62,7 @@ export function AccessibilitySummary({
   const clampedTrust = Math.max(0, Math.min(100, Math.round(trustPercent)));
   const showConfidenceBar = hasAiConfidence && clampedTrust > 0;
   const lowConfidenceFeatures = features.filter(
-    (f) => f.confidencePercent != null && f.confidencePercent < 70
+    (f) => f.publishedStatus !== 'NotAvailable' && f.confidencePercent != null && f.confidencePercent < 70
   );
   const unavailableFeatures = features.filter((f) => f.publishedStatus === 'NotAvailable');
   const limitedFeatures = features.filter(
@@ -332,9 +332,15 @@ export function AccessibilitySummary({
               feature.communityLabel === 'CommunityUnderReview';
 
             let consensusHint: string | null = null;
-            const isLowScore = feature.confidencePercent != null && feature.confidencePercent < 70;
+            const isLowScore =
+              !isUnavailable && feature.confidencePercent != null && feature.confidencePercent < 70;
             if (hasFeatureConflict) {
               consensusHint = 'Có phản ánh mới';
+            } else if (isUnavailable) {
+              consensusHint =
+                (feature.eligibleVoterCount ?? 0) > 0
+                  ? `${feature.eligibleVoterCount} xác nhận`
+                  : null;
             } else if (feature.confidencePercent != null) {
               consensusHint = `Tin cậy ${feature.confidencePercent}%`;
             } else if ((feature.eligibleVoterCount ?? 0) > 0) {
