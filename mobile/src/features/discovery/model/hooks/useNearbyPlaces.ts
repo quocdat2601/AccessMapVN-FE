@@ -27,6 +27,43 @@ function saveDiskCache(key: string, places: PlaceDto[]): void {
   ).catch((error) => console.warn('[PlacesCache] Cannot save cache', error));
 }
 
+function expandBoundingBox(
+  box: BoundingBox,
+  padFactor: number,
+  minSpanDeg: number,
+  maxSpanDeg: number
+): BoundingBox {
+  const rawLatSpan = Math.abs(box.north - box.south);
+  const rawLngSpan = Math.abs(box.east - box.west);
+  const centerLat = (box.north + box.south) / 2;
+  const centerLng = (box.east + box.west) / 2;
+  const targetLatSpan = Math.max(
+    rawLatSpan,
+    Math.min(maxSpanDeg, Math.max(minSpanDeg, rawLatSpan * (1 + padFactor * 2)))
+  );
+  const targetLngSpan = Math.max(
+    rawLngSpan,
+    Math.min(maxSpanDeg, Math.max(minSpanDeg, rawLngSpan * (1 + padFactor * 2)))
+  );
+  const halfLat = targetLatSpan / 2;
+  const halfLng = targetLngSpan / 2;
+  return {
+    north: Math.min(85, centerLat + halfLat),
+    south: Math.max(-85, centerLat - halfLat),
+    east: Math.min(180, centerLng + halfLng),
+    west: Math.max(-180, centerLng - halfLng),
+  };
+}
+
+function isBoxCoveredBy(inner: BoundingBox, outer: BoundingBox, toleranceDeg = 0.002): boolean {
+  return (
+    inner.north <= outer.north + toleranceDeg &&
+    inner.south >= outer.south - toleranceDeg &&
+    inner.east <= outer.east + toleranceDeg &&
+    inner.west >= outer.west - toleranceDeg
+  );
+}
+
 function mergePlaceDto(existing: PlaceDto | undefined, updated: PlaceDto): PlaceDto {
   if (!existing) return updated;
   return {
@@ -56,6 +93,7 @@ export function useNearbyPlaces(
   const criteriaRef = useRef<DiscoveryCriteriaPayload | undefined>(discoveryCriteria);
   const fetchSeqRef = useRef<number>(0);
   const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const prefetchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const retryCountRef = useRef<number>(0);
   const needsRevalidationRef = useRef(true);
   const fetchPlacesRef = useRef<
@@ -65,6 +103,7 @@ export function useNearbyPlaces(
   useEffect(() => () => {
     fetchSeqRef.current++;
     if (retryTimerRef.current) clearTimeout(retryTimerRef.current);
+    if (prefetchTimerRef.current) clearTimeout(prefetchTimerRef.current);
   }, []);
 
   const ensureCache = useCallback((key: string): Map<string, PlaceDto> => {
@@ -74,6 +113,29 @@ export function useNearbyPlaces(
     }
     return cacheRef.current;
   }, []);
+
+  const commitCacheResults = useCallback(
+    (cache: Map<string, PlaceDto>, key: string, incoming: PlaceDto[]) => {
+      // Accumulative merge: keep existing loaded places so they never disappear or flash while panning
+      incoming.forEach((p) => cache.set(p.id, mergePlaceDto(cache.get(p.id), p)));
+
+      // LRU eviction if cache exceeds 1200 venues
+      if (cache.size > 1200) {
+        const excess = cache.size - 1000;
+        const keys = cache.keys();
+        for (let i = 0; i < excess; i++) {
+          const k = keys.next().value;
+          if (k) cache.delete(k);
+        }
+      }
+
+      const nextPlaces = Array.from(cache.values());
+      warmPlacesByCriteria.set(key, nextPlaces);
+      setPlaces(nextPlaces);
+      saveDiskCache(key, nextPlaces);
+    },
+    []
+  );
 
   const selectedPlace = places.find((p) => p.id === selectedId) ?? null;
 
@@ -120,19 +182,15 @@ export function useNearbyPlaces(
         }
       }
 
-      const requestBox: BoundingBox =
-        latSpan > 0.018
-          ? box
-          : {
-              north: box.north + latSpan * 0.25,
-              south: box.south - latSpan * 0.25,
-              east: box.east + lngSpan * 0.25,
-              west: box.west - lngSpan * 0.25,
-            };
+      const requestBox = expandBoundingBox(box, 0.5, 0.025, 0.13);
 
       if (retryTimerRef.current) {
         clearTimeout(retryTimerRef.current);
         retryTimerRef.current = null;
+      }
+      if (prefetchTimerRef.current) {
+        clearTimeout(prefetchTimerRef.current);
+        prefetchTimerRef.current = null;
       }
 
       const seq = ++fetchSeqRef.current;
@@ -170,24 +228,27 @@ export function useNearbyPlaces(
           invalidateDiskCaches();
           needsRevalidationRef.current = false;
         }
-        // Accumulative merge: keep existing loaded places so they never disappear or flash while panning
-        data.forEach((p) => cache.set(p.id, mergePlaceDto(cache.get(p.id), p)));
-
-        // LRU eviction if cache exceeds 1200 venues
-        if (cache.size > 1200) {
-          const excess = cache.size - 1000;
-          const keys = cache.keys();
-          for (let i = 0; i < excess; i++) {
-            const k = keys.next().value;
-            if (k) cache.delete(k);
-          }
-        }
-
-        const nextPlaces = Array.from(cache.values());
-        warmPlacesByCriteria.set(key, nextPlaces);
         retryCountRef.current = 0;
-        setPlaces(nextPlaces);
-        saveDiskCache(key, nextPlaces);
+        commitCacheResults(cache, key, data);
+
+        // Silent background prefetch for surrounding area (~10-16 km) so panning shows pins without blanks
+        const prefetchBox = expandBoundingBox(box, 1.5, 0.09, 0.15);
+        if (!isBoxCoveredBy(prefetchBox, requestBox)) {
+          prefetchTimerRef.current = setTimeout(() => {
+            prefetchTimerRef.current = null;
+            if (seq !== fetchSeqRef.current) return;
+            void fetchPlacesInBBox(prefetchBox, 14, undefined, criteria)
+              .then((prefetched) => {
+                if (seq !== fetchSeqRef.current) return;
+                commitCacheResults(cache, key, prefetched);
+                if (prefetched.length < 20) {
+                  lastFetchCappedRef.current = false;
+                  lastFetchedBox.current = prefetchBox;
+                }
+              })
+              .catch(() => {});
+          }, 400);
+        }
       } catch {
         if (seq === fetchSeqRef.current) {
           // Keep existing cached places and retry automatically on transient failures
@@ -207,7 +268,7 @@ export function useNearbyPlaces(
         }
       }
     },
-    [ensureCache]
+    [commitCacheResults, ensureCache]
   );
 
   fetchPlacesRef.current = fetchPlaces;
@@ -269,6 +330,10 @@ export function useNearbyPlaces(
         clearTimeout(retryTimerRef.current);
         retryTimerRef.current = null;
       }
+      if (prefetchTimerRef.current) {
+        clearTimeout(prefetchTimerRef.current);
+        prefetchTimerRef.current = null;
+      }
     };
   }, [bbox, criteriaKey, discoveryCriteria, ensureCache, fetchPlaces]);
 
@@ -283,6 +348,10 @@ export function useNearbyPlaces(
 
   const removePlace = useCallback((id: string) => {
     fetchSeqRef.current++;
+    if (prefetchTimerRef.current) {
+      clearTimeout(prefetchTimerRef.current);
+      prefetchTimerRef.current = null;
+    }
     lastFetchedBox.current = null;
     lastFetchCappedRef.current = false;
     const key = lastCriteriaKeyRef.current;
