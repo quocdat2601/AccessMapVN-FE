@@ -42,6 +42,6 @@ export function runCommentTests() {
     sourceType: 'Comment',
     sourceId: 'target-comment',
   });
-  assert.equal(push?.sourceId, '');
+  assert.equal(push?.sourceId, 'target-comment');
   console.log('  Comment reaction and notification mapping fixtures passed.');
 }

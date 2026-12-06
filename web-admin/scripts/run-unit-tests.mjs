@@ -134,11 +134,27 @@ try {
 async function runDisputePageRenderTests() {
   const React = require('react');
   const { renderToStaticMarkup } = require('react-dom/server');
-  const { groupDisputeMedia } = await importTsModule('src/entities/community-moderation/lib/dispute-evidence.ts');
+  const { groupDisputeMedia, reportMediaOptions } = await importTsModule('src/entities/community-moderation/lib/dispute-evidence.ts');
   const symbol = Symbol.for('dispute-page-fixture');
-  const fixture = { groupDisputeMedia, detail: null };
+  const fixture = { groupDisputeMedia, reportMediaOptions, detail: null };
   globalThis[symbol] = fixture;
   const moduleUrl = (source) => 'data:text/javascript;base64,' + Buffer.from(source).toString('base64');
+  const transpileUrl = async (relativePath, imports, jsx = true) => {
+    const fullPath = path.join(webAdminRoot, relativePath);
+    let source = fs.readFileSync(fullPath, 'utf8');
+    for (const [specifier, url] of Object.entries(imports)) source = source.replaceAll(specifier, url);
+    let { outputText } = ts.transpileModule(source, {
+      fileName: fullPath,
+      compilerOptions: {
+        module: ts.ModuleKind.ESNext,
+        target: ts.ScriptTarget.ES2022,
+        esModuleInterop: true,
+        ...(jsx ? { jsx: ts.JsxEmit.ReactJSX } : {}),
+      },
+    });
+    if (jsx) outputText = outputText.replaceAll('react/jsx-runtime', pathToFileURL(require.resolve('react/jsx-runtime')).href);
+    return moduleUrl(outputText);
+  };
   const reactUrl = pathToFileURL(require.resolve('react')).href;
   const componentStub = moduleUrl(`
     import React from '${reactUrl}';
@@ -151,8 +167,10 @@ async function runDisputePageRenderTests() {
   const iconsStub = moduleUrl(`
     import React from '${reactUrl}';
     const icon = () => React.createElement('span');
-    export const ArrowLeft = icon, Camera = icon, ExternalLink = icon, MapPin = icon,
-      Scale = icon, ShieldCheck = icon, Video = icon;
+    export const ArrowLeft = icon, Camera = icon, Check = icon, ChevronDown = icon,
+      ChevronUp = icon, Clock3 = icon, Copy = icon, ExternalLink = icon, Eye = icon,
+      EyeOff = icon, MapPin = icon, Maximize2 = icon, MessageSquare = icon, Scale = icon,
+      ShieldCheck = icon, Video = icon, X = icon;
   `);
   const entitiesStub = moduleUrl(`
     export const disputeDecisionLabels = {}, disputeStatusLabels = {}, featureLabels = {},
@@ -166,27 +184,52 @@ async function runDisputePageRenderTests() {
   const hookStub = moduleUrl(`
     export const useDisputeDetail = () => globalThis[Symbol.for('dispute-page-fixture')].detail;
   `);
-  const groupingStub = moduleUrl(`
-    export const groupDisputeMedia = globalThis[Symbol.for('dispute-page-fixture')].groupDisputeMedia;
+  const publicMediaHookStub = moduleUrl(`
+    export const usePublicLocationMedia = () => ({ items: [], isLoading: false, error: null });
   `);
-  const imports = {
+  const groupingStub = moduleUrl(`
+    const f = globalThis[Symbol.for('dispute-page-fixture')];
+    export const groupDisputeMedia = f.groupDisputeMedia;
+    export const reportMediaOptions = f.reportMediaOptions;
+  `);
+  const baseImports = {
     'next/link': componentStub,
     'lucide-react': iconsStub,
     '@/entities/community-moderation/lib/dispute-evidence': groupingStub,
     '@/entities/community-moderation/lib/presentation': presentationStub,
     '@/entities/community-moderation': entitiesStub,
     '@/features/community-moderation/model/use-dispute-detail': hookStub,
+    '@/features/community-moderation/model/use-public-location-media': publicMediaHookStub,
     '@/shared/ui/badge': componentStub,
     '@/shared/ui/button': componentStub,
     '@/shared/ui/card': componentStub,
     '@/shared/ui/empty-state': componentStub,
     '@/shared/ui/skeleton': componentStub,
   };
+  const buildPageImports = async (reactTargetUrl) => {
+    const reactImports = { 'from "react"': `from "${reactTargetUrl}"`, ...baseImports };
+    const mediaLightboxUrl = await transpileUrl('src/views/community-moderation/ui/dispute/media-lightbox.tsx', reactImports);
+    const mediaPickerUrl = await transpileUrl('src/views/community-moderation/ui/dispute/media-visibility-picker.tsx', { ...reactImports, './media-lightbox': mediaLightboxUrl });
+    const reportCardUrl = await transpileUrl('src/views/community-moderation/ui/dispute/report-verdict-card.tsx', reactImports);
+    const heroUrl = await transpileUrl('src/views/community-moderation/ui/dispute/dispute-hero.tsx', reactImports);
+    const tabsUrl = await transpileUrl('src/views/community-moderation/ui/dispute/dispute-case-tabs.tsx', { ...reactImports, './media-lightbox': mediaLightboxUrl });
+    const panelUrl = await transpileUrl('src/views/community-moderation/ui/dispute/dispute-decision-panel.tsx', {
+      ...reactImports,
+      './media-lightbox': mediaLightboxUrl,
+      './media-visibility-picker': mediaPickerUrl,
+      './report-verdict-card': reportCardUrl,
+    });
+    return {
+      ...reactImports,
+      './dispute/dispute-case-tabs': tabsUrl,
+      './dispute/dispute-decision-panel': panelUrl,
+      './dispute/dispute-hero': heroUrl,
+      './dispute/media-lightbox': mediaLightboxUrl,
+      './dispute/report-verdict-card': reportCardUrl,
+    };
+  };
   try {
-    const { DisputeDetailPage } = await importTsModule('src/views/community-moderation/ui/dispute-detail-page.tsx', {
-      'from "react"': `from "${reactUrl}"`,
-      ...imports,
-    }, true);
+    const { DisputeDetailPage } = await importTsModule('src/views/community-moderation/ui/dispute-detail-page.tsx', await buildPageImports(reactUrl), true);
     const reports = ['a', 'b'].map((name) => ({
       id: `report-${name}`, version: 3, reporterDisplayName: name, status: 'LinkedToDispute',
       reason: 'Other', description: `Report ${name}`, createdAt: '2026-01-01',
@@ -203,9 +246,8 @@ async function runDisputePageRenderTests() {
     };
     const markup = renderToStaticMarkup(React.createElement(DisputeDetailPage, { id: 'case-a' }));
     assert.equal((markup.match(/<img /g) ?? []).length, 2);
-    assert.match(markup, /Báo cáo liên kết \(2\)/);
-    assert.match(markup, /Bình chọn liên kết \(2\)/);
-    assert.match(markup, /Đánh dấu tất cả không hợp lệ/);
+    assert.match(markup, /Chi tiết báo cáo đối chiếu \(2\)/);
+    assert.match(markup, /1\. Kết luận từng báo cáo \(2\)/);
     assert.doesNotMatch(markup, /AI TB|Chỉ số hồ sơ minh chứng|Tạo cảnh báo tạm thời|Yêu cầu minh chứng/);
     fixture.detail.data.status = 'CorrectionPending';
     const pending = renderToStaticMarkup(React.createElement(DisputeDetailPage, { id: 'case-a' }));
@@ -223,11 +265,20 @@ async function runDisputePageRenderTests() {
         return [f.states[index], value => { f.states[index] = typeof value === 'function' ? value(f.states[index]) : value; }];
       }
       export function useMemo(callback) { return callback(); }
+      export function useEffect() {}
     `);
-    const { DisputeDetailPage: renderPage } = await importTsModule('src/views/community-moderation/ui/dispute-detail-page.tsx', {
-      'from "react"': `from "${reactHookStub}"`, ...imports,
-    }, true);
-    function render() { fixture.index = 0; return renderPage({ id: 'case-a' }); }
+    const { DisputeDetailPage: renderPage } = await importTsModule('src/views/community-moderation/ui/dispute-detail-page.tsx', await buildPageImports(reactHookStub), true);
+    function expand(node) {
+      if (Array.isArray(node)) return node.map(expand);
+      if (React.isValidElement(node)) {
+        if (typeof node.type === 'function') return expand(node.type(node.props));
+        if (node.props && node.props.children !== undefined) {
+          return React.cloneElement(node, { ...node.props, children: expand(node.props.children) });
+        }
+      }
+      return node;
+    }
+    function render() { fixture.index = 0; return expand(renderPage({ id: 'case-a' })); }
     function find(tree, predicate) {
       if (Array.isArray(tree)) {
         for (const child of tree) { const result = find(child, predicate); if (result) return result; }
@@ -242,19 +293,23 @@ async function runDisputePageRenderTests() {
       assert.ok(element, `Missing ${label}`);
       return element;
     }
-    const bulk = find(render(), (node) => node.props.children === 'Đánh dấu tất cả không hợp lệ');
-    assert.ok(bulk);
-    bulk.props.onClick();
-    assert.equal(byLabel('Kết quả báo cáo report-a').props.value, 'ConfirmedInvalid');
-    assert.equal(byLabel('Kết quả báo cáo report-b').props.value, 'ConfirmedInvalid');
-    byLabel('Kết quả báo cáo report-a').props.onChange({ target: { value: 'ConfirmedValid' } });
+    function outcomeButton(reportId, labelText) {
+      const group = byLabel(`Kết quả báo cáo ${reportId}`);
+      const btn = find(group, (node) => node.type === 'button' && node.props.children === labelText);
+      assert.ok(btn, `Missing outcome button ${labelText} for ${reportId}`);
+      return btn;
+    }
+    outcomeButton('report-a', 'Hợp lệ').props.onClick();
+    outcomeButton('report-b', 'Không hợp lệ').props.onClick();
+    assert.match(outcomeButton('report-a', 'Hợp lệ').props.className, /bg-teal-600/);
+    assert.match(outcomeButton('report-b', 'Không hợp lệ').props.className, /bg-rose-600/);
     for (const report of reports) {
       byLabel(`Phân loại kết luận ${report.id}`).props.onChange({ target: { value: 'Other' } });
       byLabel(`Lý do kết quả báo cáo ${report.id}`).props.onChange({ target: { value: 'Reviewed evidence carefully' } });
     }
     find(render(), (node) => node.props.id === 'dispute-reason').props.onChange({ target: { value: 'Reviewed the dispute carefully' } });
     reports[0].version = 4;
-    assert.equal(byLabel('Kết quả báo cáo report-a').props.value, '');
+    assert.doesNotMatch(outcomeButton('report-a', 'Hợp lệ').props.className, /bg-teal-600/);
     reports[0].version = 3;
     await find(render(), (node) => node.type === 'form').props.onSubmit({ preventDefault() {} });
     assert.equal(fixture.saved.decision, 'RetainBaseline');
