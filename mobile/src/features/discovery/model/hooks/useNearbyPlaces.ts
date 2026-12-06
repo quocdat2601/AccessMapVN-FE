@@ -2,6 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   fetchPlacesInBBox,
+  mergePlaceMetadata,
   type BoundingBox,
   type DiscoveryCriteriaPayload,
   type PlaceDto,
@@ -56,15 +57,7 @@ function expandBoundingBox(
 }
 
 function mergePlaceDto(existing: PlaceDto | undefined, updated: PlaceDto): PlaceDto {
-  if (!existing) return updated;
-  return {
-    ...existing,
-    ...updated,
-    matching_label: updated.matching_label ?? existing.matching_label,
-    matching_degraded: updated.matching_degraded ?? existing.matching_degraded,
-    matched_scope_ids: updated.matched_scope_ids ?? existing.matched_scope_ids,
-    scope_matching_reasons: updated.scope_matching_reasons ?? existing.scope_matching_reasons,
-  };
+  return mergePlaceMetadata(existing, updated);
 }
 
 export function useNearbyPlaces(
@@ -79,10 +72,12 @@ export function useNearbyPlaces(
 
   const cacheRef = useRef<Map<string, PlaceDto> | null>(null);
   const lastFetchedBox = useRef<BoundingBox | null>(null);
+  const lastMapFeaturesBoxRef = useRef<BoundingBox | null>(null);
   const lastFetchCappedRef = useRef<boolean>(false);
   const lastCriteriaKeyRef = useRef<string>(criteriaKey);
   const criteriaRef = useRef<DiscoveryCriteriaPayload | undefined>(discoveryCriteria);
   const fetchSeqRef = useRef<number>(0);
+  const abortControllerRef = useRef<AbortController | null>(null);
   const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const retryCountRef = useRef<number>(0);
   const needsRevalidationRef = useRef(true);
@@ -92,6 +87,8 @@ export function useNearbyPlaces(
 
   useEffect(() => () => {
     fetchSeqRef.current++;
+    abortControllerRef.current?.abort();
+    abortControllerRef.current = null;
     if (retryTimerRef.current) clearTimeout(retryTimerRef.current);
   }, []);
 
@@ -171,12 +168,38 @@ export function useNearbyPlaces(
         }
       }
 
-      const requestBox = expandBoundingBox(box, 0.75, 0.06, 0.14);
+      if (clearBeforeMerge || replaceOnSuccess) {
+        lastMapFeaturesBoxRef.current = null;
+      }
+
+      const hasFilterCriteria = Boolean(
+        (criteria?.requiredFeatures?.length ?? 0) > 0 ||
+          (criteria?.preferredFeatures?.length ?? 0) > 0 ||
+          (criteria?.categories?.length ?? 0) > 0 ||
+          criteria?.travelingAlone ||
+          criteria?.requestedFloor != null
+      );
+      const searchBox = expandBoundingBox(box, 0.55, 0.03, 0.06);
+      const wideMapBox = expandBoundingBox(box, 1.2, 0.10, 0.18);
+      const prevMapBox = lastMapFeaturesBoxRef.current;
+      const isInsideLastMapFeaturesBox = Boolean(
+        prevMapBox &&
+          box.north <= prevMapBox.north &&
+          box.south >= prevMapBox.south &&
+          box.east <= prevMapBox.east &&
+          box.west >= prevMapBox.west
+      );
+      const skipMapFeatures =
+        !hasFilterCriteria && !clearBeforeMerge && !replaceOnSuccess && isInsideLastMapFeaturesBox;
 
       if (retryTimerRef.current) {
         clearTimeout(retryTimerRef.current);
         retryTimerRef.current = null;
       }
+
+      abortControllerRef.current?.abort();
+      const controller = new AbortController();
+      abortControllerRef.current = controller;
 
       const seq = ++fetchSeqRef.current;
       let clearedForCriteria = !clearBeforeMerge;
@@ -185,25 +208,35 @@ export function useNearbyPlaces(
       setLoading(true);
       setError(null);
       try {
-        const data = await fetchPlacesInBBox(requestBox, 14, undefined, criteria, (batch) => {
-          if (seq !== fetchSeqRef.current || replaceOnSuccess) return;
-          if (!clearedForCriteria) {
-            cache.clear();
-            clearedForCriteria = true;
-          }
-          for (const p of batch) {
-            cache.set(p.id, mergePlaceDto(cache.get(p.id), p));
-          }
-          const nextPlaces = Array.from(cache.values());
-          warmPlacesByCriteria.set(key, nextPlaces);
-          setPlaces(nextPlaces);
-        });
+        const data = await fetchPlacesInBBox(
+          searchBox,
+          14,
+          undefined,
+          criteria,
+          (batch) => {
+            if (seq !== fetchSeqRef.current || replaceOnSuccess || controller.signal.aborted) return;
+            if (!clearedForCriteria) {
+              cache.clear();
+              clearedForCriteria = true;
+            }
+            for (const p of batch) {
+              cache.set(p.id, mergePlaceDto(cache.get(p.id), p));
+            }
+            const nextPlaces = Array.from(cache.values());
+            warmPlacesByCriteria.set(key, nextPlaces);
+            setPlaces(nextPlaces);
+          },
+          { signal: controller.signal, mapFeaturesBBox: wideMapBox, skipMapFeatures }
+        );
 
-        if (seq !== fetchSeqRef.current) return;
+        if (seq !== fetchSeqRef.current || controller.signal.aborted) return;
 
-        const isCapped = data.length >= 20;
+        if (!hasFilterCriteria && !skipMapFeatures) {
+          lastMapFeaturesBoxRef.current = wideMapBox;
+        }
+        const isCapped = hasFilterCriteria ? data.length >= 50 : data.length >= 60;
         lastFetchCappedRef.current = isCapped;
-        lastFetchedBox.current = isCapped ? box : requestBox;
+        lastFetchedBox.current = isCapped ? box : searchBox;
 
         if (!clearedForCriteria || replaceOnSuccess) {
           cache.clear();
@@ -215,7 +248,10 @@ export function useNearbyPlaces(
         }
         retryCountRef.current = 0;
         commitCacheResults(cache, key, data);
-      } catch {
+      } catch (err) {
+        if (controller.signal.aborted || (err instanceof Error && err.name === 'AbortError')) {
+          return;
+        }
         if (seq === fetchSeqRef.current) {
           // Keep existing cached places and retry automatically on transient failures
           setError('Không thể tải địa điểm gần đây');
@@ -229,6 +265,9 @@ export function useNearbyPlaces(
           }
         }
       } finally {
+        if (abortControllerRef.current === controller) {
+          abortControllerRef.current = null;
+        }
         if (seq === fetchSeqRef.current) {
           setLoading(false);
         }
@@ -301,6 +340,7 @@ export function useNearbyPlaces(
 
   const refresh = useCallback((replaceOnSuccess = false) => {
     lastFetchedBox.current = null;
+    lastMapFeaturesBoxRef.current = null;
     lastFetchCappedRef.current = false;
     if (replaceOnSuccess) needsRevalidationRef.current = true;
     if (bbox) {
@@ -310,7 +350,10 @@ export function useNearbyPlaces(
 
   const removePlace = useCallback((id: string) => {
     fetchSeqRef.current++;
+    abortControllerRef.current?.abort();
+    abortControllerRef.current = null;
     lastFetchedBox.current = null;
+    lastMapFeaturesBoxRef.current = null;
     lastFetchCappedRef.current = false;
     const key = lastCriteriaKeyRef.current;
     const cache = ensureCache(key);

@@ -158,7 +158,8 @@ async function fetchDiscoveryPage(
   radiusMeters: number,
   pageSize: number,
   cursor?: string,
-  criteria?: DiscoveryCriteriaPayload
+  criteria?: DiscoveryCriteriaPayload,
+  signal?: AbortSignal
 ): Promise<{ items: any[]; nextCursor?: string } | null> {
   const clampedRadius = Math.min(20000, Math.max(100, Math.round(radiusMeters)));
   const clampedPageSize = Math.min(50, Math.max(1, Math.round(pageSize)));
@@ -178,7 +179,7 @@ async function fetchDiscoveryPage(
       cursor: cursor ?? null,
       categories: criteria?.categories?.length ? criteria.categories : null,
     },
-    { auth: 'none' }
+    { auth: 'none', signal }
   );
   const items = Array.isArray(raw) ? raw : Array.isArray(raw?.items) ? raw.items : null;
   if (!items) return null;
@@ -192,7 +193,8 @@ async function fetchSearchPage(
   lng: number,
   radiusMeters: number,
   limit: number,
-  cursor?: string
+  cursor?: string,
+  signal?: AbortSignal
 ): Promise<{ items: any[]; nextCursor?: string } | null> {
   const clampedLimit = Math.min(20, Math.max(1, Math.round(limit)));
   const raw = await apiClient.get<any>('/api/v1/locations/search', {
@@ -205,6 +207,7 @@ async function fetchSearchPage(
       ...(cursor ? { cursor } : {}),
     },
     auth: 'none',
+    signal,
   });
   const items = Array.isArray(raw) ? raw : Array.isArray(raw?.items) ? raw.items : null;
   if (!items) return null;
@@ -221,10 +224,12 @@ async function collectBBoxItems(
     lng: number,
     radiusMeters: number,
     limit: number,
-    cursor?: string
+    cursor?: string,
+    signal?: AbortSignal
   ) => Promise<{ items: any[]; nextCursor?: string } | null>,
   maxPages: number = 1,
-  onPageItems?: (items: any[]) => void
+  onPageItems?: (items: any[]) => void,
+  signal?: AbortSignal
 ): Promise<any[] | null> {
   const centerLat = (bbox.north + bbox.south) / 2;
   const centerLng = (bbox.east + bbox.west) / 2;
@@ -239,10 +244,12 @@ async function collectBBoxItems(
   let cursor: string | undefined;
 
   for (let page = 0; page < maxPages; page += 1) {
+    if (signal?.aborted) break;
     let pageResult: { items: any[]; nextCursor?: string } | null;
     try {
-      pageResult = await fetchPage(centerLat, centerLng, radiusMeters, pageLimit, cursor);
+      pageResult = await fetchPage(centerLat, centerLng, radiusMeters, pageLimit, cursor, signal);
     } catch (err) {
+      if (signal?.aborted || (err instanceof Error && err.name === 'AbortError')) throw err;
       if (page === 0) throw err;
       break;
     }
@@ -264,15 +271,82 @@ async function collectBBoxItems(
   return hasValidPage ? collected : null;
 }
 
+async function fetchMapFeaturesBBox(
+  bbox: BoundingBox,
+  limit = 200,
+  onItems?: (items: any[]) => void,
+  signal?: AbortSignal
+): Promise<any[] | null> {
+  const raw = await apiClient.get<any>('/api/v1/map/features', {
+    params: {
+      minLng: bbox.west,
+      minLat: bbox.south,
+      maxLng: bbox.east,
+      maxLat: bbox.north,
+      zoom: 18,
+      limit,
+    },
+    auth: 'none',
+    signal,
+  });
+  const items = Array.isArray(raw?.items)
+    ? raw.items.filter((item: any) => item?.subtype !== 'Cluster')
+    : null;
+  if (!items) return null;
+  if (items.length > 0) {
+    onItems?.(items);
+  }
+  return items;
+}
+
+export function mergePlaceMetadata(existing: PlaceDto | undefined, updated: PlaceDto): PlaceDto {
+  if (!existing) return updated;
+  return {
+    ...existing,
+    ...updated,
+    category: updated.category && updated.category !== 'other' ? updated.category : existing.category,
+    address: updated.address ?? existing.address,
+    phone: updated.phone ?? existing.phone,
+    website: updated.website ?? existing.website,
+    opening_hours: updated.opening_hours ?? existing.opening_hours,
+    accessibility_score: Math.max(existing.accessibility_score, updated.accessibility_score),
+    accessibility_note: updated.accessibility_note ?? existing.accessibility_note,
+    has_ramp: existing.has_ramp || updated.has_ramp,
+    has_elevator: existing.has_elevator || updated.has_elevator,
+    has_accessible_elevator: existing.has_accessible_elevator || updated.has_accessible_elevator,
+    has_tactile_paving: existing.has_tactile_paving || updated.has_tactile_paving,
+    has_accessible_restroom: existing.has_accessible_restroom || updated.has_accessible_restroom,
+    has_accessible_parking: existing.has_accessible_parking || updated.has_accessible_parking,
+    has_step_free: existing.has_step_free || updated.has_step_free,
+    door_width_ok: updated.door_width_ok ?? existing.door_width_ok,
+    matching_label: updated.matching_label ?? existing.matching_label,
+    matching_degraded: updated.matching_degraded ?? existing.matching_degraded,
+    matched_scope_ids: updated.matched_scope_ids ?? existing.matched_scope_ids,
+    scope_matching_reasons: updated.scope_matching_reasons ?? existing.scope_matching_reasons,
+    published_feature_statuses: updated.published_feature_statuses ?? existing.published_feature_statuses,
+    last_verified_at: updated.last_verified_at ?? existing.last_verified_at,
+    review_count: Math.max(existing.review_count ?? 0, updated.review_count ?? 0),
+    report_count: Math.max(existing.report_count ?? 0, updated.report_count ?? 0),
+  };
+}
+
 export async function fetchPlacesInBBox(
   bbox: BoundingBox,
   zoomLevel: number = 14,
   categories?: string[],
   discoveryCriteria?: DiscoveryCriteriaPayload,
-  onBatch?: (places: PlaceDto[]) => void
+  onBatch?: (places: PlaceDto[]) => void,
+  options?: { signal?: AbortSignal; mapFeaturesBBox?: BoundingBox | null; skipMapFeatures?: boolean }
 ): Promise<PlaceDto[]> {
   const DISCOVERY_PAGE_LIMIT = 50;
   const SEARCH_PAGE_LIMIT = 50;
+  const hasFilterCriteria = Boolean(
+    (discoveryCriteria?.requiredFeatures?.length ?? 0) > 0 ||
+      (discoveryCriteria?.preferredFeatures?.length ?? 0) > 0 ||
+      (discoveryCriteria?.categories?.length ?? 0) > 0 ||
+      discoveryCriteria?.travelingAlone ||
+      discoveryCriteria?.requestedFloor != null
+  );
   const includeUnratedSearch = !(
     discoveryCriteria?.requiredFeatures && discoveryCriteria.requiredFeatures.length > 0
   );
@@ -282,8 +356,8 @@ export async function fetchPlacesInBBox(
         const batchMap = new Map<string, PlaceDto>();
         for (const rawItem of rawItems) {
           const mapped = mapPlaceDto(rawItem, 80);
-          if (mapped.id && !batchMap.has(mapped.id)) {
-            batchMap.set(mapped.id, mapped);
+          if (mapped.id) {
+            batchMap.set(mapped.id, mergePlaceMetadata(batchMap.get(mapped.id), mapped));
           }
         }
         if (batchMap.size > 0) {
@@ -294,18 +368,33 @@ export async function fetchPlacesInBBox(
 
   let items: any[] | null = null;
   try {
-    const requests: Array<Promise<any[] | null>> = [
-      collectBBoxItems(
-        bbox,
-        DISCOVERY_PAGE_LIMIT,
-        (lat, lng, radiusMeters, limit, cursor) =>
-          fetchDiscoveryPage(lat, lng, radiusMeters, limit, cursor, discoveryCriteria),
-        1,
-        emitPageBatch
-      ),
-    ];
+    const requests: Array<Promise<any[] | null>> = [];
+    if (hasFilterCriteria) {
+      requests.push(
+        collectBBoxItems(
+          bbox,
+          DISCOVERY_PAGE_LIMIT,
+          (lat, lng, radiusMeters, limit, cursor, signal) =>
+            fetchDiscoveryPage(lat, lng, radiusMeters, limit, cursor, discoveryCriteria, signal),
+          1,
+          emitPageBatch,
+          options?.signal
+        )
+      );
+    } else if (!options?.skipMapFeatures) {
+      requests.push(
+        fetchMapFeaturesBBox(
+          options?.mapFeaturesBBox ?? bbox,
+          200,
+          emitPageBatch,
+          options?.signal
+        )
+      );
+    }
     if (includeUnratedSearch) {
-      requests.push(collectBBoxItems(bbox, SEARCH_PAGE_LIMIT, fetchSearchPage, 1, emitPageBatch));
+      requests.push(
+        collectBBoxItems(bbox, SEARCH_PAGE_LIMIT, fetchSearchPage, 3, emitPageBatch, options?.signal)
+      );
     }
 
     const settled = await Promise.allSettled(requests);
@@ -332,7 +421,11 @@ export async function fetchPlacesInBBox(
     }
     items = collected;
   } catch (err) {
-    if (err instanceof ApiError && (err.status === 429 || err.status === 408 || err.status === 0)) {
+    if (
+      options?.signal?.aborted ||
+      (err instanceof Error && err.name === 'AbortError') ||
+      (err instanceof ApiError && (err.status === 429 || err.status === 408 || err.status === 0))
+    ) {
       throw err;
     }
     const legacyRaw = await apiClient.get<any[]>('/api/v1/places', {
@@ -344,6 +437,7 @@ export async function fetchPlacesInBBox(
         zoomLevel,
         categories: categories?.join(','),
       },
+      signal: options?.signal,
     });
     items = Array.isArray(legacyRaw) ? legacyRaw : null;
   }
@@ -353,8 +447,8 @@ export async function fetchPlacesInBBox(
   const deduped = new Map<string, PlaceDto>();
   for (const rawItem of items) {
     const mapped = mapPlaceDto(rawItem, 80);
-    if (mapped.id && !deduped.has(mapped.id)) {
-      deduped.set(mapped.id, mapped);
+    if (mapped.id) {
+      deduped.set(mapped.id, mergePlaceMetadata(deduped.get(mapped.id), mapped));
     }
   }
   return Array.from(deduped.values());
@@ -364,7 +458,7 @@ const inFlightDetailRequests = new Map<string, Promise<any>>();
 
 export async function fetchPublicPlaceById(id: string): Promise<PlaceDto | null> {
   try {
-    const raw = await apiClient.get<any>(`/api/v1/locations/${encodeURIComponent(id)}`, { auth: 'none' });
+    const raw = await fetchRawLocationDetail(id);
     if (!raw || !(raw.locationId ?? raw.id)) throw new Error('Invalid location detail response');
     return mapPlaceDto(raw, 85);
   } catch (error) {
@@ -373,18 +467,16 @@ export async function fetchPublicPlaceById(id: string): Promise<PlaceDto | null>
   }
 }
 
-function fetchRawLocationDetail(id: string): Promise<any> {
+export function fetchRawLocationDetail(id: string): Promise<any> {
   const existing = inFlightDetailRequests.get(id);
   if (existing) return existing;
 
   const pending = apiClient
     .get<any>(`/api/v1/locations/${encodeURIComponent(id)}`, { auth: 'none' })
     .finally(() => {
-      setTimeout(() => {
-        if (inFlightDetailRequests.get(id) === pending) {
-          inFlightDetailRequests.delete(id);
-        }
-      }, 1500);
+      if (inFlightDetailRequests.get(id) === pending) {
+        inFlightDetailRequests.delete(id);
+      }
     });
 
   inFlightDetailRequests.set(id, pending);

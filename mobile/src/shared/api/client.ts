@@ -273,12 +273,91 @@ async function accessToken(auth: AuthMode): Promise<string | null> {
   return token;
 }
 
+const DEFAULT_TIMEOUT_MS = 12000;
+const GET_RETRY_BASE_DELAYS_MS = [400, 1000];
+const TRANSIENT_GET_STATUSES = new Set([0, 408, 502, 503, 504]);
+
+function isAbortError(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  const msg = error.message.toLowerCase();
+  return error.name === 'AbortError' || msg.includes('abort') || msg.includes('cancel');
+}
+
+function createAbortError(): Error {
+  const err = new Error('Request aborted.');
+  err.name = 'AbortError';
+  return err;
+}
+
+function jitteredBackoffMs(baseMs: number): number {
+  return Math.round(baseMs * (0.75 + Math.random() * 0.5));
+}
+
+function waitWithAbort(ms: number, externalSignal?: AbortSignal | null): Promise<void> {
+  if (externalSignal?.aborted) return Promise.reject(createAbortError());
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      externalSignal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(createAbortError());
+    };
+    externalSignal?.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
+async function fetchWithComposedSignal(
+  url: string,
+  init: RequestInit,
+  timeoutMs: number,
+  externalSignal?: AbortSignal | null
+): Promise<Response> {
+  if (externalSignal?.aborted) throw createAbortError();
+  const controller = new AbortController();
+  let timedOut = false;
+  const onExternalAbort = () => controller.abort();
+  externalSignal?.addEventListener('abort', onExternalAbort, { once: true });
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, timeoutMs);
+
+  try {
+    return await fetch(url, {
+      ...init,
+      signal: controller.signal,
+    });
+  } catch (error) {
+    if (externalSignal?.aborted && !timedOut) {
+      throw error instanceof Error ? error : createAbortError();
+    }
+    if (timedOut || isAbortError(error)) {
+      throw new ApiError('Kết nối máy chủ quá thời gian (Timeout).', 408, {
+        code: 'TIMEOUT',
+        message: 'Request timed out.',
+      });
+    }
+    throw new ApiError(
+      error instanceof Error ? error.message : 'Không thể kết nối máy chủ.',
+      0,
+      { code: 'NETWORK_ERROR', message: 'Không thể kết nối máy chủ.' }
+    );
+  } finally {
+    clearTimeout(timer);
+    externalSignal?.removeEventListener('abort', onExternalAbort);
+  }
+}
+
 async function request<T>(endpoint: string, options: RequestOptions = {}): Promise<T> {
   const {
     params,
     headers,
     auth = 'optional',
     idempotencyKey,
+    timeoutMs: customTimeoutMs,
+    signal: externalSignal,
     ...rest
   } = options;
   const baseUrl = resolveServiceUrl(5267, process.env.EXPO_PUBLIC_API_URL);
@@ -302,36 +381,41 @@ async function request<T>(endpoint: string, options: RequestOptions = {}): Promi
   if (token) requestHeaders.set('Authorization', `Bearer ${token}`);
   if (idempotencyKey) requestHeaders.set('Idempotency-Key', idempotencyKey);
 
-  const timeoutMs = options.timeoutMs ?? 8000;
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const timeoutMs = customTimeoutMs ?? DEFAULT_TIMEOUT_MS;
+  const isSafeGet = (rest.method ?? 'GET').toUpperCase() === 'GET';
+  const maxAttempts = isSafeGet ? GET_RETRY_BASE_DELAYS_MS.length + 1 : 1;
 
-  let response: Response;
-  try {
-    response = await fetch(url, {
-      ...rest,
-      headers: requestHeaders,
-      signal: rest.signal ?? controller.signal,
-    });
-  } catch (error) {
-    if (
-      error instanceof Error &&
-      (error.name === 'AbortError' ||
-        error.message.toLowerCase().includes('abort') ||
-        error.message.toLowerCase().includes('cancel'))
-    ) {
-      throw new ApiError('Kết nối máy chủ quá thời gian (Timeout).', 408, {
-        code: 'TIMEOUT',
-        message: 'Request timed out.',
-      });
+  let response!: Response;
+  for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+    try {
+      response = await fetchWithComposedSignal(
+        url,
+        { ...rest, headers: requestHeaders },
+        timeoutMs,
+        externalSignal
+      );
+    } catch (error) {
+      const canRetry =
+        isSafeGet &&
+        attempt < maxAttempts - 1 &&
+        !externalSignal?.aborted &&
+        error instanceof ApiError &&
+        TRANSIENT_GET_STATUSES.has(error.status);
+      if (!canRetry) throw error;
+      await waitWithAbort(jitteredBackoffMs(GET_RETRY_BASE_DELAYS_MS[attempt]), externalSignal);
+      continue;
     }
-    throw new ApiError(
-      error instanceof Error ? error.message : 'Không thể kết nối máy chủ.',
-      0,
-      { code: 'NETWORK_ERROR', message: 'Không thể kết nối máy chủ.' }
-    );
-  } finally {
-    clearTimeout(timer);
+
+    if (
+      isSafeGet &&
+      attempt < maxAttempts - 1 &&
+      !externalSignal?.aborted &&
+      TRANSIENT_GET_STATUSES.has(response.status)
+    ) {
+      await waitWithAbort(jitteredBackoffMs(GET_RETRY_BASE_DELAYS_MS[attempt]), externalSignal);
+      continue;
+    }
+    break;
   }
 
   if (
@@ -345,17 +429,12 @@ async function request<T>(endpoint: string, options: RequestOptions = {}): Promi
       if (refreshedToken) {
         const retryHeaders = new Headers(requestHeaders);
         retryHeaders.set('Authorization', `Bearer ${refreshedToken}`);
-        const retryController = new AbortController();
-        const retryTimer = setTimeout(() => retryController.abort(), timeoutMs);
-        try {
-          response = await fetch(url, {
-            ...rest,
-            headers: retryHeaders,
-            signal: rest.signal ?? retryController.signal,
-          });
-        } finally {
-          clearTimeout(retryTimer);
-        }
+        response = await fetchWithComposedSignal(
+          url,
+          { ...rest, headers: retryHeaders },
+          timeoutMs,
+          externalSignal
+        );
       }
     }
   }

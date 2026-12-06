@@ -1,4 +1,5 @@
-import { apiClient } from '@/shared/api/client';
+import { fetchRawLocationDetail } from '@/entities/place';
+import { ApiError, apiClient } from '@/shared/api/client';
 import type {
   AccessibilityFeatureType,
   CastCommunityVoteInput,
@@ -45,10 +46,10 @@ export async function resolveLocationScopeId(
   if (!lookup) {
     lookup = (async () => {
       try {
-        const detail = await apiClient.get<{
+        const detail = (await fetchRawLocationDetail(locationId)) as {
           scopes?: Array<{ scopeId?: string }>;
           features?: Array<{ featureType?: string; scopeId?: string }>;
-        }>(`/api/v1/locations/${encodeURIComponent(locationId)}`, { auth: 'none' });
+        } | null;
         const firstScope = detail?.scopes?.[0]?.scopeId;
         if (firstScope && UUID_RE.test(firstScope)) {
           scopeIdByLocationFeature.set(defaultKey, firstScope);
@@ -242,11 +243,28 @@ export async function fetchCommunityCommentFeed(
   cursor?: string | null
 ): Promise<PublicCommunityCommentPage> {
   const cursorQuery = cursor ? `&cursor=${encodeURIComponent(cursor)}` : '';
-  const response = await apiClient.get<{ items: unknown[]; nextCursor: string | null }>(
-    `/api/v1/locations/${encodeURIComponent(locationId)}/comments/feed?sort=${sort}&pageSize=${pageSize}${cursorQuery}`,
-    { auth: 'optional' }
-  );
-  return { items: response.items.map(normalizeComment), nextCursor: response.nextCursor };
+  try {
+    const response = await apiClient.get<{ items: unknown[]; nextCursor: string | null }>(
+      `/api/v1/locations/${encodeURIComponent(locationId)}/comments/feed?sort=${sort}&pageSize=${pageSize}${cursorQuery}`,
+      { auth: 'optional' }
+    );
+    return { items: response.items.map(normalizeComment), nextCursor: response.nextCursor };
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404) {
+      return { items: [], nextCursor: null };
+    }
+    if (error instanceof ApiError && error.status === 503 && sort !== 'mine') {
+      try {
+        return await fetchCommunityCommentPage(locationId, pageSize, cursor);
+      } catch (fallbackError) {
+        if (fallbackError instanceof ApiError && fallbackError.status === 404) {
+          return { items: [], nextCursor: null };
+        }
+        throw fallbackError;
+      }
+    }
+    throw error;
+  }
 }
 
 export async function fetchCommunityCommentReplies(
