@@ -4,7 +4,6 @@ import { useEffect, useState } from "react";
 import {
   Settings2,
   Save,
-  RotateCcw,
   CheckCircle2,
   MapPin,
   Sparkles,
@@ -28,37 +27,7 @@ import {
   CardTitle,
 } from "@/shared/ui/card";
 
-interface SystemSettings {
-  gpsProximityThresholdMeters: number;
-  minVideoDurationSeconds: number;
-  maxVideoDurationSeconds: number;
-  enableStrictGpsCheck: boolean;
-}
-
-const DEFAULT_SETTINGS: SystemSettings = {
-  gpsProximityThresholdMeters: 50,
-  minVideoDurationSeconds: 5,
-  maxVideoDurationSeconds: 10,
-  enableStrictGpsCheck: true,
-};
-
-const STORAGE_KEY = "accessmap_system_settings_v1";
-
 export default function SystemSettingsPage() {
-  const [settings, setSettings] = useState<SystemSettings>(() => {
-    if (typeof window !== "undefined") {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      if (raw) {
-        try {
-          return { ...DEFAULT_SETTINGS, ...JSON.parse(raw) };
-        } catch {
-          // use default
-        }
-      }
-    }
-    return DEFAULT_SETTINGS;
-  });
-  const [savedSuccess, setSavedSuccess] = useState(false);
   const [policy, setPolicy] = useState<PolicyReference | null>(null);
   const [policyUnavailable, setPolicyUnavailable] = useState(false);
 
@@ -77,6 +46,7 @@ export default function SystemSettingsPage() {
   const [newKeywordInput, setNewKeywordInput] = useState("");
   const [newDomainInput, setNewDomainInput] = useState("");
   const [policySaving, setPolicySaving] = useState(false);
+  const [policySaveResult, setPolicySaveResult] = useState<{ ok: boolean; text: string } | null>(null);
 
   useEffect(() => {
     communityModerationRepository
@@ -94,19 +64,18 @@ export default function SystemSettingsPage() {
   }, []);
 
   const handleSave = async () => {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
     setPolicySaving(true);
+    setPolicySaveResult(null);
     try {
       const saved =
         await communityModerationRepository.saveCommentPolicy(commentPolicy);
       setCommentPolicy(saved.data);
+      setPolicySaveResult({ ok: true, text: "Đã lưu bộ lọc bình luận và ngưỡng chống spam vào cơ sở dữ liệu." });
     } catch {
-      // Keep local settings saved
+      setPolicySaveResult({ ok: false, text: "Không thể lưu bộ lọc bình luận. Vui lòng thử lại." });
     } finally {
       setPolicySaving(false);
     }
-    setSavedSuccess(true);
-    setTimeout(() => setSavedSuccess(false), 4000);
   };
 
   const handleAddKeywords = () => {
@@ -132,13 +101,6 @@ export default function SystemSettingsPage() {
     setNewDomainInput("");
   };
 
-  const handleReset = () => {
-    setSettings(DEFAULT_SETTINGS);
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(DEFAULT_SETTINGS));
-    setSavedSuccess(true);
-    setTimeout(() => setSavedSuccess(false), 4000);
-  };
-
   return (
     <div className="mx-auto w-full max-w-[1200px] space-y-6 p-4 sm:p-6 xl:p-7">
       {/* Header */}
@@ -154,30 +116,24 @@ export default function SystemSettingsPage() {
               </h1>
             </div>
             <p className="mt-0.5 text-sm text-slate-500">
-              Xem chính sách đánh giá AI và tính điểm. Quản lý định vị, minh chứng và kiểm duyệt bình luận.
+              Xem tham số đánh giá AI, xác thực vị trí, quy tắc tính điểm và quản lý bộ lọc bình luận.
             </p>
           </div>
         </div>
-
-        <div className="flex items-center gap-2">
-          <Button variant="outline" size="sm" onClick={handleReset}>
-            <RotateCcw className="size-4" /> Khôi phục mặc định
-          </Button>
-          <Button
-            size="sm"
-            onClick={handleSave}
-            className="bg-teal-600 hover:bg-teal-700 text-white"
-          >
-            <Save className="size-4" /> Lưu cấu hình
-          </Button>
-        </div>
       </div>
 
-      {savedSuccess && (
-        <div className="flex items-center gap-3 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm font-medium text-emerald-800 shadow-sm animate-in fade-in duration-200">
-          <CheckCircle2 className="size-5 text-emerald-600 shrink-0" />
+      {policySaveResult && (
+        <div
+          role="status"
+          className={`flex items-center gap-3 rounded-xl border p-4 text-sm font-medium shadow-sm ${
+            policySaveResult.ok
+              ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+              : "border-red-200 bg-red-50 text-red-800"
+          }`}
+        >
+          <CheckCircle2 className={`size-5 shrink-0 ${policySaveResult.ok ? "text-emerald-600" : "text-red-600"}`} />
           <div>
-            <strong>Đã cập nhật tuỳ chọn trên trình duyệt này.</strong>
+            <strong>{policySaveResult.text}</strong>
           </div>
         </div>
       )}
@@ -221,101 +177,45 @@ export default function SystemSettingsPage() {
               hiện trường.
             </CardDescription>
           </CardHeader>
-          <CardContent className="space-y-5">
-            <div>
-              <div className="flex justify-between items-center text-sm mb-1.5">
-                <span className="font-medium text-slate-800">
-                  Khoảng cách GPS tối đa cho phép
-                </span>
-                <span className="font-bold text-teal-700 font-mono">
-                  {settings.gpsProximityThresholdMeters} mét
-                </span>
-              </div>
-              <input
-                type="range"
-                min="20"
-                max="150"
-                step="10"
-                className="w-full accent-teal-600 cursor-pointer"
-                value={settings.gpsProximityThresholdMeters}
-                onChange={(e) =>
-                  setSettings({
-                    ...settings,
-                    gpsProximityThresholdMeters: Number(e.target.value),
-                  })
-                }
-              />
-              <p className="text-xs text-slate-500 mt-1">
-                Người dùng phải ở trong bán kính này tính từ tọa độ địa điểm khi
-                chụp ảnh minh chứng (Bảng 15).
+          <CardContent className="space-y-4">
+            {policy ? (
+              <>
+                <div className="flex items-center justify-between rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-sm">
+                  <span className="font-medium text-slate-800">Khoảng cách GPS tối đa cho phép</span>
+                  <span className="font-bold text-teal-700 font-mono">{policy.verification.captureRadiusMeters} mét</span>
+                </div>
+                <div className="flex items-center justify-between rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-sm">
+                  <span className="font-medium text-slate-800">Sai số định vị GPS tối đa</span>
+                  <span className="font-bold text-teal-700 font-mono">{policy.verification.maxCaptureHorizontalAccuracyMeters} mét</span>
+                </div>
+                <div className="flex items-center justify-between rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-sm">
+                  <span className="font-medium text-slate-800">Thời lượng video minh chứng</span>
+                  <span className="font-bold text-teal-700 font-mono">
+                    {policy.verification.minVideoDurationSeconds} – {policy.verification.maxVideoDurationSeconds} giây
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-sm">
+                  <div>
+                    <p className="font-medium text-slate-900">Đối chiếu GPS theo EXIF và vị trí thiết bị</p>
+                    <p className="text-xs text-slate-500">
+                      Hiệu lực vị trí GPS tối đa {policy.verification.maxCaptureGpsFixAgeSeconds} giây khi chụp.
+                    </p>
+                  </div>
+                  <Badge variant="teal" className="shrink-0">Bắt buộc</Badge>
+                </div>
+                <p className="text-xs text-slate-500">Chỉ xem. Áp dụng theo cấu hình Backend.</p>
+              </>
+            ) : (
+              <p className="text-sm text-slate-500" role="status">
+                {policyUnavailable ? "Không thể tải tham số xác thực vị trí." : "Đang tải tham số xác thực vị trí…"}
               </p>
-            </div>
-
-            <div className="border-t border-slate-100 pt-4">
-              <label className="block text-sm font-medium text-slate-800 mb-1">
-                Thời lượng video minh chứng (giây)
-              </label>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <span className="text-xs text-slate-500">Tối thiểu:</span>
-                  <input
-                    type="number"
-                    className="mt-1 h-9 w-full rounded-lg border border-slate-200 px-3 text-sm font-mono"
-                    value={settings.minVideoDurationSeconds}
-                    onChange={(e) =>
-                      setSettings({
-                        ...settings,
-                        minVideoDurationSeconds: Number(e.target.value),
-                      })
-                    }
-                  />
-                </div>
-                <div>
-                  <span className="text-xs text-slate-500">Tối đa:</span>
-                  <input
-                    type="number"
-                    className="mt-1 h-9 w-full rounded-lg border border-slate-200 px-3 text-sm font-mono"
-                    value={settings.maxVideoDurationSeconds}
-                    onChange={(e) =>
-                      setSettings({
-                        ...settings,
-                        maxVideoDurationSeconds: Number(e.target.value),
-                      })
-                    }
-                  />
-                </div>
-              </div>
-            </div>
-
-            <div className="border-t border-slate-100 pt-4 flex items-center justify-between">
-              <div>
-                <p className="text-sm font-medium text-slate-900">
-                  Bắt buộc đối chiếu GPS theo EXIF và vị trí thiết bị
-                </p>
-                <p className="text-xs text-slate-500">
-                  Từ chối tính điểm khoảng cách nếu phát hiện thiết bị tắt GPS
-                  hoặc giả lập tọa độ.
-                </p>
-              </div>
-              <input
-                type="checkbox"
-                className="size-5 rounded border-slate-300 text-teal-600 focus:ring-teal-500 cursor-pointer"
-                checked={settings.enableStrictGpsCheck}
-                onChange={(e) =>
-                  setSettings({
-                    ...settings,
-                    enableStrictGpsCheck: e.target.checked,
-                  })
-                }
-              />
-            </div>
+            )}
           </CardContent>
         </Card>
 
         <Card className="shadow-sm border-teal-100 bg-teal-50/30 md:col-span-2">
           <CardHeader>
             <CardTitle className="text-lg">Quy tắc tính điểm</CardTitle>
-            <CardDescription>Chính sách WF04{policy ? ` · ${policy.policyVersion}` : ""}</CardDescription>
           </CardHeader>
           <CardContent className="space-y-3 text-sm text-slate-700">
             {policy ? (
@@ -613,6 +513,13 @@ interface PolicyReference {
   ai: {
     lowConfidenceAdvisoryThreshold: number;
     highConfidenceAdvisoryThreshold: number;
+  };
+  verification: {
+    captureRadiusMeters: number;
+    maxCaptureHorizontalAccuracyMeters: number;
+    maxCaptureGpsFixAgeSeconds: number;
+    minVideoDurationSeconds: number;
+    maxVideoDurationSeconds: number;
   };
   scoring: {
     initialStanding: number;
