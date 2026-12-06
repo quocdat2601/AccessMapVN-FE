@@ -55,15 +55,6 @@ function expandBoundingBox(
   };
 }
 
-function isBoxCoveredBy(inner: BoundingBox, outer: BoundingBox, toleranceDeg = 0.002): boolean {
-  return (
-    inner.north <= outer.north + toleranceDeg &&
-    inner.south >= outer.south - toleranceDeg &&
-    inner.east <= outer.east + toleranceDeg &&
-    inner.west >= outer.west - toleranceDeg
-  );
-}
-
 function mergePlaceDto(existing: PlaceDto | undefined, updated: PlaceDto): PlaceDto {
   if (!existing) return updated;
   return {
@@ -93,7 +84,6 @@ export function useNearbyPlaces(
   const criteriaRef = useRef<DiscoveryCriteriaPayload | undefined>(discoveryCriteria);
   const fetchSeqRef = useRef<number>(0);
   const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const prefetchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const retryCountRef = useRef<number>(0);
   const needsRevalidationRef = useRef(true);
   const fetchPlacesRef = useRef<
@@ -103,7 +93,6 @@ export function useNearbyPlaces(
   useEffect(() => () => {
     fetchSeqRef.current++;
     if (retryTimerRef.current) clearTimeout(retryTimerRef.current);
-    if (prefetchTimerRef.current) clearTimeout(prefetchTimerRef.current);
   }, []);
 
   const ensureCache = useCallback((key: string): Map<string, PlaceDto> => {
@@ -182,15 +171,11 @@ export function useNearbyPlaces(
         }
       }
 
-      const requestBox = expandBoundingBox(box, 0.5, 0.025, 0.13);
+      const requestBox = expandBoundingBox(box, 0.75, 0.06, 0.14);
 
       if (retryTimerRef.current) {
         clearTimeout(retryTimerRef.current);
         retryTimerRef.current = null;
-      }
-      if (prefetchTimerRef.current) {
-        clearTimeout(prefetchTimerRef.current);
-        prefetchTimerRef.current = null;
       }
 
       const seq = ++fetchSeqRef.current;
@@ -230,25 +215,6 @@ export function useNearbyPlaces(
         }
         retryCountRef.current = 0;
         commitCacheResults(cache, key, data);
-
-        // Silent background prefetch for surrounding area (~10-16 km) so panning shows pins without blanks
-        const prefetchBox = expandBoundingBox(box, 1.5, 0.09, 0.15);
-        if (!isBoxCoveredBy(prefetchBox, requestBox)) {
-          prefetchTimerRef.current = setTimeout(() => {
-            prefetchTimerRef.current = null;
-            if (seq !== fetchSeqRef.current) return;
-            void fetchPlacesInBBox(prefetchBox, 14, undefined, criteria)
-              .then((prefetched) => {
-                if (seq !== fetchSeqRef.current) return;
-                commitCacheResults(cache, key, prefetched);
-                if (prefetched.length < 20) {
-                  lastFetchCappedRef.current = false;
-                  lastFetchedBox.current = prefetchBox;
-                }
-              })
-              .catch(() => {});
-          }, 400);
-        }
       } catch {
         if (seq === fetchSeqRef.current) {
           // Keep existing cached places and retry automatically on transient failures
@@ -330,10 +296,6 @@ export function useNearbyPlaces(
         clearTimeout(retryTimerRef.current);
         retryTimerRef.current = null;
       }
-      if (prefetchTimerRef.current) {
-        clearTimeout(prefetchTimerRef.current);
-        prefetchTimerRef.current = null;
-      }
     };
   }, [bbox, criteriaKey, discoveryCriteria, ensureCache, fetchPlaces]);
 
@@ -348,10 +310,6 @@ export function useNearbyPlaces(
 
   const removePlace = useCallback((id: string) => {
     fetchSeqRef.current++;
-    if (prefetchTimerRef.current) {
-      clearTimeout(prefetchTimerRef.current);
-      prefetchTimerRef.current = null;
-    }
     lastFetchedBox.current = null;
     lastFetchCappedRef.current = false;
     const key = lastCriteriaKeyRef.current;

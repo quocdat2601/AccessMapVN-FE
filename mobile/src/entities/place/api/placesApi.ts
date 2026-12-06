@@ -208,55 +208,17 @@ async function collectBBoxItems(
     limit: number,
     cursor?: string
   ) => Promise<{ items: any[]; nextCursor?: string } | null>,
-  maxPages: number = 3,
+  maxPages: number = 1,
   onPageItems?: (items: any[]) => void
 ): Promise<any[] | null> {
   const centerLat = (bbox.north + bbox.south) / 2;
   const centerLng = (bbox.east + bbox.west) / 2;
   const latSpan = Math.abs(bbox.north - bbox.south);
   const lngSpan = Math.abs(bbox.east - bbox.west);
-
-  if (latSpan > 0.018) {
-    const points: Array<[number, number]> = [
-      [centerLat, centerLng],
-      [bbox.south + latSpan * 0.25, bbox.west + lngSpan * 0.25],
-      [bbox.south + latSpan * 0.25, bbox.west + lngSpan * 0.75],
-      [bbox.south + latSpan * 0.75, bbox.west + lngSpan * 0.25],
-      [bbox.south + latSpan * 0.75, bbox.west + lngSpan * 0.75],
-    ];
-    const quadrantRadius = Math.min(20000, Math.max(500, Math.round((latSpan * 111320) / 3)));
-    const settled = await Promise.allSettled(
-      points.map(async ([lat, lng]) => {
-        const res = await fetchPage(lat, lng, quadrantRadius, pageLimit, undefined);
-        if (res?.items?.length) {
-          onPageItems?.(res.items);
-        }
-        return res;
-      })
-    );
-    const fulfilled = settled.filter(
-      (res): res is PromiseFulfilledResult<{ items: any[]; nextCursor?: string } | null> =>
-        res.status === 'fulfilled'
-    );
-    if (fulfilled.length === 0) {
-      const firstRejected = settled.find((res) => res.status === 'rejected') as
-        | PromiseRejectedResult
-        | undefined;
-      throw firstRejected?.reason ?? new Error('ALL_SEARCH_POINTS_FAILED');
-    }
-
-    const collected: any[] = [];
-    let hasValidArray = false;
-    for (const res of fulfilled) {
-      if (res.value) {
-        hasValidArray = true;
-        collected.push(...res.value.items);
-      }
-    }
-    return hasValidArray ? collected : null;
-  }
-
-  const radiusMeters = Math.min(15000, Math.max(500, Math.round((latSpan * 111320) / 2)));
+  const radiusMeters = Math.min(
+    20000,
+    Math.max(800, Math.round((Math.hypot(latSpan, lngSpan) * 111320) / 2))
+  );
   const collected: any[] = [];
   let hasValidPage = false;
   let cursor: string | undefined;
@@ -323,12 +285,12 @@ export async function fetchPlacesInBBox(
         DISCOVERY_PAGE_LIMIT,
         (lat, lng, radiusMeters, limit, cursor) =>
           fetchDiscoveryPage(lat, lng, radiusMeters, limit, cursor, discoveryCriteria),
-        3,
+        1,
         emitPageBatch
       ),
     ];
     if (includeUnratedSearch) {
-      requests.push(collectBBoxItems(bbox, SEARCH_PAGE_LIMIT, fetchSearchPage, 3, emitPageBatch));
+      requests.push(collectBBoxItems(bbox, SEARCH_PAGE_LIMIT, fetchSearchPage, 1, emitPageBatch));
     }
 
     const settled = await Promise.allSettled(requests);
