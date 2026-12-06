@@ -267,7 +267,7 @@ export function mapAuthErrorMessage(
       case 'INVALID_PASSWORD':
         return 'Mật khẩu cần dài 8–128 ký tự, gồm ít nhất 1 chữ hoa, 1 chữ thường và 1 chữ số.';
       case 'CONTACT_ALREADY_IN_USE':
-        return 'Email này đã được đăng ký trước đó.';
+        return 'Email hoặc số điện thoại này đã được đăng ký trước đó.';
       case 'REGISTRATION_IN_PROGRESS':
         return 'Tài khoản đang hoàn tất xác thực. Vui lòng thử lại sau giây lát.';
       case 'INVALID_OTP':
@@ -750,69 +750,11 @@ export function AuthProvider({ children }: PropsWithChildren) {
     const redirectUri = Linking.createURL('auth/google/callback', { scheme: 'accessmapvn' });
 
     try {
-      let start: { authorizationUrl: string; expiresAt: string } | null = null;
-      try {
-        start = await apiClient.post<{ authorizationUrl: string; expiresAt: string }>(
-          '/api/v1/auth/google/start',
-          { redirectUri },
-          { auth: 'none' }
-        );
-      } catch (startErr) {
-        if (
-          startErr instanceof ApiError &&
-          (startErr.status === 404 || startErr.status === 503) &&
-          isSupabaseConfigured
-        ) {
-          const { data, error: sbStartErr } = await supabase.auth.signInWithOAuth({
-            provider: 'google',
-            options: { redirectTo: redirectUri, skipBrowserRedirect: true },
-          });
-          if (sbStartErr || !data?.url) {
-            throw new Error(sbStartErr?.message || 'Không thể khởi tạo đăng nhập Google.');
-          }
-          const sbRes = await WebBrowser.openAuthSessionAsync(data.url, redirectUri);
-          if (sbRes.type !== 'success' || !sbRes.url) {
-            return { status: 'cancelled' };
-          }
-          const urlObj = new URL(sbRes.url);
-          const hashParams = new URLSearchParams(urlObj.hash.replace(/^#/, ''));
-          const accessToken = hashParams.get('access_token') || urlObj.searchParams.get('access_token');
-          const refreshToken = hashParams.get('refresh_token') || urlObj.searchParams.get('refresh_token');
-          const codeParam = urlObj.searchParams.get('code');
-
-          if (accessToken && refreshToken) {
-            const { data: sessData, error: sessErr } = await supabase.auth.setSession({
-              access_token: accessToken,
-              refresh_token: refreshToken,
-            });
-            if (sessErr) throw sessErr;
-            const role = String(sessData?.user?.app_metadata?.role ?? '').toLowerCase();
-            if (role === 'admin' || role === 'moderator') {
-              await supabase.auth.signOut();
-              throw new Error(
-                'Tài khoản quản trị viên không được phép đăng nhập trên ứng dụng di động. Vui lòng sử dụng tài khoản người dùng thông thường.'
-              );
-            }
-            await refreshProfile();
-            return { status: 'signed_in' };
-          }
-          if (codeParam) {
-            const { data: exchData, error: exchErr } = await supabase.auth.exchangeCodeForSession(codeParam);
-            if (exchErr) throw exchErr;
-            const role = String(exchData?.user?.app_metadata?.role ?? '').toLowerCase();
-            if (role === 'admin' || role === 'moderator') {
-              await supabase.auth.signOut();
-              throw new Error(
-                'Tài khoản quản trị viên không được phép đăng nhập trên ứng dụng di động. Vui lòng sử dụng tài khoản người dùng thông thường.'
-              );
-            }
-            await refreshProfile();
-            return { status: 'signed_in' };
-          }
-          throw new Error('Không nhận được thông tin phiên đăng nhập Google.');
-        }
-        throw startErr;
-      }
+      const start = await apiClient.post<{ authorizationUrl: string; expiresAt: string }>(
+        '/api/v1/auth/google/start',
+        { redirectUri },
+        { auth: 'none' }
+      );
       if (!start?.authorizationUrl) {
         throw new Error('Máy chủ không trả về liên kết đăng nhập Google.');
       }
