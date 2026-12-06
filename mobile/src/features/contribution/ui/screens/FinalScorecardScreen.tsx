@@ -57,6 +57,7 @@ interface FinalScorecardScreenProps {
   flow?: string;
   locationName?: string;
   locationAddress?: string | null;
+  targetCoords?: { latitude: number; longitude: number } | null;
   resubmitSubmissionId?: string;
   expectedRevision?: number;
   moderatorNote?: string;
@@ -93,6 +94,7 @@ export function FinalScorecardScreen({
   flow,
   locationName,
   locationAddress,
+  targetCoords,
   resubmitSubmissionId,
   expectedRevision,
   moderatorNote,
@@ -305,7 +307,7 @@ export function FinalScorecardScreen({
       } catch {}
     }
     const effectiveLocationId = override?.locationId ?? resolvedLocationIdOverride ?? media.locationId ?? 'custom-location';
-    if (!resolvedGps && effectiveLocationId === 'custom-location') {
+    if (!resolvedGps && !targetCoords && effectiveLocationId === 'custom-location') {
       setSubmitError('Chưa xác định được tọa độ địa điểm. Vui lòng bật GPS hoặc chọn lại địa điểm.');
       return;
     }
@@ -342,7 +344,7 @@ export function FinalScorecardScreen({
       }
 
       // 1. Upload 1..3 media files (cached across duplicate-location retry)
-      const batchKey = effectiveMediaList.map((m) => m.uri).join('|');
+      const batchKey = `${effectiveMediaList.map((m) => m.uri).join('|')}|${effectiveLocationId}|${targetCoords?.latitude ?? ''},${targetCoords?.longitude ?? ''}`;
       let uploadedUrls: string[] = effectiveMediaList.map((m) => m.uri);
       let uploadedMediaIds: string[] = [];
       let suggestionCorrelationId: string | undefined;
@@ -365,6 +367,8 @@ export function FinalScorecardScreen({
             {
               latitude: resolvedGps?.latitude,
               longitude: resolvedGps?.longitude,
+              targetLatitude: targetCoords?.latitude,
+              targetLongitude: targetCoords?.longitude,
               accuracyMeters: resolvedGps?.accuracy ?? 5.0,
               locationId: effectiveLocationId,
               textDescription: notes || undefined,
@@ -471,7 +475,9 @@ export function FinalScorecardScreen({
         uploadedUrls,
         mediaIds: uploadedMediaIds.length > 0 ? uploadedMediaIds : undefined,
         suggestionCorrelationId,
-        locationName: media.locationName,
+        locationName: locationName || media.locationName,
+        targetLatitude: targetCoords?.latitude,
+        targetLongitude: targetCoords?.longitude,
         proposedScope,
         userMeasurements,
         identityConfirmation: override?.identityConfirmation,

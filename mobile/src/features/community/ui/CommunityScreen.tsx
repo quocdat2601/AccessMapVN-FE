@@ -51,27 +51,29 @@ export function CommunityScreen({ hideBottomNav = false, onSelectContributionPla
             </View>
           </View>
 
-          <View style={styles.headerActions}>
-            <TouchableOpacity
-              style={styles.actionPill}
-              onPress={() => setShowHistory(true)}
-              accessibilityRole="button"
-              accessibilityLabel="Lịch sử đóng góp"
-              activeOpacity={0.78}
-            >
-              <MaterialCommunityIcons name="history" size={16} color="#004F58" />
-              <Text style={styles.actionPillText}>Đóng góp</Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={styles.iconCircleBtn}
-              onPress={() => router.push('/reports' as any)}
-              accessibilityRole="button"
-              accessibilityLabel="Lịch sử báo cáo"
-              activeOpacity={0.78}
-            >
-              <Ionicons name="flag-outline" size={18} color="#004F58" />
-            </TouchableOpacity>
-          </View>
+          {!isGuest && (
+            <View style={styles.headerActions}>
+              <TouchableOpacity
+                style={styles.actionPill}
+                onPress={() => setShowHistory(true)}
+                accessibilityRole="button"
+                accessibilityLabel="Lịch sử đóng góp"
+                activeOpacity={0.78}
+              >
+                <MaterialCommunityIcons name="history" size={16} color="#004F58" />
+                <Text style={styles.actionPillText}>Đóng góp</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.iconCircleBtn}
+                onPress={() => router.push('/reports' as any)}
+                accessibilityRole="button"
+                accessibilityLabel="Lịch sử báo cáo"
+                activeOpacity={0.78}
+              >
+                <Ionicons name="flag-outline" size={18} color="#004F58" />
+              </TouchableOpacity>
+            </View>
+          )}
         </View>
       </View>
 

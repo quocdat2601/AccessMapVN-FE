@@ -43,6 +43,8 @@ export interface SubmissionUserMeasurements {
 export interface UploadCaptureContext {
   latitude?: number;
   longitude?: number;
+  targetLatitude?: number;
+  targetLongitude?: number;
   accuracyMeters?: number;
   locationId?: string;
   scopeId?: string;
@@ -161,6 +163,9 @@ async function tryUploadViaBackendIntent(
   const hasGps = captureContext?.latitude != null && captureContext?.longitude != null;
   const lat = captureContext?.latitude;
   const lng = captureContext?.longitude;
+  const proposedLat = captureContext?.targetLatitude ?? lat;
+  const proposedLng = captureContext?.targetLongitude ?? lng;
+  const hasProposedPosition = proposedLat != null && proposedLng != null;
   const hasLocationUuid = Boolean(
     captureContext?.locationId && UUID_V4_RE.test(captureContext.locationId)
   );
@@ -196,8 +201,8 @@ async function tryUploadViaBackendIntent(
             : {}),
           ...(hasLocationUuid
             ? { locationId: captureContext!.locationId }
-            : hasGps
-              ? { proposedPlacePosition: { latitude: lat, longitude: lng } }
+            : hasProposedPosition
+              ? { proposedPlacePosition: { latitude: proposedLat, longitude: proposedLng } }
               : {}),
         },
         ...(hasScopeUuid
@@ -456,6 +461,8 @@ export async function submitContributionToBackend(
     mediaIds?: string[];
     suggestionCorrelationId?: string;
     locationName?: string;
+    targetLatitude?: number;
+    targetLongitude?: number;
     scopeId?: string;
     proposedScope?: ProposedUploadScope;
     claimedStatus?: 'Available' | 'Limited' | 'NotAvailable' | 'Unknown';
@@ -584,8 +591,8 @@ export async function submitContributionToBackend(
         ? { locationId: legacyPayload.location_id }
         : {
             placeName: options.locationName || 'Địa điểm khảo sát',
-            latitude: legacyPayload.gps_lat,
-            longitude: legacyPayload.gps_lng,
+            latitude: options.targetLatitude ?? legacyPayload.gps_lat,
+            longitude: options.targetLongitude ?? legacyPayload.gps_lng,
             positionSource: 'ManualPin',
           }),
       ...(hasUuidScope

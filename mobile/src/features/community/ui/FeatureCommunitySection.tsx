@@ -60,10 +60,11 @@ interface FeatureCardProps {
   locationId: string;
   feature: CommunityFeatureInput;
   onRequestReport?: (feature: CommunityFeatureInput, editingData?: SubmittedObservation['reportData']) => void;
+  onVoteConfirmed?: () => void;
   refreshTrigger?: number;
 }
 
-function FeatureCard({ locationId, feature, onRequestReport, refreshTrigger }: FeatureCardProps) {
+function FeatureCard({ locationId, feature, onRequestReport, onVoteConfirmed, refreshTrigger }: FeatureCardProps) {
   const router = useRouter();
   const { user } = useAuth();
   const [state, setState] = useState<CommunityFeatureState | null>(null);
@@ -181,6 +182,7 @@ function FeatureCard({ locationId, feature, onRequestReport, refreshTrigger }: F
           : 'Đã ghi nhận quan sát của bạn thành công.'
       );
       await load();
+      onVoteConfirmed?.();
     } catch (error) {
       if (error instanceof AuthenticationRequiredError || (error instanceof ApiError && error.status === 401)) {
         setMessage('Phiên đăng nhập chưa hợp lệ với máy chủ local. Hãy đăng nhập lại rồi thử lại.');
@@ -339,7 +341,7 @@ function FeatureCard({ locationId, feature, onRequestReport, refreshTrigger }: F
             <>
               <Text style={styles.question}>Thông tin này còn chính xác không?</Text>
               <Text style={styles.questionHint}>
-                Xác nhận của bạn giúp cập nhật độ mới dữ liệu; phiếu không tự thay đổi thông tin đã công bố.
+                Xác nhận của bạn giúp củng cố độ tin cậy và độ mới dữ liệu.
               </Text>
 
               <View style={styles.actionRow}>
@@ -351,22 +353,6 @@ function FeatureCard({ locationId, feature, onRequestReport, refreshTrigger }: F
                 >
                   <MaterialCommunityIcons name="check-circle-outline" size={18} color="#FFFFFF" />
                   <Text style={styles.accurateText}>{submitting ? 'Đang gửi…' : 'Vẫn chính xác'}</Text>
-                </TouchableOpacity>
-                <TouchableOpacity
-                  accessibilityRole="button"
-                  disabled={submitting}
-                  onPress={() => {
-                    if (onRequestReport) {
-                      onRequestReport(feature);
-                    } else {
-                      setShowChanges((visible) => !visible);
-                      setSelectedStatus(null);
-                    }
-                  }}
-                  style={[styles.changedButton, showChanges && styles.changedButtonSelected, submitting && styles.disabled]}
-                >
-                  <MaterialCommunityIcons name="alert-outline" size={18} color="#B45309" />
-                  <Text style={styles.changedText}>Báo thay đổi</Text>
                 </TouchableOpacity>
               </View>
 
@@ -423,6 +409,7 @@ interface FeatureCommunitySectionProps {
   features: CommunityFeatureInput[];
   hideHeader?: boolean;
   onRequestReport?: (feature: CommunityFeatureInput, editingData?: SubmittedObservation['reportData']) => void;
+  onVoteConfirmed?: () => void;
   refreshTrigger?: number;
 }
 
@@ -431,6 +418,7 @@ export function FeatureCommunitySection({
   features,
   hideHeader,
   onRequestReport,
+  onVoteConfirmed,
   refreshTrigger,
 }: FeatureCommunitySectionProps) {
   if (features.length === 0) return null;
@@ -451,6 +439,7 @@ export function FeatureCommunitySection({
           locationId={locationId}
           feature={feature}
           onRequestReport={onRequestReport}
+          onVoteConfirmed={onVoteConfirmed}
           refreshTrigger={refreshTrigger}
         />
       ))}

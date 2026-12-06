@@ -15,7 +15,7 @@ import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Colors } from '@/shared/theme';
-import { appendScoreHistory, formatAccuracy, getLeaderboard, getOwnerReputation, reputationError, reputationFeedback, scoreSourceLabel, type LeaderboardEntry, type OwnerReputation } from '../model/reputation';
+import { appendScoreHistory, formatAccuracy, getLeaderboard, getOwnerReputation, getPublicLeaderboard, reputationError, reputationFeedback, scoreSourceLabel, type LeaderboardEntry, type OwnerReputation } from '../model/reputation';
 import { useReputationRead } from '../model/useReputationRead';
 
 function getInitials(name: string): string {
@@ -257,9 +257,12 @@ export interface LeaderboardContentProps {
 
 export function LeaderboardContent({ isGuest, active = true, onStartContribution }: LeaderboardContentProps) {
   const router = useRouter();
-  const { state: board, reload: reloadBoard } = useReputationRead(getLeaderboard, active && !isGuest);
+  const { state: board, reload: reloadBoard } = useReputationRead(getLeaderboard, active, {
+    publicRead: getPublicLeaderboard,
+  });
   const { state: owner, reload: reloadOwner, userId } = useReputationRead(getOwnerReputation, active && !isGuest);
-  const myRep = owner.data;
+  const effectiveGuest = isGuest || owner.status === 'unauthorized';
+  const myRep = effectiveGuest ? undefined : owner.data;
   const leaderboard = board.data?.entries ?? [];
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [isPolicyExpanded, setIsPolicyExpanded] = useState(false);
@@ -278,8 +281,14 @@ export function LeaderboardContent({ isGuest, active = true, onStartContribution
 
   const reload = async () => {
     setIsRefreshing(true);
-    try { await Promise.all([reloadBoard(), reloadOwner()]); }
-    finally { setIsRefreshing(false); }
+    try {
+      await Promise.all([
+        reloadBoard(),
+        ...(effectiveGuest ? [] : [reloadOwner()]),
+      ]);
+    } finally {
+      setIsRefreshing(false);
+    }
   };
 
   const top3 = leaderboard.slice(0, 3);
@@ -331,8 +340,34 @@ export function LeaderboardContent({ isGuest, active = true, onStartContribution
         )}
       </View>
 
+      {/* Guest Prompt Banner (keep leaderboard visible below, hide personal rank/history) */}
+      {effectiveGuest && (
+        <View style={styles.policyCard}>
+          <View style={styles.policyHeaderRow}>
+            <View style={styles.policyHeaderLeft}>
+              <Ionicons name="log-in-outline" size={18} color="#006874" />
+              <Text style={styles.policyTitle} numberOfLines={2}>
+                Đăng nhập để tích điểm và theo dõi thứ hạng cá nhân
+              </Text>
+            </View>
+            <TouchableOpacity
+              onPress={() => router.push('/login' as any)}
+              activeOpacity={0.8}
+              style={{
+                backgroundColor: '#006874',
+                paddingHorizontal: 12,
+                paddingVertical: 6,
+                borderRadius: 999,
+              }}
+            >
+              <Text style={{ color: '#FFFFFF', fontSize: 12, fontWeight: '700' }}>Đăng nhập</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      )}
+
       {/* Personal Rank Card */}
-      {!isGuest && myRep && (
+      {!effectiveGuest && myRep && (
         <View style={styles.mySummaryCard}>
           <View style={styles.mySummaryHeaderRow}>
             <Text style={styles.mySummaryLabel}>THỨ HẠNG CÁ NHÂN CỦA BẠN</Text>
@@ -375,14 +410,14 @@ export function LeaderboardContent({ isGuest, active = true, onStartContribution
       )}
 
       {/* Loading Skeleton State */}
-      {!isGuest && board.status === 'loading' ? (
+      {board.status === 'loading' ? (
         <LeaderboardSkeleton />
-      ) : !isGuest && board.status !== 'loaded' ? (
+      ) : board.status !== 'loaded' ? (
         <ReadFeedback status={board.status} onRetry={reloadBoard} />
-      ) : isGuest || leaderboard.length === 0 ? (
+      ) : leaderboard.length === 0 ? (
         /* Empty State */
         <LeaderboardEmptyState
-          isGuest={isGuest}
+          isGuest={false}
           onStartContribution={handleStartContribution}
           onLoginPress={() => router.push('/login' as any)}
         />
@@ -435,8 +470,8 @@ export function LeaderboardContent({ isGuest, active = true, onStartContribution
           )}
         </View>
       )}
-      {!isGuest && owner.status !== 'loaded' && <ReadFeedback status={owner.status} onRetry={reloadOwner} />}
-      {!isGuest && userId && myRep && <ScoreHistory key={userId} userId={userId} initial={myRep} />}
+      {!effectiveGuest && owner.status !== 'loaded' && <ReadFeedback status={owner.status} onRetry={reloadOwner} />}
+      {!effectiveGuest && userId && myRep && <ScoreHistory key={userId} userId={userId} initial={myRep} />}
     </ScrollView>
   );
 }

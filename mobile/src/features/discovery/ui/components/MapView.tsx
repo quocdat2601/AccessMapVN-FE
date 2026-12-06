@@ -225,6 +225,9 @@ export const MapView = memo(forwardRef<MapViewHandle, MapViewProps>(function Map
     zoom: initialRegion.zoom,
   }));
   const lastBearingRef = useRef<number>(0);
+  const isMapReadyRef = useRef<boolean>(false);
+  const currentZoomRef = useRef<number>(initialRegion.zoom ?? 15);
+  const currentCenterRef = useRef<[number, number]>([initialRegion.longitude, initialRegion.latitude]);
   const hadSelectedPlaceRef = useRef<boolean>(false);
   const lastSourcePressAtRef = useRef<number>(0);
   const tapSeqRef = useRef<number>(0);
@@ -246,8 +249,35 @@ export const MapView = memo(forwardRef<MapViewHandle, MapViewProps>(function Map
     return Math.round(b);
   };
 
+  const updateViewportRefs = (event: any) => {
+    const zoomRaw =
+      event?.nativeEvent?.zoom ??
+      event?.zoom ??
+      event?.nativeEvent?.properties?.zoomLevel ??
+      event?.properties?.zoomLevel;
+    const zoomNum = Number(zoomRaw);
+    if (Number.isFinite(zoomNum) && zoomNum > 0) {
+      currentZoomRef.current = zoomNum;
+    }
+    const centerRaw =
+      event?.nativeEvent?.center ??
+      event?.center ??
+      event?.nativeEvent?.geometry?.coordinates ??
+      event?.geometry?.coordinates;
+    if (
+      Array.isArray(centerRaw) &&
+      centerRaw.length >= 2 &&
+      Number.isFinite(Number(centerRaw[0])) &&
+      Number.isFinite(Number(centerRaw[1]))
+    ) {
+      currentCenterRef.current = [Number(centerRaw[0]), Number(centerRaw[1])];
+    }
+  };
+
   const handleRegionIsChanging = useCallback(
     (event: any) => {
+      isMapReadyRef.current = true;
+      updateViewportRefs(event);
       const b = extractBearing(event);
       if (Math.abs(b - lastBearingRef.current) >= 2) {
         lastBearingRef.current = b;
@@ -259,6 +289,8 @@ export const MapView = memo(forwardRef<MapViewHandle, MapViewProps>(function Map
 
   const handleRegionDidChange = useCallback(
     (event: any) => {
+      isMapReadyRef.current = true;
+      updateViewportRefs(event);
       const b = extractBearing(event);
       if (Math.abs(b - lastBearingRef.current) >= 1) {
         lastBearingRef.current = b;
@@ -270,13 +302,16 @@ export const MapView = memo(forwardRef<MapViewHandle, MapViewProps>(function Map
   );
 
   const flyToPlace = useCallback(async (lng: number, lat: number, minZoom = 16) => {
-    let currentZoom = minZoom;
-    try {
-      const z = await mapRef.current?.getZoom();
-      if (typeof z === 'number' && !isNaN(z)) {
-        currentZoom = z;
-      }
-    } catch {}
+    let currentZoom = currentZoomRef.current;
+    if (isMapReadyRef.current && mapRef.current?.getZoom) {
+      try {
+        const z = await mapRef.current.getZoom();
+        if (typeof z === 'number' && !isNaN(z)) {
+          currentZoom = z;
+          currentZoomRef.current = z;
+        }
+      } catch {}
+    }
 
     const targetZoom = Math.max(currentZoom, minZoom);
     // Offset south scaled by zoom so marker centers above LocationDetailSheet without zoom-out bounce
@@ -312,18 +347,26 @@ export const MapView = memo(forwardRef<MapViewHandle, MapViewProps>(function Map
     },
     zoomIn: async () => {
       try {
-        const zoom = await mapRef.current?.getZoom();
-        if (typeof zoom === 'number') {
-          cameraRef.current?.zoomTo(Math.min(zoom + 1, 20), { duration: 300 });
+        let zoom = currentZoomRef.current;
+        if (isMapReadyRef.current && mapRef.current?.getZoom) {
+          const z = await mapRef.current.getZoom();
+          if (typeof z === 'number' && !isNaN(z)) zoom = z;
         }
+        const nextZoom = Math.min(zoom + 1, 20);
+        currentZoomRef.current = nextZoom;
+        cameraRef.current?.zoomTo(nextZoom, { duration: 300 });
       } catch {}
     },
     zoomOut: async () => {
       try {
-        const zoom = await mapRef.current?.getZoom();
-        if (typeof zoom === 'number') {
-          cameraRef.current?.zoomTo(Math.max(zoom - 1, 3), { duration: 300 });
+        let zoom = currentZoomRef.current;
+        if (isMapReadyRef.current && mapRef.current?.getZoom) {
+          const z = await mapRef.current.getZoom();
+          if (typeof z === 'number' && !isNaN(z)) zoom = z;
         }
+        const nextZoom = Math.max(zoom - 1, 3);
+        currentZoomRef.current = nextZoom;
+        cameraRef.current?.zoomTo(nextZoom, { duration: 300 });
       } catch {}
     },
     resetNorth: async () => {
@@ -335,7 +378,10 @@ export const MapView = memo(forwardRef<MapViewHandle, MapViewProps>(function Map
             easing: 'ease',
           });
         } else {
-          const center = await mapRef.current?.getCenter();
+          const center =
+            isMapReadyRef.current && mapRef.current?.getCenter
+              ? await mapRef.current.getCenter()
+              : currentCenterRef.current;
           if (center && cameraRef.current?.easeTo) {
             cameraRef.current.easeTo({
               center,
@@ -346,7 +392,10 @@ export const MapView = memo(forwardRef<MapViewHandle, MapViewProps>(function Map
         }
       } catch {
         try {
-          const center = await mapRef.current?.getCenter();
+          const center =
+            isMapReadyRef.current && mapRef.current?.getCenter
+              ? await mapRef.current.getCenter()
+              : currentCenterRef.current;
           if (center && cameraRef.current?.easeTo) {
             cameraRef.current.easeTo({
               center,
@@ -869,6 +918,9 @@ export const MapView = memo(forwardRef<MapViewHandle, MapViewProps>(function Map
         touchRotate={true}
         onRegionDidChange={handleRegionDidChange}
         onRegionIsChanging={handleRegionIsChanging}
+        onDidFinishLoadingMap={() => {
+          isMapReadyRef.current = true;
+        }}
         onPress={handleMapPress}
       >
         <MapLibreGL.Camera

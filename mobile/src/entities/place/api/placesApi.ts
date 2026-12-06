@@ -37,7 +37,7 @@ function isVideoUrl(rawUrl?: string | null): boolean {
   return /\.(mp4|mov|webm|mkv|avi|m4v)(\?|$)/i.test(rawUrl);
 }
 
-function mapPlaceDto(p: any, defaultScoreOnHasData = 80): PlaceDto {
+function mapPlaceDto(p: any): PlaceDto {
   const featuresList = Array.isArray(p.features) ? p.features : [];
   const hasRealAccessibility = Boolean(p.hasAccessibilityData || featuresList.length > 0);
   const useMockAccessibility = !hasRealAccessibility && ENABLE_MOCK_ACCESSIBILITY;
@@ -54,14 +54,19 @@ function mapPlaceDto(p: any, defaultScoreOnHasData = 80): PlaceDto {
   const mockScore = 55 + (charSum % 40);
 
   const publishedFeatureStatuses: PlaceDto['published_feature_statuses'] = {};
+  const featureConfidencesMap: PlaceDto['feature_confidences'] = {};
   for (const f of featuresList) {
     const typeKey = String(f.featureType ?? '');
     const rawStatus = String(f.currentStatus ?? '');
     if (
-      (typeKey === 'Ramp' || typeKey === 'EntranceDoor' || typeKey === 'Elevator' || typeKey === 'AccessibleRestroom') &&
-      (rawStatus === 'Available' || rawStatus === 'Limited' || rawStatus === 'NotAvailable' || rawStatus === 'Unknown')
+      (typeKey === 'Ramp' || typeKey === 'EntranceDoor' || typeKey === 'Elevator' || typeKey === 'AccessibleRestroom')
     ) {
-      publishedFeatureStatuses[typeKey] = rawStatus;
+      if (rawStatus === 'Available' || rawStatus === 'Limited' || rawStatus === 'NotAvailable' || rawStatus === 'Unknown') {
+        publishedFeatureStatuses[typeKey] = rawStatus;
+      }
+      if (typeof f?.confidence === 'number' && Number.isFinite(f.confidence)) {
+        featureConfidencesMap[typeKey] = Math.round(f.confidence <= 1 ? f.confidence * 100 : f.confidence);
+      }
     }
   }
 
@@ -85,13 +90,46 @@ function mapPlaceDto(p: any, defaultScoreOnHasData = 80): PlaceDto {
     ? mockDoor
     : hasFeature('EntranceDoor') || nullableBoolean(p.doorWidthOk, p.door_width_ok);
 
+  const featureConfidences = featuresList
+    .map((f: any) =>
+      typeof f?.confidence === 'number' && Number.isFinite(f.confidence) ? f.confidence : null
+    )
+    .filter((v: number | null): v is number => v !== null);
+  const hasAiConfidence = featureConfidences.length > 0;
+  const computedFeatureScore = hasAiConfidence
+    ? Math.round(
+        featureConfidences.reduce((sum: number, c: number) => sum + (c <= 1 ? c * 100 : c), 0) /
+          featureConfidences.length
+      )
+    : null;
+
+  // Derive map pin readiness score from published statuses when AI confidence is null (manual admin approvals)
+  let statusDerivedScore: number | null = null;
+  if (computedFeatureScore === null && hasRealAccessibility) {
+    const knownStatusScores = featuresList
+      .map((f: any) => {
+        const s = String(f?.currentStatus ?? '');
+        if (s === 'Available') return 80;
+        if (s === 'Limited') return 55;
+        if (s === 'NotAvailable') return 25;
+        return null;
+      })
+      .filter((v: number | null): v is number => v !== null);
+    statusDerivedScore =
+      knownStatusScores.length > 0
+        ? Math.round(knownStatusScores.reduce((a: number, b: number) => a + b, 0) / knownStatusScores.length)
+        : 75;
+  }
+
   const rawScore =
     typeof p.accessibilityScore === 'number'
       ? p.accessibilityScore
       : typeof p.accessibility_score === 'number'
       ? p.accessibility_score
-      : hasRealAccessibility
-      ? defaultScoreOnHasData
+      : computedFeatureScore !== null
+      ? computedFeatureScore
+      : statusDerivedScore !== null
+      ? statusDerivedScore
       : useMockAccessibility
       ? mockScore
       : -1;
@@ -109,6 +147,8 @@ function mapPlaceDto(p: any, defaultScoreOnHasData = 80): PlaceDto {
     lng: Number(p.longitude ?? p.lng ?? 0),
     lat: Number(p.latitude ?? p.lat ?? 0),
     published_feature_statuses: Object.keys(publishedFeatureStatuses).length > 0 ? publishedFeatureStatuses : undefined,
+    has_ai_confidence: hasAiConfidence,
+    feature_confidences: Object.keys(featureConfidencesMap).length > 0 ? featureConfidencesMap : undefined,
     has_ramp: hasRamp,
     has_elevator: hasElevator,
     has_tactile_paving: Boolean(p.hasTactilePaving ?? p.has_tactile_paving),
@@ -355,7 +395,23 @@ export async function fetchPlacesInBBox(
     ? (rawItems: any[]) => {
         const batchMap = new Map<string, PlaceDto>();
         for (const rawItem of rawItems) {
-          const mapped = mapPlaceDto(rawItem, 80);
+          const mapped = mapPlaceDto(rawItem);
+          if (mapped.id) {
+            batchMap.set(mapped.id, mergePlaceMetadata(batchMap.get(mapped.id), mapped));
+          }
+        }
+        if (batchMap.size > 0) {
+          onBatch(Array.from(batchMap.values()));
+        }
+      }
+    : undefined;
+
+  const emitUnratedSearchBatch = onBatch
+    ? (rawItems: any[]) => {
+        const batchMap = new Map<string, PlaceDto>();
+        for (const rawItem of rawItems) {
+          if (rawItem?.hasAccessibilityData) continue;
+          const mapped = mapPlaceDto(rawItem);
           if (mapped.id) {
             batchMap.set(mapped.id, mergePlaceMetadata(batchMap.get(mapped.id), mapped));
           }
@@ -393,7 +449,7 @@ export async function fetchPlacesInBBox(
     }
     if (includeUnratedSearch) {
       requests.push(
-        collectBBoxItems(bbox, SEARCH_PAGE_LIMIT, fetchSearchPage, 3, emitPageBatch, options?.signal)
+        collectBBoxItems(bbox, SEARCH_PAGE_LIMIT, fetchSearchPage, 3, emitUnratedSearchBatch, options?.signal)
       );
     }
 
@@ -446,10 +502,16 @@ export async function fetchPlacesInBBox(
 
   const deduped = new Map<string, PlaceDto>();
   for (const rawItem of items) {
-    const mapped = mapPlaceDto(rawItem, 80);
-    if (mapped.id) {
-      deduped.set(mapped.id, mergePlaceMetadata(deduped.get(mapped.id), mapped));
+    const mapped = mapPlaceDto(rawItem);
+    if (!mapped.id) continue;
+    if (
+      rawItem?.hasAccessibilityData &&
+      !Array.isArray(rawItem?.features) &&
+      deduped.has(mapped.id)
+    ) {
+      continue;
     }
+    deduped.set(mapped.id, mergePlaceMetadata(deduped.get(mapped.id), mapped));
   }
   return Array.from(deduped.values());
 }
@@ -460,7 +522,7 @@ export async function fetchPublicPlaceById(id: string): Promise<PlaceDto | null>
   try {
     const raw = await fetchRawLocationDetail(id);
     if (!raw || !(raw.locationId ?? raw.id)) throw new Error('Invalid location detail response');
-    return mapPlaceDto(raw, 85);
+    return mapPlaceDto(raw);
   } catch (error) {
     if (error instanceof ApiError && error.status === 404) return null;
     throw error;
@@ -495,7 +557,7 @@ export async function fetchPlaceById(id: string): Promise<PlaceDto | null> {
       p = await apiClient.get<any>(`/api/v1/places/${encodeURIComponent(id)}`);
     }
     if (!p || !(p.locationId ?? p.id)) return null;
-    return mapPlaceDto(p, 85);
+    return mapPlaceDto(p);
   } catch {
     return null;
   }
@@ -817,7 +879,7 @@ export async function searchAccessMapPlaces(
 
     if (!items) return [];
 
-    return items.map((p) => mapPlaceDto(p, 80)).filter((p) => Boolean(p.id));
+    return items.map((p) => mapPlaceDto(p)).filter((p) => Boolean(p.id));
   } catch {
     return [];
   }

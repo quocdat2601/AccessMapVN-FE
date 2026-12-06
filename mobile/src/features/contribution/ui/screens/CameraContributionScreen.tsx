@@ -126,6 +126,7 @@ function ActiveCameraContributionScreen() {
   const [targetCoords, setTargetCoords] = useState<{ latitude: number; longitude: number } | null>(
     !isNaN(paramLat) && !isNaN(paramLng) ? { latitude: paramLat, longitude: paramLng } : null
   );
+  const hasExplicitTargetRef = useRef(!isNaN(paramLat) && !isNaN(paramLng));
   const [showLocationModal, setShowLocationModal] = useState(false);
 
   const [cameraPermission, requestCameraPermission, getCameraPermission] = ExpoCamera.useCameraPermissions();
@@ -241,10 +242,12 @@ function ActiveCameraContributionScreen() {
             if (parts.length > 0) {
               const fullAddr = parts.join(', ');
               setCurrentAddress(fullAddr);
-              setTargetAddress((prev) => prev || fullAddr);
-              setTargetLocationName((prev) =>
-                !prev || prev === 'Địa điểm mới gần bạn' || prev === 'S9.01' ? parts[0] || 'Vị trí hiện tại' : prev
-              );
+              if (!hasExplicitTargetRef.current) {
+                setTargetAddress((prev) => prev || fullAddr);
+                setTargetLocationName((prev) =>
+                  !prev || prev === 'Địa điểm mới gần bạn' || prev === 'S9.01' ? parts[0] || 'Vị trí hiện tại' : prev
+                );
+              }
               return;
             }
           }
@@ -255,10 +258,12 @@ function ActiveCameraContributionScreen() {
           const fallback = await reverseGeocode(current.coords.latitude, current.coords.longitude);
           if (fallback && mounted.current) {
             setCurrentAddress(fallback);
-            setTargetAddress((prev) => prev || fallback);
-            setTargetLocationName((prev) =>
-              !prev || prev === 'Địa điểm mới gần bạn' || prev === 'S9.01' ? fallback.split(',')[0]?.trim() || 'Vị trí hiện tại' : prev
-            );
+            if (!hasExplicitTargetRef.current) {
+              setTargetAddress((prev) => prev || fallback);
+              setTargetLocationName((prev) =>
+                !prev || prev === 'Địa điểm mới gần bạn' || prev === 'S9.01' ? fallback.split(',')[0]?.trim() || 'Vị trí hiện tại' : prev
+              );
+            }
           }
         } catch {
           // ignore fallback error
@@ -372,6 +377,7 @@ function ActiveCameraContributionScreen() {
 
   const handleSelectLocation = useCallback(
     (data: SelectedLocationData) => {
+      hasExplicitTargetRef.current = true;
       setTargetLocationId(data.id);
       setTargetLocationName(data.name);
       setTargetAddress(data.address || null);
@@ -763,6 +769,7 @@ function ActiveCameraContributionScreen() {
           qualityWarning={preScanQualityWarning}
           locationName={targetLocationName}
           locationAddress={targetAddress}
+          targetCoords={targetCoords ?? targetPoiCoords}
           resubmitSubmissionId={resubmitSubmissionId}
           expectedRevision={expectedRevision}
           moderatorNote={moderatorNote}

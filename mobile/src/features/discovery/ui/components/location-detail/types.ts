@@ -40,6 +40,7 @@ export interface AccessibilityDetailFeature {
   freshnessPercent?: number;
   advisory?: { reason: string; endsAt: string } | null;
   featureVersion?: number;
+  confidencePercent?: number;
 }
 
 export interface EvidenceItem {

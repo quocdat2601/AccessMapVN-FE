@@ -78,16 +78,25 @@ export function getOwnerReputation(userId: string, signal: AbortSignal, cursor?:
   });
 }
 
+function validateLeaderboardPayload(data: Leaderboard): Leaderboard {
+  if (!Number.isInteger(data?.displayLimit) || !Array.isArray(data.entries) ||
+    !data.entries.every((entry) => Number.isInteger(entry.rank) && typeof entry.rankBadge === 'string' &&
+      typeof entry.displayName === 'string' && Number.isFinite(entry.reputationPoints))) {
+    throw new Error('Dữ liệu bảng xếp hạng không hợp lệ.');
+  }
+  return data;
+}
+
 export function getLeaderboard(userId: string, signal: AbortSignal): Promise<Leaderboard> {
   return withReputationOwner(userId, signal, async () => {
     const data = await apiClient.get<Leaderboard>('/api/v1/leaderboard', { auth: 'required', signal });
-    if (!Number.isInteger(data?.displayLimit) || !Array.isArray(data.entries) ||
-      !data.entries.every((entry) => Number.isInteger(entry.rank) && typeof entry.rankBadge === 'string' &&
-        typeof entry.displayName === 'string' && Number.isFinite(entry.reputationPoints))) {
-      throw new Error('Dữ liệu bảng xếp hạng không hợp lệ.');
-    }
-    return data;
+    return validateLeaderboardPayload(data);
   });
+}
+
+export async function getPublicLeaderboard(signal: AbortSignal): Promise<Leaderboard> {
+  const data = await apiClient.get<Leaderboard>('/api/v1/leaderboard/public', { auth: 'none', signal });
+  return validateLeaderboardPayload(data);
 }
 
 export function appendScoreHistory(existing: ScoreHistoryEntry[], incoming: ScoreHistoryEntry[]) {

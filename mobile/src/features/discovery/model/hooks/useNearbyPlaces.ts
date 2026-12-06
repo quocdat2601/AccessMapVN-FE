@@ -57,7 +57,35 @@ function expandBoundingBox(
 }
 
 function mergePlaceDto(existing: PlaceDto | undefined, updated: PlaceDto): PlaceDto {
-  return mergePlaceMetadata(existing, updated);
+  if (!existing) return updated;
+  const existingHasDetails =
+    Boolean(existing.has_ai_confidence) ||
+    Boolean(existing.published_feature_statuses && Object.keys(existing.published_feature_statuses).length > 0);
+  const updatedHasDetails =
+    Boolean(updated.has_ai_confidence) ||
+    Boolean(updated.published_feature_statuses && Object.keys(updated.published_feature_statuses).length > 0);
+  const keepExistingAccessibility = existingHasDetails && !updatedHasDetails;
+  const merged = mergePlaceMetadata(existing, updated);
+
+  if (!keepExistingAccessibility) return merged;
+  return {
+    ...merged,
+    accessibility_score: existing.accessibility_score,
+    has_ai_confidence: existing.has_ai_confidence,
+    published_feature_statuses: existing.published_feature_statuses,
+    feature_confidences: existing.feature_confidences,
+    has_ramp: existing.has_ramp,
+    has_elevator: existing.has_elevator,
+    has_accessible_restroom: existing.has_accessible_restroom,
+    door_width_ok: existing.door_width_ok,
+    has_accessible_elevator: existing.has_accessible_elevator,
+    has_step_free: existing.has_step_free,
+    review_count: existing.review_count,
+    report_count: existing.report_count,
+    last_verified_at: existing.last_verified_at,
+    accessibility_note: existing.accessibility_note,
+    legacy_feature_values: existing.legacy_feature_values,
+  };
 }
 
 export function useNearbyPlaces(

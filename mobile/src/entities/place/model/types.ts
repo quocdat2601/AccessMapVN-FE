@@ -76,6 +76,8 @@ export interface PlaceDto {
   published_feature_statuses?: Partial<
     Record<'Ramp' | 'EntranceDoor' | 'Elevator' | 'AccessibleRestroom', 'Available' | 'Limited' | 'NotAvailable' | 'Unknown'>
   >;
+  has_ai_confidence?: boolean;
+  feature_confidences?: Partial<Record<'Ramp' | 'EntranceDoor' | 'Elevator' | 'AccessibleRestroom', number>>;
   has_ramp?: boolean | null;
   has_elevator?: boolean | null;
   has_tactile_paving?: boolean | null;

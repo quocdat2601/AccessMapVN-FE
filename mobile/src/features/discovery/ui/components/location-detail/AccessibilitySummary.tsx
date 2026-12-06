@@ -7,6 +7,7 @@ import type { AccessibilityDetailFeature } from './types';
 interface AccessibilitySummaryProps {
   isUnrated?: boolean;
   trustPercent: number;
+  hasAiConfidence?: boolean;
   features: AccessibilityDetailFeature[];
   note?: string | null;
   hasRamp?: boolean;
@@ -28,6 +29,7 @@ function getShortLabel(label: string): string {
 export function AccessibilitySummary({
   isUnrated,
   trustPercent,
+  hasAiConfidence = true,
   features,
   note,
   lastVerifiedAt,
@@ -58,7 +60,14 @@ export function AccessibilitySummary({
 
   const verified = Boolean(isFullyVerified);
   const clampedTrust = Math.max(0, Math.min(100, Math.round(trustPercent)));
-  const showConfidenceBar = clampedTrust > 0;
+  const showConfidenceBar = hasAiConfidence && clampedTrust > 0;
+  const lowConfidenceFeatures = features.filter(
+    (f) => f.confidencePercent != null && f.confidencePercent < 70
+  );
+  const unavailableFeatures = features.filter((f) => f.publishedStatus === 'NotAvailable');
+  const limitedFeatures = features.filter(
+    (f) => f.publishedStatus === 'Limited' || f.verificationLevel === 'limited'
+  );
   const activeAdvisory = features.find((f) => f.advisory)?.advisory ?? null;
   const hasConflict = features.some(
     (f) => f.communityLabel === 'ConflictReported' || f.communityLabel === 'CommunityUnderReview'
@@ -66,16 +75,28 @@ export function AccessibilitySummary({
   const hasReinforced = features.some(
     (f) => f.communityLabel === 'Reinforced' || f.communityLabel === 'Fresh'
   );
+  const totalConfirmations = features.reduce((sum, f) => sum + (f.eligibleVoterCount ?? 0), 0);
+  const confirmedVoters = features.reduce(
+    (sum, f) =>
+      f.communityLabel !== 'ConflictReported' && f.communityLabel !== 'CommunityUnderReview'
+        ? sum + (f.eligibleVoterCount ?? 0)
+        : sum,
+    0
+  );
+  const reinforcedCount = features.filter((f) => f.communityLabel === 'Reinforced').length;
+  const effectiveConfirmations = Math.max(confirmedVoters, reinforcedCount);
+  const communityBoost = hasConflict ? 0 : Math.min(15, effectiveConfirmations * 3);
+  const effectiveTrust =
+    hasAiConfidence && clampedTrust > 0 ? Math.min(99, clampedTrust + communityBoost) : clampedTrust;
   const confidenceLevelLabel =
-    clampedTrust >= 80 ? 'Cao' : clampedTrust >= 60 ? 'Trung bình' : 'Cần kiểm chứng';
+    effectiveTrust >= 80 ? 'Cao' : effectiveTrust >= 60 ? 'Trung bình' : 'Cần kiểm chứng';
   const confidenceBarColor = hasConflict
     ? '#BE123C'
-    : clampedTrust >= 80
+    : effectiveTrust >= 80
     ? '#007D78'
-    : clampedTrust >= 60
+    : effectiveTrust >= 60
     ? '#0F766E'
     : '#B45309';
-  const totalConfirmations = features.reduce((sum, f) => sum + (f.eligibleVoterCount ?? 0), 0);
   const surveyedCount = features.filter((f) => f.publishedStatus !== 'Unknown').length;
   const limitedCount = features.filter(
     (f) => f.publishedStatus === 'Limited' || f.verificationLevel === 'limited'
@@ -162,30 +183,76 @@ export function AccessibilitySummary({
           ) : null}
         </View>
 
-        {showConfidenceBar && (
+        {showConfidenceBar ? (
           <View
             accessible
             accessibilityRole="progressbar"
-            accessibilityLabel={`Độ tin cậy dữ liệu tiếp cận ${clampedTrust}%, mức ${confidenceLevelLabel}`}
-            accessibilityValue={{ min: 0, max: 100, now: clampedTrust, text: `${clampedTrust}%` }}
+            accessibilityLabel={`Độ tin cậy dữ liệu tiếp cận ${effectiveTrust}%, mức ${confidenceLevelLabel}`}
+            accessibilityValue={{ min: 0, max: 100, now: effectiveTrust, text: `${effectiveTrust}%` }}
             style={styles.confidenceBarContainer}
           >
             <View style={styles.confidenceHeaderRow}>
               <Text style={styles.confidenceTitle}>Độ tin cậy dữ liệu</Text>
               <Text style={[styles.confidenceValue, { color: confidenceBarColor }]}>
-                {clampedTrust}% · {confidenceLevelLabel}
+                {effectiveTrust}% · {confidenceLevelLabel}
               </Text>
             </View>
             <View style={styles.confidenceTrack}>
               <View
                 style={[
                   styles.confidenceFill,
-                  { width: `${clampedTrust}%`, backgroundColor: confidenceBarColor },
+                  { width: `${effectiveTrust}%`, backgroundColor: confidenceBarColor },
                 ]}
               />
             </View>
+            {communityBoost > 0 && (
+              <Text style={{ marginTop: 5, fontSize: 11, color: '#0F766E', fontWeight: '600' }}>
+                +{communityBoost}% từ cộng đồng ({effectiveConfirmations} xác nhận)
+              </Text>
+            )}
+            {lowConfidenceFeatures.length > 0 && (
+              <Text style={{ marginTop: 6, fontSize: 11, color: '#B45309', fontWeight: '600' }}>
+                Điểm AI thấp:{' '}
+                {lowConfidenceFeatures
+                  .map((f) => `${getShortLabel(f.label)} (${f.confidencePercent}%)`)
+                  .join(' · ')}
+              </Text>
+            )}
+            {(unavailableFeatures.length > 0 || limitedFeatures.length > 0) && (
+              <Text style={{ marginTop: 4, fontSize: 11, color: '#BE123C', fontWeight: '600' }}>
+                {unavailableFeatures.length > 0
+                  ? `Không có: ${unavailableFeatures.map((f) => getShortLabel(f.label)).join(', ')}`
+                  : ''}
+                {unavailableFeatures.length > 0 && limitedFeatures.length > 0 ? ' · ' : ''}
+                {limitedFeatures.length > 0
+                  ? `Hạn chế: ${limitedFeatures.map((f) => getShortLabel(f.label)).join(', ')}`
+                  : ''}
+              </Text>
+            )}
           </View>
-        )}
+        ) : surveyedCount > 0 ? (
+          <View style={styles.confidenceBarContainer}>
+            <View style={styles.confidenceHeaderRow}>
+              <Text style={styles.confidenceTitle}>Độ tin cậy dữ liệu</Text>
+              <Text style={[styles.confidenceValue, { color: '#475569' }]}>
+                {effectiveConfirmations > 0
+                  ? `Đã duyệt thủ công · ${effectiveConfirmations} xác nhận cộng đồng`
+                  : 'Đã duyệt thủ công · Chưa có điểm AI'}
+              </Text>
+            </View>
+            {(unavailableFeatures.length > 0 || limitedFeatures.length > 0) && (
+              <Text style={{ marginTop: 4, fontSize: 11, color: '#BE123C', fontWeight: '600' }}>
+                {unavailableFeatures.length > 0
+                  ? `Không có: ${unavailableFeatures.map((f) => getShortLabel(f.label)).join(', ')}`
+                  : ''}
+                {unavailableFeatures.length > 0 && limitedFeatures.length > 0 ? ' · ' : ''}
+                {limitedFeatures.length > 0
+                  ? `Hạn chế: ${limitedFeatures.map((f) => getShortLabel(f.label)).join(', ')}`
+                  : ''}
+              </Text>
+            )}
+          </View>
+        ) : null}
 
         {/* Verification Date & Community Consensus Summary */}
         <View style={styles.dateRow}>
@@ -263,8 +330,11 @@ export function AccessibilitySummary({
               feature.communityLabel === 'CommunityUnderReview';
 
             let consensusHint: string | null = null;
+            const isLowScore = feature.confidencePercent != null && feature.confidencePercent < 70;
             if (hasFeatureConflict) {
               consensusHint = 'Có phản ánh mới';
+            } else if (feature.confidencePercent != null) {
+              consensusHint = `Tin cậy ${feature.confidencePercent}%`;
             } else if ((feature.eligibleVoterCount ?? 0) > 0) {
               consensusHint = `${feature.eligibleVoterCount} xác nhận`;
             } else if (feature.freshnessPercent != null && feature.freshnessPercent < 100) {
@@ -318,8 +388,18 @@ export function AccessibilitySummary({
                 </View>
 
                 {consensusHint ? (
-                  <View style={[styles.consensusChip, hasFeatureConflict && styles.consensusChipConflict]}>
-                    <Text style={[styles.consensusChipText, hasFeatureConflict && styles.consensusChipTextConflict]}>
+                  <View
+                    style={[
+                      styles.consensusChip,
+                      (hasFeatureConflict || isLowScore) && styles.consensusChipConflict,
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.consensusChipText,
+                        (hasFeatureConflict || isLowScore) && styles.consensusChipTextConflict,
+                      ]}
+                    >
                       {consensusHint}
                     </Text>
                   </View>
@@ -342,22 +422,24 @@ export function AccessibilitySummary({
           </Text>
         </View>
 
-        {/* Single Clear Action Link for Community Verification / Reporting */}
+        {/* Single Clear Action Link for Community Confirmation */}
         {onHelpConfirmPress && features.length > 0 && (
           <Pressable
             style={({ pressed }) => [styles.recheckActionRow, pressed && styles.pressedRow]}
             onPress={onHelpConfirmPress}
             hitSlop={{ top: 4, bottom: 4, left: 4, right: 4 }}
             accessibilityRole="button"
-            accessibilityLabel="Xác nhận hoặc báo thay đổi tiện ích"
-            accessibilityHint="Mở bảng xác nhận hoặc báo thay đổi tiện ích tiếp cận"
+            accessibilityLabel="Xác nhận hiện trạng vẫn đúng"
+            accessibilityHint="Mở bảng xác nhận tiện ích thực tế còn đúng để tăng độ tin cậy"
           >
             <View style={styles.recheckActionLeft}>
               <MaterialCommunityIcons name="clipboard-check-outline" size={16} color="#0F766E" />
               <View style={{ flex: 1 }}>
-                <Text style={styles.recheckActionText}>Xác nhận hoặc báo thay đổi tiện ích</Text>
+                <Text style={styles.recheckActionText}>Xác nhận hiện trạng vẫn đúng</Text>
                 <Text style={styles.recheckActionHint}>
-                  Xác nhận "Vẫn chính xác" hoặc "Báo thay đổi" để cập nhật thông tin địa điểm
+                  {effectiveConfirmations > 0
+                    ? `Đã có ${effectiveConfirmations} xác nhận · Bấm để xác nhận thêm và tăng độ tin cậy`
+                    : 'Xác nhận tiện ích thực tế còn đúng để củng cố độ tin cậy dữ liệu'}
                 </Text>
               </View>
             </View>

@@ -435,7 +435,11 @@ export function LocationDetailSheet({
         : Math.min(rawScore, 100)
   );
 
-  const trustPercent = isUnrated ? 0 : normalizedScore;
+  const hasAiConfidence =
+    resolvedPlace.has_ai_confidence !== undefined
+      ? resolvedPlace.has_ai_confidence
+      : rawScore > 0;
+  const trustPercent = !hasAiConfidence || isUnrated || rawScore <= 0 ? 0 : normalizedScore;
 
   const distanceStr = useMemo(
     () => calculateDistance(userLatitude, userLongitude, resolvedPlace.lat, resolvedPlace.lng),
@@ -539,6 +543,10 @@ export function LocationDetailSheet({
         verificationLevel,
         status,
         specLabel,
+        confidencePercent:
+          resolvedPlace.feature_confidences?.[
+            definition.featureType as 'Ramp' | 'EntranceDoor' | 'Elevator' | 'AccessibleRestroom'
+          ],
       };
     }).map((item): AccessibilityDetailFeature => {
       const liveState = liveFeatureStates[item.featureType];
@@ -1577,6 +1585,7 @@ export function LocationDetailSheet({
             <AccessibilitySummary
               isUnrated={isUnrated}
               trustPercent={trustPercent}
+              hasAiConfidence={hasAiConfidence}
               features={features}
               note={displayAccessibilityNote}
               hasRamp={Boolean(resolvedPlace.has_ramp)}
@@ -1821,6 +1830,7 @@ export function LocationDetailSheet({
         features={verifiableFeatures}
         isFullyVerified={isFullyVerified}
         onRequestReport={handleRequestReportFromFeature}
+        onVoteConfirmed={() => setVerificationRefreshKey((k) => k + 1)}
         refreshTrigger={verificationRefreshKey}
         onClose={() => setShowVerificationModal(false)}
       />
