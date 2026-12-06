@@ -69,6 +69,7 @@ export function ReportDetailPage({ id }: { id: string }) {
   const [findingType, setFindingType] = useState<ReportFindingType>("ChangedSinceObservation");
   const [hideMediaIds, setHideMediaIds] = useState<string[]>([]);
   const [publishMediaIds, setPublishMediaIds] = useState<string[]>([]);
+  const [updatedFeatureStatus, setUpdatedFeatureStatus] = useState<"" | "Available" | "Limited" | "NotAvailable" | "Unknown">("");
   const [baselineMediaIdx, setBaselineMediaIdx] = useState(0);
   const [note, setNote] = useState("");
   const [actionFeedback, setActionFeedback] = useState<string | null>(null);
@@ -145,6 +146,7 @@ export function ReportDetailPage({ id }: { id: string }) {
             evidenceRefs,
             ...(hideMediaIds.length > 0 ? { hideMediaIds } : {}),
             ...(publishMediaIds.length > 0 ? { publishMediaIds } : {}),
+            ...(updatedFeatureStatus ? { updatedFeatureStatus } : {}),
           }
         : decision === "Reject"
           ? {
@@ -156,13 +158,14 @@ export function ReportDetailPage({ id }: { id: string }) {
     });
     if (ok) {
       setActionFeedback(
-        decision === "Resolve" && (hideMediaIds.length > 0 || publishMediaIds.length > 0)
-          ? "Đã lưu quyết định xử lý báo cáo và cập nhật ảnh công bố lên bản đồ."
+        decision === "Resolve" && (hideMediaIds.length > 0 || publishMediaIds.length > 0 || updatedFeatureStatus)
+          ? "Đã lưu quyết định xử lý báo cáo và cập nhật dữ liệu hiển thị lên bản đồ."
           : "Đã lưu quyết định xử lý báo cáo.",
       );
       setNote("");
       setHideMediaIds([]);
       setPublishMediaIds([]);
+      setUpdatedFeatureStatus("");
     }
   }
 
@@ -685,42 +688,176 @@ export function ReportDetailPage({ id }: { id: string }) {
             </div>
           )}
 
-          {data.status === "Resolved" || data.status === "Rejected" ? (
-            <Card className="border-slate-200">
-              <CardHeader>
-                <CardTitle>
-                  {data.status === "Resolved" ? "Báo cáo đã được giải quyết" : "Báo cáo đã bị từ chối"}
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-3 text-sm">
-                <div className="rounded-lg bg-slate-50 p-3">
-                  <p className="text-xs font-bold uppercase tracking-wide text-slate-500">Trạng thái cuối</p>
-                  <p className="mt-1 font-bold text-slate-900">{reportStatusLabels[data.status]}</p>
-                </div>
-                {data.publicResolutionNote && (
-                  <p className="text-xs leading-5 text-slate-600">
-                    Ghi chú xử lý: “{data.publicResolutionNote}”
-                  </p>
-                )}
-                {data.linkedSubmissionId && (
-                  <Link
-                    href={`/admin/ho-so-dong-gop/${data.linkedSubmissionId}`}
-                    className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-teal-200 bg-teal-50 px-3 py-2 text-xs font-semibold text-teal-800 transition hover:bg-teal-100"
-                  >
-                    <ExternalLink className="size-3.5" /> Xem hồ sơ minh chứng đính kèm
-                  </Link>
-                )}
-                {(createdDisputeId || data.linkedDisputeCaseId) && (
-                  <Link
-                    href={`/admin/tranh-chap-tiep-can/${createdDisputeId || data.linkedDisputeCaseId}`}
-                    className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900 transition hover:bg-amber-100"
-                  >
-                    <ExternalLink className="size-3.5" /> Xem hồ sơ tranh chấp liên quan
-                  </Link>
-                )}
-              </CardContent>
-            </Card>
-          ) : (
+          {data.status === "Resolved" || data.status === "Rejected" ? (() => {
+            const finalDecision =
+              [...data.history]
+                .reverse()
+                .find((h) => h.toStatus === data.status && (h.verificationOutcome || h.findingType || h.reason)) ??
+              [...data.history].reverse().find((h) => h.toStatus === data.status);
+            const outcomeLabel =
+              finalDecision?.verificationOutcome === "ConfirmedValid"
+                ? "Xác nhận báo cáo đúng"
+                : finalDecision?.verificationOutcome === "ConfirmedInvalid"
+                  ? "Xác nhận báo cáo không hợp lệ"
+                  : finalDecision?.verificationOutcome === "Duplicate"
+                    ? "Báo cáo trùng lặp"
+                    : finalDecision?.verificationOutcome === "Inconclusive"
+                      ? "Chưa đủ căn cứ"
+                      : null;
+            const findingLabel =
+              finalDecision?.findingType === "ChangedSinceObservation"
+                ? "Thực tế mới thay đổi"
+                : finalDecision?.findingType === "IncorrectAtObservation"
+                  ? "Dữ liệu gốc ban đầu bị sai"
+                  : finalDecision?.findingType === "Other"
+                    ? "Vấn đề khác"
+                    : null;
+            const resolvedFeature = data.locationFeatureId || data.featureType
+              ? data.currentFeatures?.find(
+                  (f) => f.featureId === data.locationFeatureId || f.featureType === data.featureType,
+                )
+              : undefined;
+            const publishedIds = data.publishedMediaIds ?? [];
+            const hiddenIds = data.hiddenMediaIds ?? [];
+            const publishedItems = reportEvidenceMedia.filter((m) => publishedIds.includes(m.mediaId));
+            const hiddenItems = (data.currentMedia ?? []).filter((m) => hiddenIds.includes(m.mediaId));
+            return (
+              <Card className="border-slate-200">
+                <CardHeader className="pb-3">
+                  <CardTitle className="flex items-center gap-2">
+                    <CheckCircle2 className={`size-4 ${data.status === "Resolved" ? "text-teal-700" : "text-rose-600"}`} />
+                    {data.status === "Resolved" ? "Báo cáo đã được giải quyết" : "Báo cáo đã bị từ chối"}
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-3 text-sm">
+                  <div className="space-y-1.5 rounded-lg bg-slate-50 p-3">
+                    <p className="text-[11px] font-bold uppercase tracking-wide text-slate-500">Quyết định cuối</p>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <Badge variant={data.status === "Resolved" ? "teal" : "red"}>
+                        {reportStatusLabels[data.status]}
+                      </Badge>
+                      {outcomeLabel && <Badge variant="neutral">{outcomeLabel}</Badge>}
+                    </div>
+                    {findingLabel && (
+                      <p className="text-xs text-slate-600">
+                        Nguyên nhân: <strong className="text-slate-800">{findingLabel}</strong>
+                      </p>
+                    )}
+                    {finalDecision?.occurredAt && (
+                      <p className="text-[11px] text-slate-400">
+                        Xử lý lúc: {formatAdminDate(finalDecision.occurredAt)}
+                      </p>
+                    )}
+                  </div>
+
+                  {data.featureType && (
+                    <div className="rounded-lg border border-teal-100 bg-teal-50/40 p-3 text-xs">
+                      <p className="text-[11px] font-bold uppercase tracking-wide text-teal-800">
+                        Tiện ích sau xử lý
+                      </p>
+                      <p className="mt-1 text-slate-700">
+                        {displayLabel(featureLabels, data.featureType)}:{" "}
+                        {data.previousFeatureStatus && data.newFeatureStatus ? (
+                          <strong className="text-slate-950">
+                            {displayLabel(publishedStatusLabels, data.previousFeatureStatus)} →{" "}
+                            {displayLabel(publishedStatusLabels, data.newFeatureStatus)}
+                          </strong>
+                        ) : (
+                          <strong className="text-slate-950">
+                            Giữ nguyên (
+                            {resolvedFeature
+                              ? displayLabel(publishedStatusLabels, resolvedFeature.currentStatus)
+                              : "Chưa có dữ liệu"}
+                            )
+                          </strong>
+                        )}
+                      </p>
+                    </div>
+                  )}
+
+                  {(finalDecision?.reason || data.publicResolutionNote) && (
+                    <div className="rounded-lg border border-slate-200 bg-white p-3 text-xs">
+                      <p className="text-[11px] font-bold uppercase tracking-wide text-slate-500">Ghi chú xử lý</p>
+                      <p className="mt-1 leading-5 text-slate-700">
+                        “{finalDecision?.reason || data.publicResolutionNote}”
+                      </p>
+                    </div>
+                  )}
+
+                  {(publishedIds.length > 0 || hiddenIds.length > 0) && (
+                    <div className="space-y-2 rounded-lg border border-slate-200 bg-slate-50/70 p-3 text-xs">
+                      <p className="text-[11px] font-bold uppercase tracking-wide text-slate-600">
+                        Cập nhật ảnh trên bản đồ
+                      </p>
+                      {publishedIds.length > 0 && (
+                        <div className="space-y-1.5">
+                          <p className="font-semibold text-teal-800">
+                            Đã công bố {publishedIds.length} ảnh minh chứng lên bản đồ:
+                          </p>
+                          <div className="grid grid-cols-3 gap-1.5">
+                            {(publishedItems.length > 0
+                              ? publishedItems
+                              : publishedIds.map((pid, idx) => ({ mediaId: pid, url: undefined, isVideo: false, label: `Ảnh #${idx + 1}` }))
+                            ).map((m) => (
+                              <div key={m.mediaId} className="overflow-hidden rounded border border-teal-200 bg-white">
+                                {m.url && !m.isVideo ? (
+                                  <img src={m.url} alt={m.label} className="h-14 w-full object-cover" />
+                                ) : (
+                                  <div className="flex h-14 items-center justify-center bg-teal-50 text-[10px] font-semibold text-teal-800">
+                                    {m.label}
+                                  </div>
+                                )}
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                      {hiddenIds.length > 0 && (
+                        <div className="space-y-1.5">
+                          <p className="font-semibold text-rose-700">
+                            Đã ẩn {hiddenIds.length} ảnh gốc cũ khỏi bản đồ:
+                          </p>
+                          <div className="grid grid-cols-3 gap-1.5">
+                            {(hiddenItems.length > 0
+                              ? hiddenItems.map((m, idx) => ({ mediaId: m.mediaId, url: m.url, label: `Ảnh ẩn #${idx + 1}` }))
+                              : hiddenIds.map((hid, idx) => ({ mediaId: hid, url: undefined, label: `Ảnh ẩn #${idx + 1}` }))
+                            ).map((m) => (
+                              <div key={m.mediaId} className="overflow-hidden rounded border border-rose-200 bg-white">
+                                {m.url ? (
+                                  <img src={m.url} alt={m.label} className="h-14 w-full object-cover opacity-55 grayscale" />
+                                ) : (
+                                  <div className="flex h-14 items-center justify-center bg-rose-50 text-[10px] font-semibold text-rose-700">
+                                    {m.label}
+                                  </div>
+                                )}
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {data.linkedSubmissionId && (
+                    <Link
+                      href={`/admin/ho-so-dong-gop/${data.linkedSubmissionId}`}
+                      className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-teal-200 bg-teal-50 px-3 py-2 text-xs font-semibold text-teal-800 transition hover:bg-teal-100"
+                    >
+                      <ExternalLink className="size-3.5" /> Xem hồ sơ minh chứng đính kèm
+                    </Link>
+                  )}
+                  {(createdDisputeId || data.linkedDisputeCaseId) && (
+                    <Link
+                      href={`/admin/tranh-chap-tiep-can/${createdDisputeId || data.linkedDisputeCaseId}`}
+                      className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900 transition hover:bg-amber-100"
+                    >
+                      <ExternalLink className="size-3.5" /> Xem hồ sơ tranh chấp liên quan
+                    </Link>
+                  )}
+                </CardContent>
+              </Card>
+            );
+          })() : (
             <>
               <Card variant="action">
                 <CardHeader className="border-b border-slate-100 bg-slate-50/70 pb-3">
@@ -783,6 +920,57 @@ export function ReportDetailPage({ id }: { id: string }) {
                             <option value="Other">Vấn đề khác</option>
                           </select>
                         </div>
+
+                        {data.locationFeatureId && data.featureType && (() => {
+                          const reportedFeature = data.currentFeatures?.find(
+                            (f) => f.featureId === data.locationFeatureId || f.featureType === data.featureType,
+                          );
+                          const statusChoices: Array<{ value: "" | "Unknown" | "NotAvailable" | "Available"; label: string }> = [
+                            { value: "", label: "Giữ nguyên" },
+                            { value: "Unknown", label: "Chưa rõ" },
+                            { value: "NotAvailable", label: "Không" },
+                            { value: "Available", label: "Có" },
+                          ];
+                          return (
+                            <div className="space-y-2 rounded-xl border border-teal-200 bg-teal-50/50 p-3">
+                              <div className="flex items-center justify-between gap-2">
+                                <p className="text-xs font-bold text-slate-800">
+                                  Điều chỉnh tiện ích bị báo cáo
+                                </p>
+                                <Badge variant="teal">
+                                  {displayLabel(featureLabels, data.featureType)}
+                                </Badge>
+                              </div>
+                              <p className="text-[11px] text-slate-600">
+                                Hiện tại trên bản đồ:{" "}
+                                <strong>
+                                  {reportedFeature
+                                    ? displayLabel(publishedStatusLabels, reportedFeature.currentStatus)
+                                    : "Chưa có dữ liệu"}
+                                </strong>
+                              </p>
+                              <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+                                {statusChoices.map((choice) => {
+                                  const active = updatedFeatureStatus === choice.value;
+                                  return (
+                                    <button
+                                      key={choice.value || "keep"}
+                                      type="button"
+                                      onClick={() => setUpdatedFeatureStatus(choice.value)}
+                                      className={`whitespace-nowrap rounded-lg border px-2 py-1.5 text-[11px] font-semibold transition ${
+                                        active
+                                          ? "border-teal-700 bg-teal-700 text-white"
+                                          : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                                      }`}
+                                    >
+                                      {choice.label}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          );
+                        })()}
 
                         {((data.currentMedia && data.currentMedia.length > 0) ||
                           reportEvidenceMedia.length > 0) && (

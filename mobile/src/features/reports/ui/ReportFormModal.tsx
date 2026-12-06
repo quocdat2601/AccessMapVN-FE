@@ -1,5 +1,6 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
+import * as Location from 'expo-location';
 import { useRouter } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import {
@@ -417,11 +418,31 @@ export function ReportFormModal({
     const mediaBase64 = evidence?.base64 || pickedAsset?.base64 || undefined;
 
     if (mediaUri) {
+      let deviceLat: number | undefined;
+      let deviceLng: number | undefined;
+      let deviceAccuracy: number | undefined;
+      try {
+        const perm = await Location.getForegroundPermissionsAsync();
+        if (perm.status === 'granted') {
+          const pos =
+            (await Location.getLastKnownPositionAsync()) ??
+            (await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }));
+          if (pos?.coords && Number.isFinite(pos.coords.latitude) && Number.isFinite(pos.coords.longitude)) {
+            deviceLat = pos.coords.latitude;
+            deviceLng = pos.coords.longitude;
+            deviceAccuracy = pos.coords.accuracy ?? undefined;
+          }
+        }
+      } catch {
+        // Ignore location lookup failure; backend accepts missing capture GPS
+      }
+
       const evidenceResult = await createReportEvidenceSubmission({
         locationId,
         locationName,
-        latitude: locationLatitude,
-        longitude: locationLongitude,
+        latitude: deviceLat,
+        longitude: deviceLng,
+        accuracyMeters: deviceAccuracy,
         uri: mediaUri,
         base64: mediaBase64,
         featureType: primaryFeatureType,

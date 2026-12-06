@@ -376,25 +376,12 @@ function ActiveCameraContributionScreen() {
       setTargetLocationName(data.name);
       setTargetAddress(data.address || null);
       setTargetCoords({ latitude: data.latitude, longitude: data.longitude });
-      setGps({
-        latitude: data.latitude,
-        longitude: data.longitude,
-        accuracy: 5.0,
-        timestamp: Date.now(),
-      });
       if (capturedMediaList.length > 0) {
-        const nextGps = {
-          latitude: data.latitude,
-          longitude: data.longitude,
-          accuracy: 5.0,
-          timestamp: Date.now(),
-        };
         setCapturedMediaList((prev) =>
           prev.map((item) => ({
             ...item,
             locationId: data.id,
             locationName: data.name,
-            gps: nextGps,
           }))
         );
       }
@@ -611,13 +598,7 @@ function ActiveCameraContributionScreen() {
         capturedAt: Date.now(),
         locationId: targetLocationId,
         locationName: targetLocationName,
-        gps:
-          targetCoords
-            ? { latitude: targetCoords.latitude, longitude: targetCoords.longitude, accuracy: 5.0, timestamp: Date.now() }
-            : gps ??
-              (targetPoiCoords
-                ? { latitude: targetPoiCoords.latitude, longitude: targetPoiCoords.longitude, accuracy: 5.0, timestamp: Date.now() }
-                : null),
+        gps: gps ?? null,
       };
       startPreScanForMedia(media);
     } catch {
@@ -656,13 +637,7 @@ function ActiveCameraContributionScreen() {
           capturedAt: Date.now(),
           locationId: targetLocationId,
           locationName: targetLocationName,
-          gps:
-            targetCoords
-              ? { latitude: targetCoords.latitude, longitude: targetCoords.longitude, accuracy: 5.0, timestamp: Date.now() }
-              : gps ??
-                (targetPoiCoords
-                  ? { latitude: targetPoiCoords.latitude, longitude: targetPoiCoords.longitude, accuracy: 5.0, timestamp: Date.now() }
-                  : null),
+          gps: gps ?? null,
         });
       }
     } catch (error) {
@@ -734,11 +709,7 @@ function ActiveCameraContributionScreen() {
         capturedMedia.gps ??
         capturedMediaList.find((m) => m.gps)?.gps ??
         gps ??
-        (targetCoords
-          ? { latitude: targetCoords.latitude, longitude: targetCoords.longitude, accuracy: 5.0, timestamp: Date.now() }
-          : targetPoiCoords
-            ? { latitude: targetPoiCoords.latitude, longitude: targetPoiCoords.longitude, accuracy: 5.0, timestamp: Date.now() }
-            : null);
+        null;
 
       if (!capturedMedia.gps && resolvedGpsSnapshot) {
         setCapturedMediaList((prev) =>
@@ -755,7 +726,7 @@ function ActiveCameraContributionScreen() {
         : null;
 
       const poiCoords =
-        targetCoords ?? targetPoiCoords ?? getPoiAnchorCoords(targetLocationId, targetLocationName, contributorCoords);
+        targetCoords ?? targetPoiCoords ?? getPoiAnchorCoords(targetLocationId, targetLocationName);
 
       const evalInput: VerificationMatrixInput = {
         cvConfidence,
@@ -1022,6 +993,7 @@ function ActiveCameraContributionScreen() {
               locationId={targetLocationId}
               locationName={targetLocationName}
               targetCoordinates={targetCoords ?? targetPoiCoords}
+              deviceGps={gps}
               mode={mode}
               maxSelection={
                 flow === 'report'

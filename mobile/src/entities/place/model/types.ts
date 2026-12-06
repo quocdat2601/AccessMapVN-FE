@@ -73,6 +73,9 @@ export interface PlaceDto {
   operator?: string | null;
   lng: number;
   lat: number;
+  published_feature_statuses?: Partial<
+    Record<'Ramp' | 'EntranceDoor' | 'Elevator' | 'AccessibleRestroom', 'Available' | 'Limited' | 'NotAvailable' | 'Unknown'>
+  >;
   has_ramp?: boolean | null;
   has_elevator?: boolean | null;
   has_tactile_paving?: boolean | null;

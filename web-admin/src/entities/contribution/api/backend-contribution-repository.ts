@@ -283,9 +283,9 @@ async function normalizeSubmissionReviewDetail(raw: Record<string, unknown>): Pr
   const latitude = devLat ?? locLat ?? 0;
   const longitude = devLon ?? locLon ?? 0;
   const hasCoords = latitude !== 0 || longitude !== 0;
-  const gpsDistanceMeters = typeof raw.gpsDistanceMeters === "number" ? Math.round(raw.gpsDistanceMeters) : 0;
+  const gpsDistanceMeters = typeof raw.gpsDistanceMeters === "number" ? Math.round(raw.gpsDistanceMeters) : null;
   const locationWarning =
-    gpsDistanceMeters > 50
+    gpsDistanceMeters != null && gpsDistanceMeters > 50
       ? `Tọa độ thiết bị lệch ${gpsDistanceMeters} m so với vị trí địa điểm trên bản đồ.`
       : undefined;
 
@@ -407,7 +407,7 @@ async function normalizeSubmissionReviewDetail(raw: Record<string, unknown>): Pr
       latitude,
       longitude,
       gpsAccuracyMeters: gpsDistanceMeters,
-      mismatchMeters: gpsDistanceMeters > 0 ? gpsDistanceMeters : undefined,
+      mismatchMeters: gpsDistanceMeters != null && gpsDistanceMeters > 0 ? gpsDistanceMeters : undefined,
       surveyArea: scope ? displayLabel(scopeKindLabels, String(scope.label ?? "Whole place")) : "Toàn địa điểm",
       warning: locationWarning,
       mapHref: hasCoords ? `https://www.google.com/maps?q=${latitude},${longitude}` : undefined,

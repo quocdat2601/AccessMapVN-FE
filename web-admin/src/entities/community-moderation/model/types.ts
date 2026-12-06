@@ -246,6 +246,8 @@ export interface ReportHistoryEntry {
   toStatus: ReportStatus;
   reason: string;
   outcome?: string;
+  verificationOutcome?: string;
+  findingType?: string;
   actorDisplayName?: string;
   occurredAt: string;
 }
@@ -267,6 +269,10 @@ export interface ReportDetail extends ReportQueueItem {
   currentAddress?: string;
   currentLatitude?: number;
   currentLongitude?: number;
+  publishedMediaIds?: string[];
+  hiddenMediaIds?: string[];
+  previousFeatureStatus?: string;
+  newFeatureStatus?: string;
   currentFeatures?: Array<{
     featureId: string;
     featureType: AccessibilityFeatureType;
@@ -313,6 +319,7 @@ export interface ReportTransitionInput {
   confirmedViolationCategory?: string;
   hideMediaIds?: string[];
   publishMediaIds?: string[];
+  updatedFeatureStatus?: "Available" | "Limited" | "NotAvailable" | "Unknown";
 }
 
 export interface MetadataCorrectionInput {

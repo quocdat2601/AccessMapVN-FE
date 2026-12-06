@@ -158,8 +158,9 @@ async function tryUploadViaBackendIntent(
 ): Promise<string | null> {
   lastUploadIntentError = null;
   const nowIso = new Date().toISOString();
-  const lat = captureContext?.latitude ?? 10.7736;
-  const lng = captureContext?.longitude ?? 106.7011;
+  const hasGps = captureContext?.latitude != null && captureContext?.longitude != null;
+  const lat = captureContext?.latitude;
+  const lng = captureContext?.longitude;
   const hasLocationUuid = Boolean(
     captureContext?.locationId && UUID_V4_RE.test(captureContext.locationId)
   );
@@ -183,15 +184,21 @@ async function tryUploadViaBackendIntent(
         captureMetadata: {
           source: 'InAppCamera',
           capturedAt: nowIso,
-          position: {
-            latitude: lat,
-            longitude: lng,
-            accuracyMeters: captureContext?.accuracyMeters ?? 5,
-            fixRecordedAt: nowIso,
-          },
+          ...(hasGps
+            ? {
+                position: {
+                  latitude: lat,
+                  longitude: lng,
+                  accuracyMeters: captureContext?.accuracyMeters ?? 5,
+                  fixRecordedAt: nowIso,
+                },
+              }
+            : {}),
           ...(hasLocationUuid
             ? { locationId: captureContext!.locationId }
-            : { proposedPlacePosition: { latitude: lat, longitude: lng } }),
+            : hasGps
+              ? { proposedPlacePosition: { latitude: lat, longitude: lng } }
+              : {}),
         },
         ...(hasScopeUuid
           ? { scopeId: captureContext!.scopeId }
@@ -438,8 +445,8 @@ export async function submitContributionToBackend(
     client_submission_id: string;
     location_id: string;
     feature_tags: string[];
-    gps_lat: number;
-    gps_lng: number;
+    gps_lat?: number;
+    gps_lng?: number;
     text_description?: string;
     [key: string]: unknown;
   },

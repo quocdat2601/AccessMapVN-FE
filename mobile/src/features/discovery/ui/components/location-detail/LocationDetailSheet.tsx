@@ -464,7 +464,34 @@ export function LocationDetailSheet({
       let status = 'Chưa rõ';
       let specLabel: string | undefined;
 
-      if (definition.id === 'door') {
+      const directStatus =
+        resolvedPlace.published_feature_statuses?.[
+          definition.featureType as 'Ramp' | 'EntranceDoor' | 'Elevator' | 'AccessibleRestroom'
+        ];
+      if (directStatus) {
+        if (directStatus === 'Available') {
+          verificationLevel = isFullyVerified ? 'verified_compliant' : 'unverified_presence';
+          status = isFullyVerified
+            ? 'Đạt chuẩn'
+            : definition.id === 'door'
+              ? 'Có cửa vào'
+              : definition.id === 'ramp'
+                ? 'Có ram dốc'
+                : 'Có tiện ích';
+          specLabel = isFullyVerified ? 'Đạt chuẩn QCVN' : 'Khảo sát cộng đồng';
+        } else if (directStatus === 'Limited') {
+          verificationLevel = 'limited';
+          status = 'Hạn chế';
+          specLabel = 'Hỗ trợ hạn chế';
+        } else if (directStatus === 'NotAvailable') {
+          verificationLevel = 'not_available';
+          status = 'Không có';
+          specLabel = 'Không có tiện ích';
+        } else {
+          verificationLevel = 'unknown';
+          status = 'Chưa rõ';
+        }
+      } else if (definition.id === 'door') {
         if (value === true || resolvedPlace.door_width_ok === true) {
           verificationLevel = isFullyVerified ? 'verified_compliant' : 'unverified_presence';
           status = isFullyVerified ? 'Đạt chuẩn' : 'Có cửa vào';
@@ -500,9 +527,11 @@ export function LocationDetailSheet({
       const publishedStatus: PublishedFeatureStatus =
         verificationLevel === 'verified_compliant' || verificationLevel === 'unverified_presence'
           ? 'Available'
-          : verificationLevel === 'not_available'
-            ? 'NotAvailable'
-            : 'Unknown';
+          : verificationLevel === 'limited'
+            ? 'Limited'
+            : verificationLevel === 'not_available'
+              ? 'NotAvailable'
+              : 'Unknown';
 
       return {
         ...definition,
@@ -712,6 +741,35 @@ export function LocationDetailSheet({
         try {
           await AsyncStorage.setItem(storageKey, JSON.stringify(observation));
         } catch { }
+
+        // Optimistically show "Có phản ánh thay đổi" immediately before background evaluation completes
+        setLiveFeatureStates((prev) => {
+          const existing = prev[primaryFeatureType];
+          const updated: CommunityFeatureState = existing
+            ? {
+                ...existing,
+                label: 'ConflictReported',
+                contradictingVoterCount: Math.max(1, existing.contradictingVoterCount ?? 0),
+              }
+            : {
+                locationId: place.id,
+                featureType: primaryFeatureType,
+                publishedStatus:
+                  resolvedPlace.published_feature_statuses?.[
+                    primaryFeatureType as 'Ramp' | 'EntranceDoor' | 'Elevator' | 'AccessibleRestroom'
+                  ] ?? 'Unknown',
+                featureVersion: currentVersion,
+                label: 'ConflictReported',
+                eligibleVoterCount: 0,
+                contradictingVoterCount: 1,
+                lastTrustedReconfirmedAt: null,
+                freshnessFactor: 1,
+                advisory: null,
+              };
+          const nextMap = { ...prev, [primaryFeatureType]: updated };
+          featureCacheByPlaceId.set(place.id, nextMap);
+          return nextMap;
+        });
       }
 
       setVerificationRefreshKey((k) => k + 1);

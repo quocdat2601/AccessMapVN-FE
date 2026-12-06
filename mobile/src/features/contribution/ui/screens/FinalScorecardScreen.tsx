@@ -304,11 +304,11 @@ export function FinalScorecardScreen({
         }
       } catch {}
     }
-    if (!resolvedGps) {
+    const effectiveLocationId = override?.locationId ?? resolvedLocationIdOverride ?? media.locationId ?? 'custom-location';
+    if (!resolvedGps && effectiveLocationId === 'custom-location') {
       setSubmitError('Chưa xác định được tọa độ địa điểm. Vui lòng bật GPS hoặc chọn lại địa điểm.');
       return;
     }
-    const effectiveLocationId = override?.locationId ?? resolvedLocationIdOverride ?? media.locationId ?? 'custom-location';
     setIsSubmitting(true);
     setUploadProgressText(null);
     setSubmitError(null);
@@ -363,8 +363,8 @@ export function FinalScorecardScreen({
           const batchResult = await uploadMediaBatchToBackend(
             effectiveMediaList.map((m) => ({ uri: m.uri, base64: m.base64 })),
             {
-              latitude: resolvedGps.latitude,
-              longitude: resolvedGps.longitude,
+              latitude: resolvedGps?.latitude,
+              longitude: resolvedGps?.longitude,
               accuracyMeters: resolvedGps?.accuracy ?? 5.0,
               locationId: effectiveLocationId,
               textDescription: notes || undefined,
@@ -429,8 +429,8 @@ export function FinalScorecardScreen({
                 status: 'not_measured',
               },
         },
-        gps_lat: resolvedGps.latitude,
-        gps_lng: resolvedGps.longitude,
+        gps_lat: resolvedGps?.latitude,
+        gps_lng: resolvedGps?.longitude,
         accuracy_meters: resolvedGps?.accuracy ?? 5.0,
         is_mocked: (resolvedGps as any)?.mocked ?? false,
         client_timestamp: resolvedGps?.timestamp ?? Date.now(),

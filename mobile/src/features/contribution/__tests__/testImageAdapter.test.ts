@@ -1,6 +1,5 @@
 import assert from 'node:assert';
 import { adaptPickerImageToMediaResult, type PickerImageInput } from '../testing/adapters/testImageAdapter.ts';
-import { getPoiAnchorCoords } from '../testing/mocks/mockPoiAnchor.ts';
 import {
   calculateHaversineDistanceMeters,
   mapContributionError,
@@ -32,51 +31,44 @@ export function runTestImageAdapterTests() {
     console.log('  ✅ Test Case 1: Convert picker asset to MediaCaptureResult (PASSED)');
   }
 
-  // Test Case 2: Neo tự động tọa độ GPS trùng khớp POI mục tiêu (khoảng cách sai số = 0m)
+  // Test Case 2: Không tự giả lập 0m khi không có GPS thiết bị (deviceGps = null)
   {
     const pickerInput: PickerImageInput = {
       uri: 'file:///cache/sample-ramp.png',
     };
 
     const targetPoiId = 'saigon-centre';
-    const poiAnchor = getPoiAnchorCoords(targetPoiId);
     const media = adaptPickerImageToMediaResult(pickerInput, targetPoiId, 'Saigon Centre');
 
-    if (!media.gps) throw new Error('Mock GPS anchor must be populated');
-    assert.strictEqual(media.gps.latitude, poiAnchor.latitude);
-    assert.strictEqual(media.gps.longitude, poiAnchor.longitude);
-
-    const deviation = calculateHaversineDistanceMeters(
-      { latitude: media.gps.latitude, longitude: media.gps.longitude },
-      poiAnchor
-    );
-    assert.strictEqual(deviation, 0, 'Deviation from POI anchor must be 0 meters');
-    console.log('  ✅ Test Case 2: Auto-anchor GPS to POI with 0m deviation (PASSED)');
+    assert.strictEqual(media.gps, null, 'Gallery media without device GPS must remain null instead of faking 0m');
+    console.log('  ✅ Test Case 2: Gallery media without device GPS stays null (PASSED)');
   }
 
-  // Test Case 3: Neo tự động tọa độ GPS động theo targetCoordinates của bất kỳ địa điểm nào (0m deviation)
+  // Test Case 3: Giữ nguyên GPS thật của thiết bị khi đứng xa targetCoordinates (không ép về 0m)
   {
     const pickerInput: PickerImageInput = {
       uri: 'file:///cache/sample-door.png',
     };
     const customCoords = { latitude: 10.845412, longitude: 106.837311 };
+    const farDeviceGps = { latitude: 10.776889, longitude: 106.700806, accuracy: 10, timestamp: Date.now() };
     const media = adaptPickerImageToMediaResult(
       pickerInput,
       'custom-osm-12345',
       'Tòa nhà S9.01',
-      customCoords
+      customCoords,
+      farDeviceGps
     );
 
-    if (!media.gps) throw new Error('Mock GPS anchor must be populated');
-    assert.strictEqual(media.gps.latitude, customCoords.latitude);
-    assert.strictEqual(media.gps.longitude, customCoords.longitude);
+    if (!media.gps) throw new Error('Device GPS must be preserved');
+    assert.strictEqual(media.gps.latitude, farDeviceGps.latitude);
+    assert.strictEqual(media.gps.longitude, farDeviceGps.longitude);
 
     const deviation = calculateHaversineDistanceMeters(
       { latitude: media.gps.latitude, longitude: media.gps.longitude },
       customCoords
     );
-    assert.strictEqual(deviation, 0, 'Deviation from custom coordinates must be 0 meters');
-    console.log('  ✅ Test Case 3: Auto-anchor GPS to custom targetCoordinates with 0m deviation (PASSED)');
+    assert.ok(deviation > 1000, `Expected real distance > 1000m, got ${deviation}m`);
+    console.log('  ✅ Test Case 3: Preserve real device GPS without faking 0m (PASSED)');
   }
 
   // Test Case 4: Validate photo/video dimensions, size, and duration thresholds

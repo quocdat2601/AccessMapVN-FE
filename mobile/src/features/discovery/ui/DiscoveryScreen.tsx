@@ -136,10 +136,16 @@ export function DiscoveryScreen({
   const [isPrefsHydrated, setIsPrefsHydrated] = useState<boolean>(
     () => !userId || Boolean(getSessionAccessibilityFilters(userId))
   );
-  const discoveryCriteria = useMemo(
-    () => toBackendDiscoveryCriteria(accessibilityFilters),
-    [accessibilityFilters]
-  );
+  const discoveryCriteria = useMemo(() => {
+    const base = toBackendDiscoveryCriteria(accessibilityFilters);
+    if (selectedCategory === 'all') {
+      return base;
+    }
+    const catConfig = FILTER_CATEGORIES.find((c) => c.id === selectedCategory);
+    return catConfig && catConfig.categoryKeys.length > 0
+      ? { ...base, categories: catConfig.categoryKeys }
+      : base;
+  }, [accessibilityFilters, selectedCategory]);
 
   const {
     places,

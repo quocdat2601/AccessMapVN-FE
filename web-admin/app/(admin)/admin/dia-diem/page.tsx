@@ -618,6 +618,38 @@ export default function AdminLocationsPage() {
     }
   }
 
+  async function handleFeatureStatusUpdate(feature: AdminLocationFeature, nextStatus: "Unknown" | "NotAvailable" | "Limited" | "Available") {
+    if (!detail || feature.currentStatus === nextStatus) return;
+    setActionError(null);
+    setActionSuccess(null);
+    setIsSubmitting(true);
+    try {
+      const body = {
+        featureId: feature.id,
+        scopeId: feature.scopeId,
+        featureType: feature.featureType,
+        currentStatus: nextStatus,
+        reason: `Admin cập nhật trực tiếp trạng thái ${displayLabel(featureLabels, feature.featureType)} thành ${displayLabel(publishedStatusLabels, nextStatus)}.`,
+      };
+      const result = await mutationAttempt.current.run(`feature:${detail.id}:${feature.id}`, body, (idempotencyKey) =>
+        apiRequest(`/api/v1/admin/locations/${encodeURIComponent(detail.id)}/features`, {
+          method: "PATCH",
+          body,
+          idempotencyKey,
+        }),
+      );
+      if (!result) return;
+      setActionSuccess(
+        `Đã cập nhật ${displayLabel(featureLabels, feature.featureType)} thành "${displayLabel(publishedStatusLabels, nextStatus)}" trên bản đồ.`,
+      );
+      triggerReload();
+    } catch (cause) {
+      setActionError(cause instanceof Error ? cause.message : "Không thể cập nhật trạng thái tiện ích.");
+    } finally {
+      setIsSubmitting(false);
+    }
+  }
+
   async function handleProposal(proposal: AdminMetadataHistoryItem, decision: "Approve" | "Dismiss") {
     if (!detail || isSubmitting) return;
     setActionError(null);
@@ -1082,6 +1114,71 @@ export default function AdminLocationsPage() {
                       </Button>
                     </div>
                   </form>
+
+                  <div className="space-y-3 rounded-xl border border-slate-200 bg-white p-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <h3 className="text-sm font-bold text-slate-900">Hạng mục tiếp cận đang công bố</h3>
+                        <p className="text-xs text-slate-500">
+                          Chỉnh trực tiếp trạng thái hiển thị lên bản đồ Mobile (Chưa rõ · Không · Hạn chế · Có)
+                        </p>
+                      </div>
+                      <Badge variant="neutral">
+                        {detail.currentFeatures.filter((f) => !f.isMergeRetired).length} hạng mục
+                      </Badge>
+                    </div>
+                    {detail.currentFeatures.filter((f) => !f.isMergeRetired).length === 0 ? (
+                      <p className="text-xs text-slate-500">Chưa có hạng mục tiếp cận nào được công bố cho địa điểm này.</p>
+                    ) : (
+                      <div className="space-y-2">
+                        {detail.currentFeatures
+                          .filter((f) => !f.isMergeRetired)
+                          .map((feat) => {
+                            const statusChoices: Array<{ value: "Unknown" | "NotAvailable" | "Limited" | "Available"; label: string }> = [
+                              { value: "Unknown", label: "Chưa rõ" },
+                              { value: "NotAvailable", label: "Không" },
+                              { value: "Limited", label: "Hạn chế" },
+                              { value: "Available", label: "Có" },
+                            ];
+                            return (
+                              <div
+                                key={feat.id}
+                                className="flex flex-col justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50/60 p-3 sm:flex-row sm:items-center"
+                              >
+                                <div className="min-w-0">
+                                  <p className="text-xs font-bold text-slate-900">
+                                    {displayLabel(featureLabels, feat.featureType)}
+                                  </p>
+                                  <p className="text-[11px] text-slate-500">
+                                    Đang công bố: <strong>{displayLabel(publishedStatusLabels, feat.currentStatus)}</strong> · v{feat.version}
+                                  </p>
+                                </div>
+                                <div className="flex flex-wrap gap-1.5">
+                                  {statusChoices.map((choice) => {
+                                    const active = feat.currentStatus === choice.value;
+                                    return (
+                                      <button
+                                        key={choice.value}
+                                        type="button"
+                                        disabled={isSubmitting || active}
+                                        onClick={() => handleFeatureStatusUpdate(feat, choice.value)}
+                                        className={`rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition ${
+                                          active
+                                            ? "border-teal-700 bg-teal-700 text-white"
+                                            : "border-slate-200 bg-white text-slate-700 hover:bg-slate-100 disabled:opacity-60"
+                                        }`}
+                                      >
+                                        {choice.label}
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              </div>
+                            );
+                          })}
+                      </div>
+                    )}
+                  </div>
 
                   {detail.pendingSourceProposals.length > 0 && (
                     <div className="space-y-2">

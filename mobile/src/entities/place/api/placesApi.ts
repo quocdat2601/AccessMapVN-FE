@@ -22,6 +22,7 @@ export interface DiscoveryCriteriaPayload {
   preferredFeatures: DiscoveryFeatureCondition[];
   travelingAlone?: boolean;
   requestedFloor?: number | null;
+  categories?: string[];
 }
 
 const ENABLE_MOCK_ACCESSIBILITY = process.env.EXPO_PUBLIC_ENABLE_MOCK_ACCESSIBILITY === 'true';
@@ -51,6 +52,18 @@ function mapPlaceDto(p: any, defaultScoreOnHasData = 80): PlaceDto {
   const mockElevator = charSum % 4 === 0;
   const mockRestroom = charSum % 5 === 0;
   const mockScore = 55 + (charSum % 40);
+
+  const publishedFeatureStatuses: PlaceDto['published_feature_statuses'] = {};
+  for (const f of featuresList) {
+    const typeKey = String(f.featureType ?? '');
+    const rawStatus = String(f.currentStatus ?? '');
+    if (
+      (typeKey === 'Ramp' || typeKey === 'EntranceDoor' || typeKey === 'Elevator' || typeKey === 'AccessibleRestroom') &&
+      (rawStatus === 'Available' || rawStatus === 'Limited' || rawStatus === 'NotAvailable' || rawStatus === 'Unknown')
+    ) {
+      publishedFeatureStatuses[typeKey] = rawStatus;
+    }
+  }
 
   const hasFeature = (typeStr: string) =>
     featuresList.some(
@@ -95,6 +108,7 @@ function mapPlaceDto(p: any, defaultScoreOnHasData = 80): PlaceDto {
     operator: p.operator ?? null,
     lng: Number(p.longitude ?? p.lng ?? 0),
     lat: Number(p.latitude ?? p.lat ?? 0),
+    published_feature_statuses: Object.keys(publishedFeatureStatuses).length > 0 ? publishedFeatureStatuses : undefined,
     has_ramp: hasRamp,
     has_elevator: hasElevator,
     has_tactile_paving: Boolean(p.hasTactilePaving ?? p.has_tactile_paving),
@@ -162,6 +176,7 @@ async function fetchDiscoveryPage(
       requestedFloor: criteria?.requestedFloor ?? null,
       pageSize: clampedPageSize,
       cursor: cursor ?? null,
+      categories: criteria?.categories?.length ? criteria.categories : null,
     },
     { auth: 'none' }
   );

@@ -198,6 +198,7 @@ export async function createReportEvidenceSubmission(params: {
   locationName?: string;
   latitude?: number;
   longitude?: number;
+  accuracyMeters?: number;
   uri: string;
   base64?: string;
   featureType?: AccessibilityFeatureType;
@@ -208,17 +209,18 @@ export async function createReportEvidenceSubmission(params: {
     const gpsLat =
       typeof params.latitude === 'number' && Number.isFinite(params.latitude)
         ? params.latitude
-        : 10.7736;
+        : undefined;
     const gpsLng =
       typeof params.longitude === 'number' && Number.isFinite(params.longitude)
         ? params.longitude
-        : 106.7011;
+        : undefined;
     const scopeId = await resolveLocationScopeId(params.locationId, params.featureType);
     const uploadedUrl = await uploadMediaToBackend(params.uri, params.base64, {
       locationId: params.locationId,
       scopeId: scopeId ?? undefined,
       latitude: gpsLat,
       longitude: gpsLng,
+      accuracyMeters: params.accuracyMeters,
       textDescription: params.description,
     });
     const mappedTag = params.featureType
@@ -250,7 +252,8 @@ export async function createReportEvidenceSubmission(params: {
 export async function uploadReportMedia(
   locationId: string,
   asset: ImagePickerAsset,
-  _userId: string
+  _userId: string,
+  deviceGps?: { latitude: number; longitude: number; accuracyMeters?: number } | null
 ): Promise<string> {
   const source = await fetch(asset.uri);
   if (!source.ok) throw new Error('Không thể đọc tệp minh chứng đã chọn.');
@@ -262,6 +265,10 @@ export async function uploadReportMedia(
   const isVideo = asset.type === 'video' || /\.(mp4|mov|m4v|webm)$/i.test(asset.uri);
   const mimeType = isVideo ? 'video/mp4' : (asset.mimeType ?? 'image/jpeg');
   const nowIso = new Date().toISOString();
+  const hasGps =
+    deviceGps != null &&
+    Number.isFinite(deviceGps.latitude) &&
+    Number.isFinite(deviceGps.longitude);
   const intent = await apiClient.post<{
     mediaId: string;
     uploadUrl: string;
@@ -276,7 +283,16 @@ export async function uploadReportMedia(
       captureMetadata: {
         source: 'InAppCamera',
         capturedAt: nowIso,
-        position: { latitude: 10.7736, longitude: 106.7011, accuracyMeters: 5, fixRecordedAt: nowIso },
+        ...(hasGps
+          ? {
+              position: {
+                latitude: deviceGps!.latitude,
+                longitude: deviceGps!.longitude,
+                accuracyMeters: deviceGps!.accuracyMeters ?? 5,
+                fixRecordedAt: nowIso,
+              },
+            }
+          : {}),
         locationId,
       },
       proposedScope: { kind: 'BuildingGeneral', label: 'Toàn địa điểm' },
