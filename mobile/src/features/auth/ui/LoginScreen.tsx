@@ -370,11 +370,11 @@ export default function LoginScreen() {
       successTimerRef.current = null;
     }
     showToast({
-      message: `Chào mừng ${displayName} đến với AccessMap VN!`,
+      message: `Chào mừng ${displayName}! Hãy thiết lập hồ sơ tiếp cận của bạn.`,
       variant: 'success',
-      durationMs: 3000,
+      durationMs: 3200,
     });
-    router.replace('/map');
+    router.replace('/profile?onboarding=1' as any);
   };
 
   useEffect(() => {
@@ -808,11 +808,11 @@ export default function LoginScreen() {
       setGoogleProfile(null);
       triggerHaptic(50);
       showToast({
-        message: `Chào mừng ${cleanName} đến với AccessMap VN!`,
+        message: `Chào mừng ${cleanName}! Hãy thiết lập hồ sơ tiếp cận của bạn.`,
         variant: 'success',
-        durationMs: 3000,
+        durationMs: 3200,
       });
-      router.replace('/map');
+      router.replace('/profile?onboarding=1' as any);
     } catch (error) {
       authRedirectHandledRef.current = false;
       setGoogleError(
@@ -840,7 +840,7 @@ export default function LoginScreen() {
           ? 'Xác thực mã OTP'
           : mode === 'signUp'
             ? 'Tạo tài khoản mới'
-            : 'Đăng nhập AccessMap';
+            : 'Đăng nhập AccessMapVN';
 
   const handleTopBack = () => {
     if (passwordRecoveryPending) {
