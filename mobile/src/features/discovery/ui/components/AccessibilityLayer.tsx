@@ -113,10 +113,23 @@ export function normalizeScore(score: number): number {
   return score;                      // e.g. 0.85 -> 0.85
 }
 
+export function getPinColorFromAccessLevel(level: number): string {
+  switch (level) {
+    case 1:
+      return '#10b981'; // Xanh lá: Tiếp cận được
+    case 2:
+      return '#f59e0b'; // Vàng cam: Tiếp cận một phần
+    case 3:
+      return '#ef4444'; // Đỏ: Chưa tiếp cận được
+    default:
+      return '#94a3b8'; // Xám: Chưa đủ dữ liệu
+  }
+}
+
 export function getAccessibilityColor(normalizedScore: number): string {
-  if (normalizedScore >= 0.7) return '#10b981'; // Xanh lá: Tiếp cận tốt (đối chiếu QCVN 10:2024/BXD)
+  if (normalizedScore >= 0.7) return '#10b981'; // Xanh lá: Tiếp cận được
   if (normalizedScore >= 0.4) return '#f59e0b'; // Vàng cam: Tiếp cận một phần
-  return '#ef4444'; // Đỏ: Khó tiếp cận / có chướng ngại
+  return '#ef4444'; // Đỏ: Chưa tiếp cận được
 }
 
 export const AccessibilityLayer = React.memo(function AccessibilityLayer({
@@ -130,12 +143,18 @@ export const AccessibilityLayer = React.memo(function AccessibilityLayer({
     features: places.map((p) => {
       const rawScore = Number(p.accessibility_score);
       const normalizedScore = normalizeScore(rawScore);
-      const isRated = normalizedScore >= 0;
-      const accessColor = isRated ? getAccessibilityColor(normalizedScore) : '#94a3b8';
+      const hasAccessLevel = typeof p.access_level === 'number';
+      const accessColor = hasAccessLevel
+        ? getPinColorFromAccessLevel(p.access_level!)
+        : normalizedScore >= 0
+        ? getAccessibilityColor(normalizedScore)
+        : '#94a3b8';
+      const isRated = hasAccessLevel ? p.access_level! > 0 : normalizedScore >= 0;
       const icon = categoryToSpriteIcon(p.category);
       const reviewCount = Number(p.review_count ?? 0);
       const reportCount = Number(p.report_count ?? 0);
-      const badgeText = reportCount > 0 ? `!${reportCount}` : reviewCount > 0 ? `${reviewCount}` : '';
+      const hasConflictPin = ((p.access_flags ?? 0) & 1) !== 0 || reportCount > 0;
+      const badgeText = hasConflictPin ? (reportCount > 0 ? `!${reportCount}` : '!') : reviewCount > 0 ? `${reviewCount}` : '';
 
       return {
         type: 'Feature' as const,
@@ -154,7 +173,7 @@ export const AccessibilityLayer = React.memo(function AccessibilityLayer({
           icon,
           reviewCount,
           reportCount,
-          hasConflictPin: reportCount > 0,
+          hasConflictPin,
           badgeText,
         },
       };
@@ -365,12 +384,12 @@ export const AccessibilityLayer = React.memo(function AccessibilityLayer({
         }}
       />
 
-      {/* 7. Rated Places: Compact Review / Report Count Badge */}
+      {/* 7. Rated & Conflict Places: Compact Review / Conflict Badge */}
       <MapLibreGL.Layer
         type="symbol"
         id="places-rated-count-badge"
         minZoomLevel={13}
-        filter={['all', ['==', ['get', 'isRated'], true], ['!=', ['get', 'badgeText'], '']]}
+        filter={['!=', ['get', 'badgeText'], '']}
         layout={{
           textField: ['get', 'badgeText'],
           textSize: 10,

@@ -1,5 +1,5 @@
 import { ContributionHistorySheet } from '@/entities/contribution/ui/ContributionHistorySheet';
-import { fetchPlaceById, fetchPublicPlaceById, unifiedSearch, type GeocodeResult, type PlaceDto } from '@/entities/place';
+import { fetchPlaceById, fetchPublicPlaceById, mergePlaceMetadata, unifiedSearch, type GeocodeResult, type PlaceDto } from '@/entities/place';
 import { getValidMapCoordinates } from '@/entities/place/lib/mapCoordinates';
 import { S901_CENTER } from '@/entities/place/model/mockS901Places';
 import { useAccessibility, type MobilityPreset } from '@/features/accessibility';
@@ -173,18 +173,7 @@ export function DiscoveryScreen({
   const handlePlaceRefreshed = useCallback(
     (fresh: PlaceDto) => {
       upsertPlace(fresh);
-      setOsmPlace((prev) =>
-        prev && prev.id === fresh.id
-          ? {
-              ...prev,
-              ...fresh,
-              matching_label: fresh.matching_label ?? prev.matching_label,
-              matching_degraded: fresh.matching_degraded ?? prev.matching_degraded,
-              matched_scope_ids: fresh.matched_scope_ids ?? prev.matched_scope_ids,
-              scope_matching_reasons: fresh.scope_matching_reasons ?? prev.scope_matching_reasons,
-            }
-          : prev
-      );
+      setOsmPlace((prev) => (prev && prev.id === fresh.id ? mergePlaceMetadata(prev, fresh) : prev));
     },
     [upsertPlace]
   );
@@ -215,7 +204,7 @@ export function DiscoveryScreen({
     });
     const appStateSub = AppState.addEventListener('change', (state) => {
       if (state === 'active') {
-        refresh(true);
+        refresh(false);
       }
     });
     return () => {

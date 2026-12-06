@@ -30,6 +30,7 @@ import {
   fetchPublicPlaceById,
   fetchPlaceEvidence,
   fetchPlaceSurroundings,
+  mergePlaceMetadata,
   type DiscoveryMatchingLabel,
   type PlaceSurroundingsDto,
 } from '@/entities/place';
@@ -1115,14 +1116,7 @@ export function LocationDetailSheet({
             return;
           }
           setPlaceRefreshError(false);
-          setLivePlace((prev) => ({
-            ...prev,
-            ...fresh,
-            matching_label: fresh.matching_label ?? prev.matching_label,
-            matching_degraded: fresh.matching_degraded ?? prev.matching_degraded,
-            matched_scope_ids: fresh.matched_scope_ids ?? prev.matched_scope_ids,
-            scope_matching_reasons: fresh.scope_matching_reasons ?? prev.scope_matching_reasons,
-          }));
+          setLivePlace((prev) => mergePlaceMetadata(prev, fresh));
           onPlaceRefreshedRef.current?.(fresh);
         })
         .catch((error) => {
