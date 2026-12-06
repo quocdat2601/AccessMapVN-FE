@@ -70,6 +70,8 @@ export function ReportDetailPage({ id }: { id: string }) {
   const [hideMediaIds, setHideMediaIds] = useState<string[]>([]);
   const [publishMediaIds, setPublishMediaIds] = useState<string[]>([]);
   const [updatedFeatureStatus, setUpdatedFeatureStatus] = useState<"" | "Available" | "Limited" | "NotAvailable" | "Unknown">("");
+  const [relatedOpenReports, setRelatedOpenReports] = useState<DisputeReportCandidate[]>([]);
+  const [closeRelatedReports, setCloseRelatedReports] = useState(false);
   const [baselineMediaIdx, setBaselineMediaIdx] = useState(0);
   const [note, setNote] = useState("");
   const [actionFeedback, setActionFeedback] = useState<string | null>(null);
@@ -147,6 +149,7 @@ export function ReportDetailPage({ id }: { id: string }) {
             ...(hideMediaIds.length > 0 ? { hideMediaIds } : {}),
             ...(publishMediaIds.length > 0 ? { publishMediaIds } : {}),
             ...(updatedFeatureStatus ? { updatedFeatureStatus } : {}),
+            ...(closeRelatedReports && relatedOpenReports.length > 0 ? { closeRelatedReports: true } : {}),
           }
         : decision === "Reject"
           ? {
@@ -166,10 +169,39 @@ export function ReportDetailPage({ id }: { id: string }) {
       setHideMediaIds([]);
       setPublishMediaIds([]);
       setUpdatedFeatureStatus("");
+      if (decision === "Resolve" && closeRelatedReports) {
+        setRelatedOpenReports([]);
+      }
+      setCloseRelatedReports(false);
     }
   }
 
   useEffect(() => () => candidateRequest.current?.abort(), [id]);
+
+  useEffect(() => {
+    const featureId = detail.data?.locationFeatureId;
+    const version = detail.data?.observedFeatureVersion;
+    const status = detail.data?.status;
+    if (
+      !featureId ||
+      !version ||
+      (status !== "Submitted" && status !== "UnderReview" && status !== "AwaitingMoreInfo")
+    ) {
+      setRelatedOpenReports([]);
+      return;
+    }
+    const controller = new AbortController();
+    communityModerationRepository
+      .getDisputeReportCandidates(featureId, version, undefined, controller.signal)
+      .then((page) => {
+        if (controller.signal.aborted) return;
+        setRelatedOpenReports(page.items.filter((item) => item.id !== detail.data?.id));
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setRelatedOpenReports([]);
+      });
+    return () => controller.abort();
+  }, [detail.data?.id, detail.data?.locationFeatureId, detail.data?.observedFeatureVersion, detail.data?.status]);
 
   async function loadDisputeCandidates(cursor?: string) {
     if (!detail.data?.locationFeatureId || !detail.data.observedFeatureVersion) return;
@@ -1075,6 +1107,63 @@ export function ReportDetailPage({ id }: { id: string }) {
                                 </div>
                               </div>
                             )}
+                          </div>
+                        )}
+
+                        {relatedOpenReports.length > 0 && (
+                          <div className="space-y-2 rounded-xl border border-amber-300 bg-amber-50/80 p-3">
+                            <div>
+                              <p className="text-xs font-bold text-amber-950">
+                                Còn {relatedOpenReports.length} báo cáo khác đang mở cùng hạng mục & phiên bản
+                              </p>
+                              <p className="mt-0.5 text-[11px] text-amber-900/90">
+                                Dữ liệu bản đồ sẽ tự gỡ cờ khi lên phiên bản mới, nhưng bạn có thể xử lý đồng bộ hàng đợi ngay:
+                              </p>
+                            </div>
+                            <div className="space-y-1.5">
+                              <button
+                                type="button"
+                                onClick={showCandidates}
+                                className="flex w-full items-center justify-between rounded-lg border border-teal-300 bg-white px-2.5 py-2 text-left text-xs font-semibold text-teal-900 hover:bg-teal-50"
+                              >
+                                <span>1. Gom tất cả vào Mở Tranh chấp tiếp cận</span>
+                                <span className="text-[11px] font-bold text-teal-700">Mở chọn →</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setCloseRelatedReports(true)}
+                                className={`flex w-full items-start gap-2 rounded-lg border px-2.5 py-2 text-left text-xs transition ${
+                                  closeRelatedReports
+                                    ? "border-amber-600 bg-amber-100/80 font-semibold text-amber-950"
+                                    : "border-amber-200 bg-white text-slate-700 hover:bg-amber-50/50"
+                                }`}
+                              >
+                                <span className="mt-0.5">{closeRelatedReports ? "●" : "○"}</span>
+                                <span>
+                                  2. Duyệt báo cáo này &amp; đóng {relatedOpenReports.length} báo cáo tương đồng
+                                  <span className="block text-[11px] font-normal text-slate-600">
+                                    Đánh dấu trùng (Duplicate), không cộng/trừ điểm uy tín trùng.
+                                  </span>
+                                </span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setCloseRelatedReports(false)}
+                                className={`flex w-full items-start gap-2 rounded-lg border px-2.5 py-2 text-left text-xs transition ${
+                                  !closeRelatedReports
+                                    ? "border-teal-600 bg-teal-50/80 font-semibold text-teal-950"
+                                    : "border-amber-200 bg-white text-slate-700 hover:bg-amber-50/50"
+                                }`}
+                              >
+                                <span className="mt-0.5">{!closeRelatedReports ? "●" : "○"}</span>
+                                <span>
+                                  3. Chỉ duyệt báo cáo này
+                                  <span className="block text-[11px] font-normal text-slate-600">
+                                    Giữ các báo cáo khác nếu chúng phản ánh vấn đề khác nhau.
+                                  </span>
+                                </span>
+                              </button>
+                            </div>
                           </div>
                         )}
                       </div>

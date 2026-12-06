@@ -320,6 +320,7 @@ export interface ReportTransitionInput {
   hideMediaIds?: string[];
   publishMediaIds?: string[];
   updatedFeatureStatus?: "Available" | "Limited" | "NotAvailable" | "Unknown";
+  closeRelatedReports?: boolean;
 }
 
 export interface MetadataCorrectionInput {
