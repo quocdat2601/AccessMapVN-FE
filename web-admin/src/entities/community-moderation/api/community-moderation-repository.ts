@@ -241,6 +241,36 @@ function normalizeDisputeSummary(raw: unknown): DisputeQueueItem {
   };
 }
 
+function normalizeMediaList(list: unknown) {
+  return Array.isArray(list)
+    ? list.map((item) => {
+        const entry = item as Record<string, unknown>;
+        return { mediaId: String(entry.mediaId), mediaType: String(entry.mediaType) };
+      })
+    : null;
+}
+
+async function resolveAdminMediaUrls(
+  items: { mediaId: string; mediaType: string; url?: string }[] | null | undefined,
+  signal?: AbortSignal,
+) {
+  if (!items) return null;
+  return Promise.all(
+    items.map(async (item) => {
+      try {
+        const { data } = await apiRequest<{ url: string }>(
+          `/api/v1/admin/media/${encodeURIComponent(item.mediaId)}/url`,
+          { signal },
+        );
+        return { ...item, url: data.url };
+      } catch (error) {
+        if (signal?.aborted) throw error;
+        return item;
+      }
+    }),
+  );
+}
+
 function normalizeDisputeDetail(raw: unknown): DisputeDetail {
   if (!raw || typeof raw !== "object") return raw as DisputeDetail;
   const r = raw as Record<string, unknown>;
@@ -326,9 +356,8 @@ function normalizeDisputeDetail(raw: unknown): DisputeDetail {
       evidence: Array.isArray(rep.evidence) ? rep.evidence : [],
     })),
     linkedReportIds: r.linkedReportIds.map(String),
-    baselineMedia: Array.isArray(r.baselineMedia)
-      ? r.baselineMedia.map((item) => ({ mediaId: String(item.mediaId), mediaType: String(item.mediaType) }))
-      : null,
+    baselineMedia: normalizeMediaList(r.baselineMedia),
+    submissionMedia: normalizeMediaList(r.submissionMedia),
     correctionSubmissionId:
       typeof r.linkedCorrectionSubmissionId === "string"
         ? r.linkedCorrectionSubmissionId
@@ -362,19 +391,10 @@ export const communityModerationRepository = {
       { signal },
     );
     const normalized = normalizeDisputeDetail(response.data);
-    const baselineMedia = normalized.baselineMedia
-      ? await Promise.all(normalized.baselineMedia.map(async (item) => {
-          try {
-            const { data } = await apiRequest<{ url: string }>(
-              `/api/v1/admin/media/${encodeURIComponent(item.mediaId)}/url`, { signal },
-            );
-            return { ...item, url: data.url };
-          } catch (error) {
-            if (signal?.aborted) throw error;
-            return item;
-          }
-        }))
-      : null;
+    const [baselineMedia, submissionMedia] = await Promise.all([
+      resolveAdminMediaUrls(normalized.baselineMedia, signal),
+      resolveAdminMediaUrls(normalized.submissionMedia, signal),
+    ]);
     const votesWithMedia = await Promise.all(
       normalized.votes.map(async (vote) => {
         const mediaIds = vote.evidenceMediaIds ?? [];
@@ -405,6 +425,7 @@ export const communityModerationRepository = {
       data: {
         ...normalized,
         baselineMedia,
+        submissionMedia,
         votes: votesWithMedia,
       },
     };

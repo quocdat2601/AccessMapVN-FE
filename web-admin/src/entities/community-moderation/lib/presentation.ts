@@ -97,16 +97,21 @@ export const locationOriginLabels = {
 
 export const scoreTypeLabels = {
   AccountStanding: "Điểm uy tín",
+  AccountStandingScore: "Điểm uy tín",
   Reputation: "Điểm danh vọng",
   ReputationPoints: "Điểm danh vọng",
 };
 
 export const scoreReasonLabels = {
-  "Qualified publication source applied under retained event policy.": "Đã ghi điểm cho công bố đủ điều kiện theo chính sách của sự kiện.",
-  "Reviewed canonical factual report issue applied.": "Đã ghi điểm cho báo cáo sai lệch đã xác minh.",
+  "Qualified publication source applied under retained event policy.": "Thưởng đóng góp được công bố đủ điều kiện",
+  "Reviewed canonical factual report issue applied.": "Thưởng báo cáo sai lệch đã được xác minh",
   "Authorized bounded reward adjustment applied.": "Đã áp dụng điều chỉnh điểm danh vọng được phê duyệt.",
   "Independent reversal of the actual applied standing deduction.": "Đã đảo hiệu lực khoản trừ điểm uy tín đã áp dụng.",
   "Authorized discretionary moderation case deduction.": "Đã trừ điểm uy tín theo quyết định kiểm duyệt.",
+  "Explicit reviewed comment conduct source applied.": "Đã áp dụng xử lý vi phạm bình luận sau khi xem xét.",
+  "Explicit reviewed report conduct applied.": "Đã áp dụng xử lý vi phạm báo cáo sau khi xem xét.",
+  "Explicit source-backed independent Admin conduct decision applied.": "Đã áp dụng quyết định xử lý vi phạm độc lập của quản trị viên dựa trên minh chứng.",
+  "Independent review confirmed coordinated vote manipulation.": "Đã xác nhận hành vi thao túng phiếu bầu có phối hợp qua xem xét độc lập.",
 };
 
 export const contributionEventLabels = {
