@@ -168,14 +168,19 @@ export function computeAccessibilityMetrics(
   }
 
   let weightedTrust = 0;
+  let activeWeightSum = 0;
   for (const key of Object.keys(FEATURE_CONFIDENCE_WEIGHTS) as Array<keyof typeof FEATURE_CONFIDENCE_WEIGHTS>) {
-    weightedTrust += FEATURE_CONFIDENCE_WEIGHTS[key] * byType[key].trust;
+    const slotTrust = byType[key].trust;
+    if (slotTrust > 0) {
+      weightedTrust += FEATURE_CONFIDENCE_WEIGHTS[key] * slotTrust;
+      activeWeightSum += FEATURE_CONFIDENCE_WEIGHTS[key];
+    }
   }
 
   return {
     accessLevel,
     accessFlags,
-    dataConfidence: Math.round(weightedTrust * 100),
+    dataConfidence: activeWeightSum > 0 ? Math.round((weightedTrust / activeWeightSum) * 100) : 0,
   };
 }
 
