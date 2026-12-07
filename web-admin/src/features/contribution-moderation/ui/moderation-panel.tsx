@@ -159,7 +159,8 @@ function PendingPanel({ detail, selectedClaimIds, selectedMediaIds, isMutating, 
       }
       setModalMediaFeatures(initialFeatures);
 
-      if (assessmentEvidence.length > 0) {
+      const activeAssessmentEvidence = assessmentEvidence.filter((ev) => initialMedia.includes(ev.id));
+      if (activeAssessmentEvidence.length > 0) {
         const defaultReason = note.replace(/[\r\n]+/g, " ").trim();
         const fallbackReason =
           defaultReason.length >= 10 && defaultReason.length <= 1500
@@ -172,20 +173,19 @@ function PendingPanel({ detail, selectedClaimIds, selectedMediaIds, isMutating, 
             const claim = detail.claims.find((c) => c.id === claimId);
             if (!claim) continue;
             const backendType = toBackendFeatureType(claim.feature);
-            const matchedEvidence = assessmentEvidence.filter(
-              (ev) => initialMedia.includes(ev.id) && (initialFeatures[ev.id] ?? []).includes(backendType),
+            const matchedEvidence = activeAssessmentEvidence.filter(
+              (ev) => (initialFeatures[ev.id] ?? []).includes(backendType),
             );
             const chosenEvidence =
               matchedEvidence.length > 0
                 ? matchedEvidence
-                : assessmentEvidence.filter((ev) => initialMedia.includes(ev.id)).slice(0, 1);
-            const fallbackEvidence = chosenEvidence.length > 0 ? chosenEvidence : assessmentEvidence.slice(0, 1);
+                : activeAssessmentEvidence.slice(0, 1);
             const framesByMediaId: Record<string, string> = {};
-            for (const ev of fallbackEvidence) {
+            for (const ev of chosenEvidence) {
               framesByMediaId[ev.id] = ev.type === "video" ? "0" : "";
             }
             const times = Array.from(
-              new Set(fallbackEvidence.flatMap((ev) => (ev.assessmentObservedAt ? [ev.assessmentObservedAt] : []))),
+              new Set(chosenEvidence.flatMap((ev) => (ev.assessmentObservedAt ? [ev.assessmentObservedAt] : []))),
             );
             next[claimId] = {
               outcome: "ConfirmedCorrect",
@@ -204,9 +204,39 @@ function PendingPanel({ detail, selectedClaimIds, selectedMediaIds, isMutating, 
   }
 
   function toggleModalMedia(mediaId: string) {
-    setModalMediaIds((prev) =>
-      prev.includes(mediaId) ? prev.filter((id) => id !== mediaId) : [...prev, mediaId],
-    );
+    const nextMediaIds = modalMediaIds.includes(mediaId)
+      ? modalMediaIds.filter((id) => id !== mediaId)
+      : [...modalMediaIds, mediaId];
+    setModalMediaIds(nextMediaIds);
+    if (!nextMediaIds.includes(mediaId)) {
+      const remainingEvidence = assessmentEvidence.filter((ev) => nextMediaIds.includes(ev.id));
+      setAssessmentDrafts((prev) => {
+        const next: Record<string, ClaimAssessmentDraft> = {};
+        for (const [claimId, draft] of Object.entries(prev)) {
+          if (!Object.hasOwn(draft.framesByMediaId, mediaId)) {
+            next[claimId] = draft;
+            continue;
+          }
+          const updatedFrames = { ...draft.framesByMediaId };
+          delete updatedFrames[mediaId];
+          if (Object.keys(updatedFrames).length === 0 && remainingEvidence.length > 0) {
+            const replacement = remainingEvidence[0];
+            updatedFrames[replacement.id] = replacement.type === "video" ? "0" : "";
+          }
+          const times = assessmentObservationTimes({ ...draft, framesByMediaId: updatedFrames }, assessmentEvidence);
+          if (Object.keys(updatedFrames).length === 0) {
+            next[claimId] = { ...emptyClaimAssessment };
+          } else {
+            next[claimId] = {
+              ...draft,
+              framesByMediaId: updatedFrames,
+              observedAt: times.includes(draft.observedAt) ? draft.observedAt : (times[0] ?? ""),
+            };
+          }
+        }
+        return next;
+      });
+    }
   }
 
   function toggleMediaFeatureTag(mediaId: string, backendType: string) {
