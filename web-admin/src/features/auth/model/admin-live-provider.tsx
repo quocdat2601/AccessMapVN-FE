@@ -119,7 +119,7 @@ function toDisputeNotificationItem(item: DisputeQueueItem, isNewArrival: boolean
     id: `disp-${item.id}`,
     kind: "dispute",
     submissionId: item.id,
-    title: isNewArrival ? `Tranh chấp mới: ${placeName}` : `Tranh chấp mở: ${placeName}`,
+    title: isNewArrival ? `Mâu thuẫn mới: ${placeName}` : `Mâu thuẫn đang mở: ${placeName}`,
     description: `${featureLabel} · ${statusLabel}`,
     href: `/admin/tranh-chap-tiep-can/${item.id}`,
     createdAt: item.openedAt || new Date().toISOString(),

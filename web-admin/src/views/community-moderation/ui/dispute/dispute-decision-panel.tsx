@@ -105,12 +105,12 @@ export function DisputeDecisionPanel({
     <Card variant="action" className="xl:max-h-[calc(100vh-6rem)] xl:overflow-y-auto">
       <CardHeader className="flex-col items-start gap-1.5 pb-3">
         <CardTitle className="flex items-center gap-2">
-          <ShieldCheck className="size-5 shrink-0 text-teal-700" /> Xử lý tranh chấp
+          <ShieldCheck className="size-5 shrink-0 text-teal-700" /> Xử lý mâu thuẫn
         </CardTitle>
         <p className="text-xs leading-5 text-slate-600">
           {decision === "RetainBaseline"
             ? updatedFeatureStatus
-              ? "Trạng thái tiện ích và ảnh hiển thị trên bản đồ sẽ được cập nhật khi đóng tranh chấp."
+              ? "Trạng thái tiện ích và ảnh hiển thị trên bản đồ sẽ được cập nhật khi đóng hồ sơ mâu thuẫn."
               : "Trạng thái tiện ích giữ nguyên; ảnh hiển thị trên bản đồ sẽ cập nhật theo lựa chọn bên dưới."
             : "Chỉ đóng được khi hồ sơ đính chính đã thực sự công bố cho tiện ích này."}
         </p>
@@ -147,7 +147,7 @@ export function DisputeDecisionPanel({
                 className={selectClass}
               >
                 <option value="">Chọn bước tiếp theo...</option>
-                <option value="RecordPublication">Ghi nhận nếu đính chính đã công bố và đóng tranh chấp</option>
+                <option value="RecordPublication">Ghi nhận nếu đính chính đã công bố và đóng hồ sơ</option>
                 <option value="ResumeReview">Đưa về xem xét nếu chưa công bố</option>
               </select>
             </div>
@@ -181,7 +181,7 @@ export function DisputeDecisionPanel({
 
               {cannotCloseReports && (
                 <p className="text-xs font-semibold text-red-700">
-                  Có báo cáo chưa ở trạng thái liên kết tranh chấp. Hãy xử lý hoặc liên kết lại trước khi đóng.
+                  Có báo cáo chưa ở trạng thái liên kết xử lý mâu thuẫn. Hãy xử lý hoặc liên kết lại trước khi đóng.
                 </p>
               )}
             </section>
@@ -295,7 +295,7 @@ export function DisputeDecisionPanel({
           <section className="space-y-1.5">
             <div className="flex items-center justify-between">
               <label htmlFor="dispute-reason" className="text-xs font-bold uppercase tracking-wide text-slate-800">
-                {closing ? "3. Lý do xử lý tranh chấp" : "Lý do xử lý tranh chấp"}
+                {closing ? "3. Lý do xử lý mâu thuẫn" : "Lý do xử lý mâu thuẫn"}
               </label>
               <span className="text-[10px] text-slate-400">{reasonLen}/10+ ký tự</span>
             </div>
@@ -323,7 +323,7 @@ export function DisputeDecisionPanel({
               ? "Đang lưu..."
               : decision === "ResumeReview"
                 ? "Đưa về xem xét"
-                : "Lưu kết quả và đóng tranh chấp"}
+                : "Lưu kết quả và đóng hồ sơ mâu thuẫn"}
           </Button>
         </form>
       </CardContent>

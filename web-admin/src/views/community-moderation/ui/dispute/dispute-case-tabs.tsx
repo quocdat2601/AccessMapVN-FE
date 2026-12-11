@@ -211,10 +211,10 @@ export function DisputeCaseTabs({
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h2 className="flex items-center gap-1.5 text-sm font-bold text-slate-900">
                     <Camera className="size-4 text-teal-700" />
-                    Minh chứng gốc của phiên bản bị tranh chấp ({originalMedia.length})
+                    Minh chứng gốc của phiên bản cần đối soát ({originalMedia.length})
                   </h2>
                   <span className="text-[11px] text-slate-500">
-                    Ảnh gốc ban đầu trước khi xử lý tranh chấp
+                    Ảnh gốc ban đầu trước khi xử lý mâu thuẫn
                   </span>
                 </div>
 
@@ -224,7 +224,7 @@ export function DisputeCaseTabs({
                   </p>
                 ) : originalMedia.length === 0 ? (
                   <p className="rounded-xl border border-dashed border-slate-200 bg-slate-50 px-3 py-4 text-center text-xs text-slate-500">
-                    Chưa có minh chứng gốc cho phiên bản bị tranh chấp này.
+                    Chưa có minh chứng gốc cho phiên bản đang đối soát này.
                   </p>
                 ) : (
                   <div

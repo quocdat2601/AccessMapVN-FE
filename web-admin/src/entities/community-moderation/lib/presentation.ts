@@ -47,7 +47,7 @@ export const reportStatusLabels: Record<ReportStatus, string> = {
   Submitted: "Đã gửi",
   UnderReview: "Đang xem xét",
   AwaitingMoreInfo: "Chờ bổ sung thông tin",
-  LinkedToDispute: "Đã liên kết tranh chấp",
+  LinkedToDispute: "Đã chuyển xử lý mâu thuẫn",
   Resolved: "Đã giải quyết",
   Rejected: "Đã từ chối",
 };
@@ -151,8 +151,8 @@ export const evidenceSourceLabels = {
   Location: "Địa điểm",
   Feature: "Tiện ích",
   LocationFeature: "Tiện ích",
-  DisputeCase: "Tranh chấp",
-  DisputeDecision: "Quyết định tranh chấp",
+  DisputeCase: "Xử lý mâu thuẫn",
+  DisputeDecision: "Quyết định xử lý mâu thuẫn",
   CommunityVote: "Phiếu bầu cộng đồng",
 };
 

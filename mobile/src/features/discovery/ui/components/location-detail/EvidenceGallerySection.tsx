@@ -12,10 +12,12 @@ import {
 } from 'react-native';
 import { Text } from '@/shared/ui/AppText';
 import { Image } from 'expo-image';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import * as WebBrowser from 'expo-web-browser';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Path, Rect } from 'react-native-svg';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
+import { ZoomablePhotoView } from '@/shared/ui/ZoomablePhotoView';
 import { EvidenceItem } from './types';
 
 interface EvidenceGallerySectionProps {
@@ -85,6 +87,16 @@ export function EvidenceGallerySection({
 
   const [previewIndex, setPreviewIndex] = useState<number | null>(null);
   const [failedThumbs, setFailedThumbs] = useState<Record<string, boolean>>({});
+  const [rotation, setRotation] = useState(0);
+  const [isSlideZoomed, setIsSlideZoomed] = useState(false);
+  const [targetScale, setTargetScale] = useState<number | undefined>(undefined);
+  const [scaleNonce, setScaleNonce] = useState(0);
+
+  useEffect(() => {
+    setRotation(0);
+    setIsSlideZoomed(false);
+    setTargetScale(undefined);
+  }, [previewIndex]);
 
   const hasItems = evidence.length > 0 || showDemoContent;
   const activeIndex = previewIndex ?? 0;
@@ -357,7 +369,7 @@ export function EvidenceGallerySection({
           onRequestClose={() => setPreviewIndex(null)}
           statusBarTranslucent
         >
-          <View style={styles.modalBackdrop}>
+          <GestureHandlerRootView style={styles.modalBackdrop}>
             <View style={[styles.modalHeader, { paddingTop: Math.max(insets.top, 12) }]}>
               <View style={styles.modalHeaderContent}>
                 <View style={styles.modalTitleBox}>
@@ -374,15 +386,54 @@ export function EvidenceGallerySection({
                   </Text>
                 </View>
 
-                <Pressable
-                  style={({ pressed }) => [styles.modalCloseBtn, pressed && styles.cardPressed]}
-                  onPress={() => setPreviewIndex(null)}
-                  hitSlop={8}
-                  accessibilityRole="button"
-                  accessibilityLabel="Đóng xem bằng chứng"
-                >
-                  <MaterialCommunityIcons name="close" size={22} color="#FFFFFF" />
-                </Pressable>
+                <View style={styles.modalToolbar}>
+                  {currentPreviewItem.mediaType !== 'video' ? (
+                    <>
+                      <Pressable
+                        style={({ pressed }) => [styles.modalToolBtn, pressed && styles.cardPressed]}
+                        onPress={() => {
+                          setTargetScale(1);
+                          setScaleNonce((n) => n + 1);
+                        }}
+                        hitSlop={6}
+                        accessibilityRole="button"
+                        accessibilityLabel="Thu nhỏ ảnh"
+                      >
+                        <MaterialCommunityIcons name="magnify-minus-outline" size={20} color="#FFFFFF" />
+                      </Pressable>
+                      <Pressable
+                        style={({ pressed }) => [styles.modalToolBtn, pressed && styles.cardPressed]}
+                        onPress={() => {
+                          setTargetScale(2.5);
+                          setScaleNonce((n) => n + 1);
+                        }}
+                        hitSlop={6}
+                        accessibilityRole="button"
+                        accessibilityLabel="Phóng to ảnh"
+                      >
+                        <MaterialCommunityIcons name="magnify-plus-outline" size={20} color="#FFFFFF" />
+                      </Pressable>
+                      <Pressable
+                        style={({ pressed }) => [styles.modalToolBtn, pressed && styles.cardPressed]}
+                        onPress={() => setRotation((r) => (r + 90) % 360)}
+                        hitSlop={6}
+                        accessibilityRole="button"
+                        accessibilityLabel="Xoay ảnh 90 độ"
+                      >
+                        <MaterialCommunityIcons name="rotate-right" size={20} color="#FFFFFF" />
+                      </Pressable>
+                    </>
+                  ) : null}
+                  <Pressable
+                    style={({ pressed }) => [styles.modalCloseBtn, pressed && styles.cardPressed]}
+                    onPress={() => setPreviewIndex(null)}
+                    hitSlop={8}
+                    accessibilityRole="button"
+                    accessibilityLabel="Đóng xem bằng chứng"
+                  >
+                    <MaterialCommunityIcons name="close" size={22} color="#FFFFFF" />
+                  </Pressable>
+                </View>
               </View>
             </View>
 
@@ -392,6 +443,7 @@ export function EvidenceGallerySection({
                 data={evidence}
                 horizontal
                 pagingEnabled
+                scrollEnabled={!isSlideZoomed}
                 showsHorizontalScrollIndicator={false}
                 keyExtractor={(item) => item.id}
                 initialScrollIndex={Math.max(0, Math.min(previewIndex, evidence.length - 1))}
@@ -410,16 +462,29 @@ export function EvidenceGallerySection({
                   const isVideo = item.mediaType === 'video';
                   const slideUri = isVideo ? item.thumbnailUrl : item.imageUrl;
                   const hasSlideImage = Boolean(slideUri) && !failedThumbs[item.id];
+                  const isCurrent = item.id === currentPreviewItem.id;
 
                   return (
                     <View style={[styles.lightboxSlide, { width: windowWidth }]}>
                       {hasSlideImage ? (
-                        <Image
-                          source={{ uri: slideUri }}
-                          style={styles.modalImage}
-                          contentFit="contain"
-                          onError={() => markThumbFailed(item.id)}
-                        />
+                        isVideo ? (
+                          <Image
+                            source={{ uri: slideUri }}
+                            style={styles.modalImage}
+                            contentFit="contain"
+                            onError={() => markThumbFailed(item.id)}
+                          />
+                        ) : (
+                          <ZoomablePhotoView
+                            uri={slideUri!}
+                            rotation={isCurrent ? rotation : 0}
+                            targetScale={isCurrent ? targetScale : undefined}
+                            scaleNonce={isCurrent ? scaleNonce : 0}
+                            resetKey={activeIndex}
+                            onZoomChange={isCurrent ? setIsSlideZoomed : undefined}
+                            onError={() => markThumbFailed(item.id)}
+                          />
+                        )
                       ) : isVideo ? (
                         <View style={styles.modalVideoEmpty}>
                           <MaterialCommunityIcons name="video-outline" size={56} color="#94A3B8" />
@@ -470,6 +535,11 @@ export function EvidenceGallerySection({
             </View>
 
             <View style={[styles.modalFooter, { paddingBottom: Math.max(insets.bottom, 12) }]}>
+              {currentPreviewItem.mediaType !== 'video' ? (
+                <Text style={styles.modalZoomHint}>
+                  Chụm 2 ngón hoặc chạm đúp để phóng to · Dùng nút xoay ở góc trên nếu ảnh ngược chiều
+                </Text>
+              ) : null}
               <View style={styles.modalFooterContent}>
                 {currentPreviewItem.specTag ? (
                   <View style={styles.modalSpecBadge}>
@@ -500,7 +570,7 @@ export function EvidenceGallerySection({
                 )}
               </View>
             </View>
-          </View>
+          </GestureHandlerRootView>
         </Modal>
       )}
     </View>
@@ -768,12 +838,32 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   modalCloseBtn: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
     backgroundColor: 'rgba(255, 255, 255, 0.16)',
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  modalToolbar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  modalToolBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: 'rgba(255, 255, 255, 0.14)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  modalZoomHint: {
+    textAlign: 'center',
+    color: '#94A3B8',
+    fontSize: 11,
+    paddingTop: 8,
+    paddingHorizontal: 16,
   },
   modalBody: {
     flex: 1,

@@ -14,7 +14,7 @@ const priorities: PriorityItem[] = [
   {
     id: "dispute-0712",
     type: "dispute",
-    title: "Tranh chấp ram dốc · Saigon Centre",
+    title: "Xử lý mâu thuẫn ram dốc · Saigon Centre",
     context: "Ba ý kiến cộng đồng mâu thuẫn về độ dốc lối vào",
     waitingTime: "Chờ 18 giờ",
     priority: "high",
@@ -84,7 +84,7 @@ export const mockDashboardData: Record<"7d" | "30d", DashboardData> = {
       coverageDistrictsTotal: 30,
     },
     metrics: [
-      { id: "pending", label: "Đang chờ xử lý", value: 24, supportingText: "16 hồ sơ · 8 tranh chấp", comparison: "Tăng 3 mục so với đầu kỳ", trend: 14.3, trendDirection: "up", tone: "warning", icon: "inbox" },
+      { id: "pending", label: "Đang chờ xử lý", value: 24, supportingText: "16 hồ sơ · 8 xử lý mâu thuẫn", comparison: "Tăng 3 mục so với đầu kỳ", trend: 14.3, trendDirection: "up", tone: "warning", icon: "inbox" },
       { id: "overdue", label: "Vụ việc quá hạn", value: 5, supportingText: "21% tổng tồn đọng", comparison: "Giảm 2 mục so với kỳ trước", trend: 28.6, trendDirection: "down", tone: "critical", icon: "clock-alert" },
       { id: "processing-time", label: "Xử lý trung bình", value: null, unit: "phút", supportingText: "Mục tiêu ≤ 120 phút", comparison: "", trend: null, trendDirection: "flat", tone: "normal", icon: "timer" },
       { id: "on-time", label: "Giải quyết đúng hạn", value: null, unit: "%", supportingText: "", comparison: "", trend: null, trendDirection: "flat", tone: "normal", icon: "circle-check" },
@@ -113,7 +113,7 @@ export const mockDashboardData: Record<"7d" | "30d", DashboardData> = {
       coverageDistrictsTotal: 30,
     },
     metrics: [
-      { id: "pending", label: "Đang chờ xử lý", value: 24, supportingText: "16 hồ sơ · 8 tranh chấp", comparison: "Giảm 8 mục so với đầu kỳ", trend: 25, trendDirection: "down", tone: "warning", icon: "inbox" },
+      { id: "pending", label: "Đang chờ xử lý", value: 24, supportingText: "16 hồ sơ · 8 xử lý mâu thuẫn", comparison: "Giảm 8 mục so với đầu kỳ", trend: 25, trendDirection: "down", tone: "warning", icon: "inbox" },
       { id: "overdue", label: "Vụ việc quá hạn", value: 5, supportingText: "21% tổng tồn đọng", comparison: "Giảm 4 mục so với kỳ trước", trend: 44.4, trendDirection: "down", tone: "critical", icon: "clock-alert" },
       { id: "processing-time", label: "Xử lý trung bình", value: null, unit: "phút", supportingText: "Mục tiêu ≤ 120 phút", comparison: "", trend: null, trendDirection: "flat", tone: "normal", icon: "timer" },
       { id: "on-time", label: "Giải quyết đúng hạn", value: null, unit: "%", supportingText: "", comparison: "", trend: null, trendDirection: "flat", tone: "normal", icon: "circle-check" },

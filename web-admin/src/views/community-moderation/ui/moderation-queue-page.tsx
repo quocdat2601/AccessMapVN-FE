@@ -70,7 +70,7 @@ export function ModerationQueuePage({ kind }: { kind: QueueKind }) {
   const queue = useModerationQueue(kind, query);
   const isDispute = kind === "disputes";
   const Icon = isDispute ? Gavel : FileWarning;
-  const title = isDispute ? "Tranh chấp tiếp cận" : "Báo cáo thông tin sai lệch";
+  const title = isDispute ? "Xử lý mâu thuẫn" : "Báo cáo thông tin sai lệch";
   const description = isDispute
     ? "Đối chiếu các báo cáo & quan sát mâu thuẫn với dữ liệu đã công bố kèm kiểm định AI."
     : "Xử lý báo cáo chi tiết mà không biến báo cáo thành phiếu đồng thuận.";
@@ -88,8 +88,8 @@ export function ModerationQueuePage({ kind }: { kind: QueueKind }) {
           <p className="mt-1 text-sm text-slate-500">{description}</p>
           {isDispute && (
             <p className="mt-1 text-xs text-slate-500">
-              Hồ sơ tranh chấp được mở từ trang chi tiết Báo cáo sai lệch (nút «Mở hồ sơ tranh chấp cho tiện ích này»)
-              hoặc tự phát sinh khi có từ 2 người dùng độc lập báo thay đổi.{" "}
+              Hồ sơ xử lý mâu thuẫn được mở từ trang chi tiết Báo cáo sai lệch (nút «Mở xử lý mâu thuẫn»)
+              hoặc tự phát sinh khi có từ 2 người dùng độc lập báo thay đổi tương đồng. Chỉ gom các báo cáo cùng địa điểm, cùng tiện ích và cùng phiên bản dữ liệu.{" "}
               <Link href="/admin/bao-cao-sai-lech" className="font-semibold text-teal-700 hover:underline">
                 Đi tới Báo cáo sai lệch →
               </Link>

@@ -27,7 +27,7 @@ const STATUS_LABELS: Record<ReportStatus, string> = {
   Submitted: 'Đã gửi',
   UnderReview: 'Đang xem xét',
   AwaitingMoreInfo: 'Cần bổ sung thông tin',
-  LinkedToDispute: 'Đã liên kết tranh chấp',
+  LinkedToDispute: 'Đã chuyển xử lý mâu thuẫn',
   Resolved: 'Đã xử lý',
   Rejected: 'Không chấp nhận',
 };

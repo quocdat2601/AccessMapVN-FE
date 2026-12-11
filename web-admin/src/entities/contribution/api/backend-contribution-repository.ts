@@ -263,6 +263,11 @@ async function normalizeSubmissionReviewDetail(raw: Record<string, unknown>): Pr
           typeof orig?.submissionRevision === "number"
             ? orig.submissionRevision
             : Number(raw.revision ?? 1),
+        mediaSource: typeof orig?.mediaSource === "string" ? orig.mediaSource : null,
+        captureLatitude: typeof orig?.captureLatitude === "number" ? orig.captureLatitude : null,
+        captureLongitude: typeof orig?.captureLongitude === "number" ? orig.captureLongitude : null,
+        gpsAccuracyMeters: typeof orig?.gpsAccuracyMeters === "number" ? orig.gpsAccuracyMeters : null,
+        gpsFixRecordedAt: typeof orig?.gpsFixRecordedAt === "string" ? orig.gpsFixRecordedAt : null,
       };
     }),
   );

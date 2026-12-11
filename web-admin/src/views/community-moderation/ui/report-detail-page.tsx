@@ -250,12 +250,12 @@ export function ReportDetailPage({ id }: { id: string }) {
     const disputeReason =
       note.trim().length >= 10
         ? note.trim()
-        : `Mở tranh chấp từ báo cáo sai lệch: ${detail.data.description.slice(0, 120)}`;
+        : `Mở xử lý mâu thuẫn từ báo cáo sai lệch: ${detail.data.description.slice(0, 120)}`;
     const result = await detail.openAndLinkDispute(disputeReason, selectedReports);
     if (result?.caseId) {
       setCreatedDisputeId(result.caseId);
       setShowDisputePicker(false);
-      setActionFeedback("Đã mở tranh chấp và liên kết tất cả báo cáo đã chọn.");
+      setActionFeedback("Đã mở hồ sơ xử lý mâu thuẫn và liên kết tất cả báo cáo tương đồng đã chọn.");
     }
   }
 
@@ -899,7 +899,7 @@ export function ReportDetailPage({ id }: { id: string }) {
                       href={`/admin/tranh-chap-tiep-can/${createdDisputeId || data.linkedDisputeCaseId}`}
                       className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900 transition hover:bg-amber-100"
                     >
-                      <ExternalLink className="size-3.5" /> Xem hồ sơ tranh chấp liên quan
+                      <ExternalLink className="size-3.5" /> Xem hồ sơ xử lý mâu thuẫn liên quan
                     </Link>
                   )}
                 </CardContent>
@@ -1142,7 +1142,7 @@ export function ReportDetailPage({ id }: { id: string }) {
                                 onClick={showCandidates}
                                 className="flex w-full items-center justify-between rounded-lg border border-teal-300 bg-white px-2.5 py-2 text-left text-xs font-semibold text-teal-900 hover:bg-teal-50"
                               >
-                                <span>1. Gom tất cả vào Mở Tranh chấp tiếp cận</span>
+                                <span>1. Gom báo cáo tương đồng vào Xử lý mâu thuẫn</span>
                                 <span className="text-[11px] font-bold text-teal-700">Mở chọn →</span>
                               </button>
                               <button
@@ -1225,12 +1225,12 @@ export function ReportDetailPage({ id }: { id: string }) {
                   <CardHeader className="pb-2">
                     <CardTitle className="flex items-center gap-2 text-sm font-bold text-teal-950">
                       <Scale className="size-4 text-teal-700" />
-                      Cập nhật bản đồ &amp; Tranh chấp
+                      Cập nhật bản đồ &amp; Xử lý mâu thuẫn
                     </CardTitle>
                   </CardHeader>
                   <CardContent className="space-y-2.5 text-xs text-slate-700">
                     <p className="leading-5 text-slate-600">
-                      Xác nhận báo cáo chỉ ghi nhận &amp; cộng điểm. Để đổi trạng thái/ảnh trên bản đồ, hãy duyệt hồ sơ đính kèm hoặc mở tranh chấp để phát hành cảnh báo.
+                      Xác nhận báo cáo chỉ ghi nhận &amp; cộng điểm. Để đổi trạng thái/ảnh trên bản đồ, hãy duyệt hồ sơ đính kèm hoặc mở hồ sơ xử lý mâu thuẫn để phát hành cảnh báo.
                     </p>
                     {data.linkedSubmissionId && (
                       <Link
@@ -1254,13 +1254,13 @@ export function ReportDetailPage({ id }: { id: string }) {
                           disabled={detail.isMutating}
                           onClick={showCandidates}
                         >
-                          <Scale className="size-3.5" /> Chọn báo cáo để mở tranh chấp
+                          <Scale className="size-3.5" /> Chọn báo cáo tương đồng để xử lý mâu thuẫn
                         </Button>
                       )}
                     {showDisputePicker && selectedReports[0]?.reportId === data.id && (
                       <div className="space-y-2 rounded-lg border border-teal-200 bg-white p-3">
-                        <p className="font-semibold">Chọn ít nhất một báo cáo khác cùng tiện ích và phiên bản.</p>
-                        <p>Báo cáo hiện tại đã được chọn. Đã chọn {selectedReports.length}/100 báo cáo.</p>
+                        <p className="font-semibold">Chỉ hiển thị và cho phép gom các báo cáo tương đồng (cùng địa điểm, cùng hạng mục tiện ích và cùng phiên bản dữ liệu).</p>
+                        <p>Chọn ít nhất một báo cáo khác cùng tiện ích và phiên bản. Báo cáo hiện tại đã được chọn. Đã chọn {selectedReports.length}/100 báo cáo.</p>
                         {disputeCandidates.filter((candidate) => candidate.id !== data.id).map((candidate) => {
                           const checked = selectedReports.some((item) => item.reportId === candidate.id);
                           return (
@@ -1300,7 +1300,7 @@ export function ReportDetailPage({ id }: { id: string }) {
                         )}
                         <div className="flex gap-2">
                           <Button type="button" disabled={selectedReports.length < 2 || detail.isMutating || candidateLoading || !!candidateError} onClick={() => void handleOpenDispute()}>
-                            {detail.isMutating ? "Đang lưu..." : "Mở tranh chấp"}
+                            {detail.isMutating ? "Đang lưu..." : "Mở xử lý mâu thuẫn"}
                           </Button>
                           <Button type="button" variant="outline" onClick={() => { candidateRequest.current?.abort(); setShowDisputePicker(false); }}>Hủy</Button>
                         </div>
@@ -1311,7 +1311,7 @@ export function ReportDetailPage({ id }: { id: string }) {
                         href={`/admin/tranh-chap-tiep-can/${createdDisputeId || data.linkedDisputeCaseId}`}
                         className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-amber-600 px-3 py-2 font-semibold text-white hover:bg-amber-700"
                       >
-                        <ExternalLink className="size-3.5" /> Đi tới hồ sơ tranh chấp
+                        <ExternalLink className="size-3.5" /> Đi tới hồ sơ xử lý mâu thuẫn
                       </Link>
                     )}
                   </CardContent>

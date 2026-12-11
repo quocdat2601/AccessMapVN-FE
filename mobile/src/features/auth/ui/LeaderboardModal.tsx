@@ -15,7 +15,21 @@ import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Colors } from '@/shared/theme';
-import { appendScoreHistory, formatAccuracy, getLeaderboard, getOwnerReputation, getPublicLeaderboard, reputationError, reputationFeedback, scoreSourceLabel, type LeaderboardEntry, type OwnerReputation } from '../model/reputation';
+import {
+  appendScoreHistory,
+  DEFAULT_REPUTATION_POLICY_SUMMARY,
+  formatAccuracy,
+  getLeaderboard,
+  getOwnerReputation,
+  getPublicLeaderboard,
+  getReputationPolicySummary,
+  reputationError,
+  reputationFeedback,
+  scoreSourceLabel,
+  type LeaderboardEntry,
+  type OwnerReputation,
+  type ReputationPolicySummary,
+} from '../model/reputation';
 import { useReputationRead } from '../model/useReputationRead';
 
 function getInitials(name: string): string {
@@ -266,6 +280,14 @@ export function LeaderboardContent({ isGuest, active = true, onStartContribution
   const leaderboard = board.data?.entries ?? [];
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [isPolicyExpanded, setIsPolicyExpanded] = useState(false);
+  const [policySummary, setPolicySummary] = useState<ReputationPolicySummary>(DEFAULT_REPUTATION_POLICY_SUMMARY);
+
+  useEffect(() => {
+    if (!active) return;
+    const controller = new AbortController();
+    void getReputationPolicySummary(controller.signal).then(setPolicySummary);
+    return () => controller.abort();
+  }, [active]);
 
   const handleStartContribution = useCallback(() => {
     if (onStartContribution) {
@@ -332,10 +354,58 @@ export function LeaderboardContent({ isGuest, active = true, onStartContribution
 
         {isPolicyExpanded && (
           <View style={styles.policyBody}>
-            <Text style={styles.policyLine}>• Công bố địa điểm mới đủ điều kiện: +5 danh vọng · +2 uy tín.</Text>
-            <Text style={styles.policyLine}>• Công bố thông tin bổ sung đủ điều kiện: +2 danh vọng · +2 uy tín.</Text>
-            <Text style={styles.policyLine}>• Báo cáo đủ điều kiện: +1 danh vọng · +1 uy tín sau khi hệ thống xử lý.</Text>
-            <Text style={styles.policyLine}>• Độ tin cậy đóng góp = số nhận định đúng / tổng số nhận định đã đánh giá.</Text>
+            <Text style={styles.policyLine}>
+              • Công bố địa điểm mới đủ điều kiện: +{policySummary.newLocationReputationPoints} danh vọng · +{policySummary.publicationStandingDelta} uy tín.
+            </Text>
+            <Text style={styles.policyLine}>
+              • Công bố thông tin bổ sung đủ điều kiện: +{policySummary.enrichmentReputationPoints} danh vọng · +{policySummary.publicationStandingDelta} uy tín.
+            </Text>
+            <Text style={styles.policyLine}>
+              • Báo cáo đủ điều kiện: +{policySummary.validNovelFactualReportReputationPoints} danh vọng · +{policySummary.validNovelFactualReportStandingDelta} uy tín sau khi xử lý.
+            </Text>
+            <Text style={styles.policyLine}>
+              • Độ tin cậy đóng góp = số nhận định đúng / tổng số nhận định đã đánh giá.
+            </Text>
+            <View style={styles.standingBandsBox}>
+              <Text style={styles.standingBandsTitle}>Khung Điểm uy tín &amp; Quyền hạn/ngày</Text>
+              {[
+                {
+                  key: 'Normal',
+                  label: `Bình thường (≥ ${policySummary.normalStandingMin}/100)`,
+                  limit: `${policySummary.normalSubmissionLimit} đóng góp · ${policySummary.normalReportLimit} báo cáo/ngày`,
+                  color: '#047857',
+                },
+                {
+                  key: 'Limited',
+                  label: `Hạn chế nhẹ (${policySummary.limitedStandingMin}–${Math.max(policySummary.limitedStandingMin, policySummary.normalStandingMin - 1)}/100)`,
+                  limit: `${policySummary.limitedSubmissionLimit} đóng góp · ${policySummary.limitedReportLimit} báo cáo/ngày`,
+                  color: '#B45309',
+                },
+                {
+                  key: 'Restricted',
+                  label: `Bị hạn chế (< ${policySummary.limitedStandingMin}/100)`,
+                  limit: `${policySummary.restrictedSubmissionLimit} đóng góp · ${policySummary.restrictedReportLimit} báo cáo/ngày`,
+                  color: '#B91C1C',
+                },
+              ].map((band) => {
+                const isCurrent =
+                  myRep != null &&
+                  ((band.key === 'Normal' && myRep.accountStandingScore >= policySummary.normalStandingMin) ||
+                    (band.key === 'Limited' &&
+                      myRep.accountStandingScore >= policySummary.limitedStandingMin &&
+                      myRep.accountStandingScore < policySummary.normalStandingMin) ||
+                    (band.key === 'Restricted' && myRep.accountStandingScore < policySummary.limitedStandingMin));
+                return (
+                  <View key={band.key} style={[styles.standingBandRow, isCurrent && styles.standingBandRowActive]}>
+                    <Text style={[styles.standingBandLabel, { color: band.color }]}>
+                      {isCurrent ? '★ ' : ''}
+                      {band.label}
+                    </Text>
+                    <Text style={styles.standingBandLimit}>{band.limit}</Text>
+                  </View>
+                );
+              })}
+            </View>
           </View>
         )}
       </View>
@@ -656,6 +726,45 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   policyLine: { fontSize: 12.5, color: '#134E4A', lineHeight: 18 },
+  standingBandsBox: {
+    marginTop: 6,
+    padding: 8,
+    borderRadius: 10,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#CCFBF1',
+    gap: 6,
+  },
+  standingBandsTitle: {
+    fontSize: 11.5,
+    fontWeight: '800',
+    color: '#004F58',
+    textTransform: 'uppercase',
+  },
+  standingBandRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: 8,
+    paddingVertical: 4,
+    paddingHorizontal: 6,
+    borderRadius: 8,
+  },
+  standingBandRowActive: {
+    backgroundColor: '#F0FDFA',
+    borderWidth: 1,
+    borderColor: '#99F6E4',
+  },
+  standingBandLabel: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    flexShrink: 1,
+  },
+  standingBandLimit: {
+    fontSize: 11,
+    color: '#475569',
+    fontWeight: '600',
+  },
 
   /* Personal Rank Card */
   mySummaryCard: {

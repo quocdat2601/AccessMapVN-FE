@@ -29,7 +29,7 @@ function VoteEvidenceList({ value }: { value: VoteCase }) {
           {entry.voteComment && <p>{entry.voteComment}</p>}
           <p className="break-all">Phiếu {entry.voteId} · Người bỏ phiếu {entry.voterId}</p>
           <p className="break-all">Tiện ích {entry.featureId} · phiên bản {entry.featureVersion}</p>
-          {entry.disputeCaseId && <Link className="text-teal-800 underline" href={"/admin/tranh-chap-tiep-can/" + entry.disputeCaseId}>Xem tranh chấp</Link>}
+          {entry.disputeCaseId && <Link className="text-teal-800 underline" href={"/admin/tranh-chap-tiep-can/" + entry.disputeCaseId}>Xem hồ sơ xử lý mâu thuẫn</Link>}
           {entry.submissionId && <p className="break-all">Hồ sơ {entry.submissionId} · lần sửa {entry.submissionRevision}</p>}
         </div>
       ))}
@@ -175,7 +175,7 @@ export function VoteCaseDialog({ caseId, mutation, onNavigate, onClose, onChange
           if (cause instanceof ApiError && cause.status === 404) return undefined;
           throw cause;
         }))?.data;
-      if (linked && !vote) throw new Error("Không tìm thấy phiếu trong tranh chấp đã chọn.");
+      if (linked && !vote) throw new Error("Không tìm thấy phiếu trong hồ sơ xử lý mâu thuẫn đã chọn.");
       if (!vote) {
         setUnpreviewedVote(id);
         return;
@@ -314,10 +314,10 @@ export function VoteCaseDialog({ caseId, mutation, onNavigate, onClose, onChange
             <label className="block text-sm">Vai trò minh chứng<select className={field} value={role} onChange={(event) => setRole(event.target.value as VoteEvidenceInput["role"])}>
               <option value="Attributed">Phiếu của tài khoản bị xem xét</option><option value="Corroborating">Phiếu đối chứng</option>
             </select></label>
-            <label className="block text-sm">Mã tranh chấp liên quan (tùy chọn)<input className={field} value={disputeId} onChange={(event) => { setDisputeId(event.target.value); setDisputeVotes(undefined); }} /></label>
-            {disputeId.trim() && <Button size="sm" variant="outline" disabled={busy} onClick={() => void loadDisputeVotes()}>Tải phiếu từ tranh chấp</Button>}
-            {disputeVotes && <select aria-label="Phiếu liên kết với tranh chấp" className={field} value="" onChange={(event) => setVoteId(event.target.value)}>
-              <option value="">{disputeVotes.length ? "Chọn phiếu đã liên kết…" : "Tranh chấp chưa có phiếu liên kết"}</option>
+            <label className="block text-sm">Mã hồ sơ xử lý mâu thuẫn liên quan (tùy chọn)<input className={field} value={disputeId} onChange={(event) => { setDisputeId(event.target.value); setDisputeVotes(undefined); }} /></label>
+            {disputeId.trim() && <Button size="sm" variant="outline" disabled={busy} onClick={() => void loadDisputeVotes()}>Tải phiếu từ hồ sơ xử lý mâu thuẫn</Button>}
+            {disputeVotes && <select aria-label="Phiếu liên kết với hồ sơ xử lý mâu thuẫn" className={field} value="" onChange={(event) => setVoteId(event.target.value)}>
+              <option value="">{disputeVotes.length ? "Chọn phiếu đã liên kết…" : "Hồ sơ xử lý mâu thuẫn chưa có phiếu liên kết"}</option>
               {disputeVotes.map((vote) => <option key={vote.voteId} value={vote.voteId}>{vote.comment || vote.voteId}</option>)}
             </select>}
             <Button size="sm" variant="outline" disabled={busy || !voteId.trim()} onClick={() => void addEvidence()}>Kiểm tra và chọn phiếu</Button>

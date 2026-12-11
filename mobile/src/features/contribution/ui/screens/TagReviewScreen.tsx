@@ -12,10 +12,13 @@ import {
 } from 'react-native';
 import { Text, TextInput } from '@/shared/ui/AppText';
 import { Image } from 'expo-image';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { StatusBar } from 'expo-status-bar';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAccessibility } from '@/features/accessibility';
+import { useAuth } from '@/features/auth';
+import { ZoomablePhotoView } from '@/shared/ui/ZoomablePhotoView';
 import type { CapturedContributionMedia } from '@/entities/contribution';
 import type { PreScanFeatureTag } from '../../api/aiPreScanService';
 import type { ProposedUploadScope } from '../../api/mediaUploadService';
@@ -129,6 +132,10 @@ export function TagReviewScreen({
     qualityWarningsById?.[activeMedia.id] ?? qualityWarning ?? null;
   const insets = useSafeAreaInsets();
   const { settings } = useAccessibility();
+  const { userProfile } = useAuth();
+  const [previewRotation, setPreviewRotation] = useState(0);
+  const [previewTargetScale, setPreviewTargetScale] = useState<number | undefined>(undefined);
+  const [previewScaleNonce, setPreviewScaleNonce] = useState(0);
   const safeTop = Math.max(
     insets.top,
     Platform.OS === 'android' ? (RNStatusBar.currentHeight ?? 28) : 0,
@@ -828,7 +835,7 @@ export function TagReviewScreen({
           statusBarTranslucent
           onRequestClose={() => setShowFullPreview(false)}
         >
-          <View style={styles.fullPreviewBackdrop}>
+          <GestureHandlerRootView style={styles.fullPreviewBackdrop}>
             <StatusBar style="light" />
             <View
               style={[
@@ -849,32 +856,90 @@ export function TagReviewScreen({
                   {locationName || activeMedia.locationName}
                 </Text>
               </View>
-              <Pressable
-                style={({ pressed }) => [
-                  styles.fullPreviewCloseBtn,
-                  pressed && styles.pressed,
-                ]}
-                onPress={() => setShowFullPreview(false)}
-                hitSlop={8}
-                accessibilityRole="button"
-                accessibilityLabel="Đóng xem toàn màn hình"
-              >
-                <MaterialCommunityIcons name="close" size={22} color="#ffffff" />
-              </Pressable>
+              <View style={styles.fullPreviewToolbar}>
+                <Pressable
+                  style={({ pressed }) => [styles.fullPreviewToolBtn, pressed && styles.pressed]}
+                  onPress={() => {
+                    setPreviewTargetScale(1);
+                    setPreviewScaleNonce((n) => n + 1);
+                  }}
+                  hitSlop={6}
+                  accessibilityRole="button"
+                  accessibilityLabel="Thu nhỏ ảnh"
+                >
+                  <MaterialCommunityIcons name="magnify-minus-outline" size={20} color="#ffffff" />
+                </Pressable>
+                <Pressable
+                  style={({ pressed }) => [styles.fullPreviewToolBtn, pressed && styles.pressed]}
+                  onPress={() => {
+                    setPreviewTargetScale(2.5);
+                    setPreviewScaleNonce((n) => n + 1);
+                  }}
+                  hitSlop={6}
+                  accessibilityRole="button"
+                  accessibilityLabel="Phóng to ảnh"
+                >
+                  <MaterialCommunityIcons name="magnify-plus-outline" size={20} color="#ffffff" />
+                </Pressable>
+                <Pressable
+                  style={({ pressed }) => [styles.fullPreviewToolBtn, pressed && styles.pressed]}
+                  onPress={() => setPreviewRotation((r) => (r + 90) % 360)}
+                  hitSlop={6}
+                  accessibilityRole="button"
+                  accessibilityLabel="Xoay ảnh 90 độ"
+                >
+                  <MaterialCommunityIcons name="rotate-right" size={20} color="#ffffff" />
+                </Pressable>
+                <Pressable
+                  style={({ pressed }) => [
+                    styles.fullPreviewCloseBtn,
+                    pressed && styles.pressed,
+                  ]}
+                  onPress={() => {
+                    setPreviewRotation(0);
+                    setPreviewTargetScale(undefined);
+                    setShowFullPreview(false);
+                  }}
+                  hitSlop={8}
+                  accessibilityRole="button"
+                  accessibilityLabel="Đóng xem toàn màn hình"
+                >
+                  <MaterialCommunityIcons name="close" size={22} color="#ffffff" />
+                </Pressable>
+              </View>
             </View>
 
-            <Pressable
-              style={styles.fullPreviewBody}
-              onPress={() => setShowFullPreview(false)}
-              accessibilityRole="button"
-              accessibilityLabel="Chạm để đóng xem toàn màn hình"
-            >
-              <Image
-                source={{ uri: previewImageUri }}
-                style={styles.fullPreviewImage}
-                contentFit="contain"
+            <View style={styles.fullPreviewBody}>
+              <ZoomablePhotoView
+                uri={previewImageUri}
+                rotation={previewRotation}
+                targetScale={previewTargetScale}
+                scaleNonce={previewScaleNonce}
+                resetKey={`${activeMedia.id}-${showFullPreview ? 1 : 0}`}
               />
-            </Pressable>
+
+              {/* Non-destructive Watermark Preview Overlay UI */}
+              <View style={styles.fullPreviewWatermarkCard} pointerEvents="none">
+                <View style={styles.fullPreviewWatermarkAccent} />
+                <View style={styles.fullPreviewBadge}>
+                  <Text style={styles.fullPreviewBadgeText}>A</Text>
+                </View>
+                <View style={styles.fullPreviewWatermarkMeta}>
+                  <Text style={styles.fullPreviewWatermarkLine1} numberOfLines={1}>
+                    AccessMap VN · {userProfile.isGuest ? 'Cộng tác viên' : userProfile.fullName} · {locationName || activeMedia.locationName || 'Địa điểm'}
+                  </Text>
+                  <Text style={styles.fullPreviewWatermarkLine2} numberOfLines={1}>
+                    {new Date(activeMedia.capturedAt).toLocaleString('vi-VN')}
+                    {activeMedia.gps
+                      ? ` · GPS: ${activeMedia.gps.latitude.toFixed(5)}, ${activeMedia.gps.longitude.toFixed(5)}${activeMedia.gps.accuracy != null ? ` (±${Math.round(activeMedia.gps.accuracy)}m)` : ''}`
+                      : ''}
+                  </Text>
+                  <Text style={styles.fullPreviewWatermarkNote} numberOfLines={1}>
+                    Xem trước dấu xác thực — hệ thống sẽ đóng dấu chính thức sau khi gửi
+                  </Text>
+                </View>
+              </View>
+            </View>
 
             <View
               style={[
@@ -883,10 +948,10 @@ export function TagReviewScreen({
               ]}
             >
               <Text style={styles.fullPreviewHint}>
-                Chạm vào ảnh hoặc nút đóng để quay lại
+                Chụm 2 ngón hoặc chạm đúp để phóng to · Xoay ở góc trên
               </Text>
             </View>
-          </View>
+          </GestureHandlerRootView>
         </Modal>
       ) : null}
     </View>
@@ -1328,10 +1393,23 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   fullPreviewCloseBtn: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
     backgroundColor: 'rgba(255, 255, 255, 0.16)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  fullPreviewToolbar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  fullPreviewToolBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: 'rgba(255, 255, 255, 0.14)',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1341,6 +1419,65 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingHorizontal: 12,
     paddingVertical: 8,
+    position: 'relative',
+  },
+  fullPreviewWatermarkCard: {
+    position: 'absolute',
+    left: 16,
+    right: 16,
+    bottom: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingVertical: 8,
+    paddingHorizontal: 10,
+    paddingLeft: 12,
+    borderRadius: 10,
+    backgroundColor: 'rgba(15, 23, 42, 0.78)',
+    overflow: 'hidden',
+  },
+  fullPreviewWatermarkAccent: {
+    position: 'absolute',
+    left: 0,
+    top: 0,
+    bottom: 0,
+    width: 4,
+    backgroundColor: '#f59e0b',
+  },
+  fullPreviewBadge: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    backgroundColor: '#0d9488',
+    borderWidth: 1,
+    borderColor: '#ffffff',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  fullPreviewBadgeText: {
+    color: '#ffffff',
+    fontSize: 12,
+    fontWeight: '800',
+  },
+  fullPreviewWatermarkMeta: {
+    flex: 1,
+    minWidth: 0,
+  },
+  fullPreviewWatermarkLine1: {
+    color: '#ffffff',
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  fullPreviewWatermarkLine2: {
+    color: '#99f6e4',
+    fontSize: 10,
+    fontWeight: '600',
+    marginTop: 1,
+  },
+  fullPreviewWatermarkNote: {
+    color: '#94a3b8',
+    fontSize: 9.5,
+    marginTop: 2,
   },
   fullPreviewImage: {
     width: '100%',

@@ -253,7 +253,7 @@ export async function ensureAndroidNotificationChannel() {
   if (!NotificationsMod) return;
   await NotificationsMod.setNotificationChannelAsync(ANDROID_CHANNEL_ID, {
     name: 'Cập nhật báo cáo & đóng góp',
-    description: 'Thông báo kết quả kiểm duyệt hồ sơ đóng góp, báo cáo sai lệch và tranh chấp.',
+    description: 'Thông báo kết quả kiểm duyệt hồ sơ đóng góp, báo cáo sai lệch và xử lý mâu thuẫn.',
     importance: NotificationsMod.AndroidImportance.HIGH,
     vibrationPattern: [0, 220, 120, 220],
     lightColor: '#006874',

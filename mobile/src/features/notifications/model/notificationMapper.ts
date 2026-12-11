@@ -216,15 +216,15 @@ export function mapBackendNotification(rawData: Record<string, unknown>): Mapped
           ...base,
           category: 'dispute',
           title: 'Tiện ích đang được cộng đồng đối chiếu',
-          body: 'Có quan sát mới khác với dữ liệu bạn đã đóng góp; hệ thống vừa mở hồ sơ rà soát tranh chấp.',
+          body: 'Có quan sát mới khác với dữ liệu bạn đã đóng góp; hệ thống vừa mở hồ sơ rà soát mâu thuẫn.',
           targetRoute: '/map',
         };
       case 'EvidenceRequested':
         return {
           ...base,
           category: 'dispute',
-          title: 'Tranh chấp cần bổ sung bằng chứng thực địa',
-          body: 'Quản trị viên đề nghị khảo sát và gửi thêm ảnh/video xác minh cho tiện ích đang tranh chấp.',
+          title: 'Hồ sơ xử lý mâu thuẫn cần bổ sung bằng chứng thực địa',
+          body: 'Quản trị viên đề nghị khảo sát và gửi thêm ảnh/video xác minh cho tiện ích đang có mâu thuẫn dữ liệu.',
           targetRoute: '/map',
         };
       case 'DisputeResolvedUpdated':
@@ -232,7 +232,7 @@ export function mapBackendNotification(rawData: Record<string, unknown>): Mapped
           ...base,
           category: 'dispute',
           title: 'Dữ liệu tiếp cận đã được cập nhật mới',
-          body: 'Hồ sơ tranh chấp đã khép lại với phiên bản thông tin tiếp cận mới nhất trên bản đồ.',
+          body: 'Hồ sơ xử lý mâu thuẫn đã khép lại với phiên bản thông tin tiếp cận mới nhất trên bản đồ.',
           targetRoute: '/map',
         };
       case 'DisputeResolvedBaseline':
@@ -240,7 +240,7 @@ export function mapBackendNotification(rawData: Record<string, unknown>): Mapped
           ...base,
           category: 'dispute',
           title: 'Xác nhận giữ nguyên dữ liệu gốc',
-          body: 'Hồ sơ tranh chấp đã hoàn tất rà soát và giữ nguyên trạng thái tiếp cận ban đầu.',
+          body: 'Hồ sơ xử lý mâu thuẫn đã hoàn tất rà soát và giữ nguyên trạng thái tiếp cận ban đầu.',
           targetRoute: '/map',
         };
       case 'AdvisoryStarted':

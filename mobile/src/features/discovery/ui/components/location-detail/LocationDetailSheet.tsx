@@ -289,7 +289,7 @@ const TIMELINE_ENTRY_TYPE_LABELS: Record<string, string> = {
   PublishedFeature: 'Công bố tiện ích',
   LocationMetadata: 'Cập nhật địa điểm',
   LocationMerge: 'Hợp nhất địa điểm',
-  DisputeResolved: 'Phân xử tranh chấp',
+  DisputeResolved: 'Phân xử mâu thuẫn',
   ReportResolved: 'Xử lý báo cáo',
 };
 

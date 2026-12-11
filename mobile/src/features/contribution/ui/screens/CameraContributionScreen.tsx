@@ -45,6 +45,7 @@ import {
 import { getPoiAnchorCoords } from '../../testing/mocks/mockPoiAnchor';
 import { TestGalleryPickerButton } from '../../testing/components/TestGalleryPickerButton';
 import { fetchPlaceById } from '@/entities/place';
+import { useAuth } from '@/features/auth';
 import { setReportEvidence } from '@/features/reports/model/reportDraftStore';
 import { LocationSelectionModal, type SelectedLocationData } from '../components/location/LocationSelectionModal';
 
@@ -69,6 +70,7 @@ function createMediaId() {
 function ActiveCameraContributionScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const { userProfile } = useAuth();
   const params = useLocalSearchParams<{
     locationId?: string | string[];
     locationName?: string | string[];
@@ -592,7 +594,12 @@ function ActiveCameraContributionScreen() {
     setIsCapturing(true);
     setMessage(null);
     try {
-      const photo = await cameraRef.current.takePictureAsync({ quality: 0.9, skipProcessing: false, base64: true });
+      const photo = await cameraRef.current.takePictureAsync({
+        quality: 0.9,
+        skipProcessing: false,
+        base64: true,
+        exif: true,
+      });
       if (!mounted.current) return;
       const media: CapturedContributionMedia = {
         id: createMediaId(),
@@ -895,6 +902,8 @@ function ActiveCameraContributionScreen() {
         <CameraStatusOverlay
           currentAddress={currentAddress}
           gps={gps}
+          contributorName={userProfile.isGuest ? undefined : userProfile.fullName}
+          locationName={targetLocationName}
         />
         {resubmitSubmissionId ? (
           <View style={trayStyles.resubmitBanner}>

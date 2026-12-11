@@ -40,7 +40,7 @@ export function DisputeHero({ data }: { data: DisputeDetail }) {
           href="/admin/tranh-chap-tiep-can"
           className="inline-flex items-center gap-1.5 text-sm font-semibold text-teal-700 hover:text-teal-800"
         >
-          <ArrowLeft className="size-4" /> Quay lại hàng đợi tranh chấp
+          <ArrowLeft className="size-4" /> Quay lại danh sách xử lý mâu thuẫn
         </Link>
         <div className="flex items-center gap-2 text-xs text-slate-500">
           <span>Hồ sơ {shortCode} · Mở lúc {formatAdminDate(data.openedAt)}</span>

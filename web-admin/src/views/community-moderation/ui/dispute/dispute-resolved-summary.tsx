@@ -122,7 +122,7 @@ export function DisputeResolvedSummary({
       <CardHeader className="pb-3">
         <CardTitle className="flex items-center gap-2 text-base">
           <CheckCircle2 className="size-5 shrink-0 text-teal-700" />
-          Tranh chấp đã hoàn tất
+          Xử lý mâu thuẫn đã hoàn tất
         </CardTitle>
       </CardHeader>
 

@@ -79,7 +79,7 @@ export function useDisputeDetail(id: string) {
         setIsLoading(false);
       } catch (reason: unknown) {
         if (reason instanceof DOMException && reason.name === "AbortError") return;
-        setError(reason instanceof Error ? reason.message : "Không thể tải tranh chấp.");
+        setError(reason instanceof Error ? reason.message : "Không thể tải hồ sơ xử lý mâu thuẫn.");
         setIsLoading(false);
       }
     }
@@ -131,7 +131,7 @@ export function useDisputeDetail(id: string) {
             id,
             {
               decision: "StartReview",
-              reason: "Tiếp nhận phân xử hồ sơ tranh chấp.",
+              reason: "Tiếp nhận phân xử hồ sơ xử lý mâu thuẫn.",
             },
             currentEtag,
             pendingStartReview.current.key,
@@ -169,7 +169,7 @@ export function useDisputeDetail(id: string) {
             return false;
           }
           if (reason.code === "INVOLVED_DISPUTE_REVIEW_FORBIDDEN" || reason.code === "INVOLVED_REPORT_REVIEW_FORBIDDEN") {
-            setError("Không thể xử lý tranh chấp vì tài khoản của bạn có liên quan đến báo cáo, lượt bình chọn, hồ sơ đóng góp hoặc minh chứng. Hãy nhờ quản trị viên khác không liên quan xử lý.");
+            setError("Không thể xử lý mâu thuẫn vì tài khoản của bạn có liên quan đến báo cáo, lượt bình chọn, hồ sơ đóng góp hoặc minh chứng. Hãy nhờ quản trị viên khác không liên quan xử lý.");
             return false;
           }
           if (reason.code === "REPORTER_ISSUE_ALREADY_DECIDED") {
@@ -177,7 +177,7 @@ export function useDisputeDetail(id: string) {
             return false;
           }
           if (reason.code === "REPORT_ISSUE_CHANGED") {
-            setError("Các báo cáo đã có lịch sử kết luận thuộc những vấn đề khác nhau; cần xem lại từng báo cáo trước khi khép tranh chấp.");
+            setError("Các báo cáo đã có lịch sử kết luận thuộc những vấn đề khác nhau; cần xem lại từng báo cáo trước khi khép hồ sơ xử lý mâu thuẫn.");
             return false;
           }
           if (reason.code === "CORRECTION_NOT_PUBLISHED") {
@@ -185,7 +185,7 @@ export function useDisputeDetail(id: string) {
             return false;
           }
           if (reason.code === "INVALID_DISPUTE_TRANSITION") {
-            setError("Không thể áp dụng quyết định ở trạng thái tranh chấp hiện tại. Hãy tải lại và kiểm tra hồ sơ.");
+            setError("Không thể áp dụng quyết định ở trạng thái xử lý mâu thuẫn hiện tại. Hãy tải lại và kiểm tra hồ sơ.");
             return false;
           }
           if (reason.code === "DISPUTE_REPORT_OUTCOMES_REQUIRED" || reason.code === "REPORT_DISPUTE_LINK_CHANGED") {
@@ -197,7 +197,7 @@ export function useDisputeDetail(id: string) {
             pendingDecision.current = null;
             setConflict(true);
             silentReload();
-            setError("Tranh chấp hoặc báo cáo đã được cập nhật. Dữ liệu mới nhất đang được tải lại.");
+            setError("Hồ sơ xử lý mâu thuẫn hoặc báo cáo đã được cập nhật. Dữ liệu mới nhất đang được tải lại.");
             return false;
           }
         }

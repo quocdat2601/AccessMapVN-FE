@@ -389,12 +389,12 @@ export function AdminGlobalSearch({
                 </div>
               )}
 
-              {/* 4. Tranh chấp tiếp cận */}
+              {/* 4. Xử lý mâu thuẫn */}
               {results.disputes.length > 0 && (
                 <div className="border-t border-slate-100 pt-1.5 first:border-t-0 first:pt-0">
                   <p className="flex items-center gap-1.5 px-2 py-1 text-[11px] font-bold uppercase tracking-wider text-slate-400">
                     <Scale className="size-3.5 text-rose-600" />
-                    Tranh chấp tiếp cận ({results.disputes.length})
+                    Xử lý mâu thuẫn ({results.disputes.length})
                   </p>
                   <div className="space-y-0.5">
                     {results.disputes.map((d) => (

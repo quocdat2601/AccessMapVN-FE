@@ -30,7 +30,7 @@ export const navigationGroups: NavigationGroup[] = [
     label: "Kiểm duyệt",
     items: [
       { label: "Hồ sơ đóng góp", href: "/admin/ho-so-dong-gop", icon: FileCheck2 },
-      { label: "Tranh chấp tiếp cận", href: "/admin/tranh-chap-tiep-can", icon: Gavel },
+      { label: "Xử lý mâu thuẫn", href: "/admin/tranh-chap-tiep-can", icon: Gavel },
       { label: "Báo cáo sai lệch", href: "/admin/bao-cao-sai-lech", icon: FileWarning },
       { label: "Bình luận cộng đồng", href: "/admin/binh-luan-cong-dong", icon: MessageSquareWarning },
     ],

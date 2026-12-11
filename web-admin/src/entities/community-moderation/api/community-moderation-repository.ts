@@ -19,6 +19,7 @@ import type {
   ReportDetail,
   ReportQueueItem,
   ReportTransitionInput,
+  ReputationPolicyConfig,
 } from "../model/types";
 
 function queryString(query: AdminQueueQuery & { onlyFlagged?: boolean } = {}) {
@@ -676,6 +677,17 @@ export const communityModerationRepository = {
 
   saveCommentPolicy(input: CommentModerationPolicy) {
     return apiRequest<CommentModerationPolicy>(`/api/v1/admin/settings/comment-moderation`, {
+      method: "PUT",
+      body: input,
+    });
+  },
+
+  getReputationPolicy(signal?: AbortSignal) {
+    return apiRequest<ReputationPolicyConfig>(`/api/v1/admin/settings/reputation-policy`, { signal });
+  },
+
+  saveReputationPolicy(input: ReputationPolicyConfig) {
+    return apiRequest<ReputationPolicyConfig>(`/api/v1/admin/settings/reputation-policy`, {
       method: "PUT",
       body: input,
     });

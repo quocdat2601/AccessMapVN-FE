@@ -15,6 +15,7 @@ import { apiRequest } from "@/shared/api/api-client";
 import {
   communityModerationRepository,
   type CommentModerationPolicy,
+  type ReputationPolicyConfig,
 } from "@/entities/community-moderation";
 import { formatPercent } from "@/shared/lib/format";
 import { Badge } from "@/shared/ui/badge";
@@ -48,10 +49,18 @@ export default function SystemSettingsPage() {
   const [policySaving, setPolicySaving] = useState(false);
   const [policySaveResult, setPolicySaveResult] = useState<{ ok: boolean; text: string } | null>(null);
 
+  const [repPolicy, setRepPolicy] = useState<ReputationPolicyConfig | null>(null);
+  const [repSaving, setRepSaving] = useState(false);
+  const [repSaveResult, setRepSaveResult] = useState<{ ok: boolean; text: string } | null>(null);
+
   useEffect(() => {
     communityModerationRepository
       .getCommentPolicy()
       .then((res) => setCommentPolicy(res.data))
+      .catch(() => {});
+    communityModerationRepository
+      .getReputationPolicy()
+      .then((res) => setRepPolicy(res.data))
       .catch(() => {});
   }, []);
 
@@ -75,6 +84,67 @@ export default function SystemSettingsPage() {
       setPolicySaveResult({ ok: false, text: "Không thể lưu bộ lọc bình luận. Vui lòng thử lại." });
     } finally {
       setPolicySaving(false);
+    }
+  };
+
+  const handleSaveReputationPolicy = async () => {
+    if (!repPolicy) return;
+    setRepSaveResult(null);
+    if (
+      repPolicy.limitedStandingMin <= 0 ||
+      repPolicy.normalStandingMin <= repPolicy.limitedStandingMin ||
+      repPolicy.normalStandingMin > 100 ||
+      repPolicy.initialStanding < 0 ||
+      repPolicy.initialStanding > 100
+    ) {
+      setRepSaveResult({
+        ok: false,
+        text: "Mốc điểm uy tín không hợp lệ (cần 0 < Hạn chế nhẹ < Bình thường ≤ 100).",
+      });
+      return;
+    }
+    if (
+      !(
+        repPolicy.normalSubmissionLimit >= repPolicy.limitedSubmissionLimit &&
+        repPolicy.limitedSubmissionLimit >= repPolicy.restrictedSubmissionLimit &&
+        repPolicy.restrictedSubmissionLimit > 0
+      ) ||
+      !(
+        repPolicy.normalReportLimit >= repPolicy.limitedReportLimit &&
+        repPolicy.limitedReportLimit >= repPolicy.restrictedReportLimit &&
+        repPolicy.restrictedReportLimit > 0
+      )
+    ) {
+      setRepSaveResult({
+        ok: false,
+        text: "Giới hạn lượt mỗi ngày phải thỏa mãn: Bình thường ≥ Hạn chế nhẹ ≥ Bị hạn chế > 0.",
+      });
+      return;
+    }
+    if (repPolicy.fabricationPenalty < repPolicy.attributableFalseSubmissionPenalty) {
+      setRepSaveResult({
+        ok: false,
+        text: "Mức trừ cố ý làm giả phải ≥ mức trừ đóng góp sai.",
+      });
+      return;
+    }
+    setRepSaving(true);
+    try {
+      const saved = await communityModerationRepository.saveReputationPolicy(repPolicy);
+      setRepPolicy(saved.data);
+      setRepSaveResult({
+        ok: true,
+        text: "Đã lưu cấu hình Điểm uy tín & Giới hạn quyền vào cơ sở dữ liệu.",
+      });
+      const refreshed = await apiRequest<PolicyReference>("/api/v1/admin/policy-reference");
+      setPolicy(refreshed.data);
+    } catch (err) {
+      setRepSaveResult({
+        ok: false,
+        text: err instanceof Error ? err.message : "Không thể lưu cấu hình Điểm uy tín.",
+      });
+    } finally {
+      setRepSaving(false);
     }
   };
 
@@ -226,6 +296,402 @@ export default function SystemSettingsPage() {
           </CardContent>
         </Card>
       </div>
+
+      {/* Card 4b: Cấu hình động Khung Điểm uy tín & Giới hạn quyền (DB-backed) */}
+      <Card className="shadow-sm border-slate-200">
+        <CardHeader>
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <div className="flex items-center gap-2 text-teal-700 font-semibold text-sm">
+                <Sparkles className="size-4" /> Quy tắc Điểm uy tín, Danh vọng &amp; Phân quyền
+              </div>
+              <CardTitle className="text-lg mt-0.5">
+                Khung Điểm uy tín &amp; Giới hạn quyền hành vi
+              </CardTitle>
+              <CardDescription>
+                Chỉnh sửa trực tiếp các mốc Điểm uy tín, hạn mức đóng góp/báo cáo mỗi ngày cho từng nhóm và mức cộng/trừ điểm.
+              </CardDescription>
+            </div>
+            <Button
+              size="sm"
+              onClick={() => void handleSaveReputationPolicy()}
+              disabled={!repPolicy || repSaving}
+              className="bg-teal-600 hover:bg-teal-700 text-white shrink-0"
+            >
+              <Save className="size-4" />{" "}
+              {repSaving ? "Đang lưu..." : "Lưu cấu hình uy tín"}
+            </Button>
+          </div>
+        </CardHeader>
+        <CardContent className="space-y-5">
+          {repSaveResult && (
+            <div
+              className={`rounded-xl border px-3.5 py-2.5 text-sm ${
+                repSaveResult.ok
+                  ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+                  : "border-red-200 bg-red-50 text-red-700"
+              }`}
+            >
+              {repSaveResult.text}
+            </div>
+          )}
+
+          {!repPolicy ? (
+            <p className="text-sm text-slate-500">Đang tải cấu hình Điểm uy tín…</p>
+          ) : (
+            <>
+              <div className="grid gap-3 md:grid-cols-3">
+                <div className="space-y-2.5 rounded-xl border border-emerald-200 bg-emerald-50/40 p-3.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-extrabold uppercase tracking-wide text-emerald-800">
+                      Mức Bình thường
+                    </span>
+                    <Badge variant="teal">≥ {repPolicy.normalStandingMin} điểm</Badge>
+                  </div>
+                  <label className="block text-xs font-medium text-slate-700">
+                    Ngưỡng tối thiểu (Điểm uy tín)
+                    <input
+                      type="number"
+                      min={2}
+                      max={100}
+                      value={repPolicy.normalStandingMin}
+                      onChange={(e) =>
+                        setRepPolicy((prev) =>
+                          prev ? { ...prev, normalStandingMin: Number(e.target.value) || 0 } : prev,
+                        )
+                      }
+                      className="mt-1 h-9 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-sm font-mono"
+                    />
+                  </label>
+                  <div className="grid grid-cols-2 gap-2">
+                    <label className="block text-xs text-slate-600">
+                      Đóng góp / ngày
+                      <input
+                        type="number"
+                        min={1}
+                        value={repPolicy.normalSubmissionLimit}
+                        onChange={(e) =>
+                          setRepPolicy((prev) =>
+                            prev ? { ...prev, normalSubmissionLimit: Number(e.target.value) || 1 } : prev,
+                          )
+                        }
+                        className="mt-1 h-9 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-sm font-mono"
+                      />
+                    </label>
+                    <label className="block text-xs text-slate-600">
+                      Báo cáo / ngày
+                      <input
+                        type="number"
+                        min={1}
+                        value={repPolicy.normalReportLimit}
+                        onChange={(e) =>
+                          setRepPolicy((prev) =>
+                            prev ? { ...prev, normalReportLimit: Number(e.target.value) || 1 } : prev,
+                          )
+                        }
+                        className="mt-1 h-9 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-sm font-mono"
+                      />
+                    </label>
+                  </div>
+                </div>
+
+                <div className="space-y-2.5 rounded-xl border border-amber-200 bg-amber-50/40 p-3.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-extrabold uppercase tracking-wide text-amber-800">
+                      Mức Hạn chế nhẹ
+                    </span>
+                    <Badge variant="amber">
+                      {repPolicy.limitedStandingMin} – {Math.max(repPolicy.limitedStandingMin, repPolicy.normalStandingMin - 1)} điểm
+                    </Badge>
+                  </div>
+                  <label className="block text-xs font-medium text-slate-700">
+                    Ngưỡng tối thiểu (Điểm uy tín)
+                    <input
+                      type="number"
+                      min={1}
+                      max={99}
+                      value={repPolicy.limitedStandingMin}
+                      onChange={(e) =>
+                        setRepPolicy((prev) =>
+                          prev ? { ...prev, limitedStandingMin: Number(e.target.value) || 0 } : prev,
+                        )
+                      }
+                      className="mt-1 h-9 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-sm font-mono"
+                    />
+                  </label>
+                  <div className="grid grid-cols-2 gap-2">
+                    <label className="block text-xs text-slate-600">
+                      Đóng góp / ngày
+                      <input
+                        type="number"
+                        min={1}
+                        value={repPolicy.limitedSubmissionLimit}
+                        onChange={(e) =>
+                          setRepPolicy((prev) =>
+                            prev ? { ...prev, limitedSubmissionLimit: Number(e.target.value) || 1 } : prev,
+                          )
+                        }
+                        className="mt-1 h-9 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-sm font-mono"
+                      />
+                    </label>
+                    <label className="block text-xs text-slate-600">
+                      Báo cáo / ngày
+                      <input
+                        type="number"
+                        min={1}
+                        value={repPolicy.limitedReportLimit}
+                        onChange={(e) =>
+                          setRepPolicy((prev) =>
+                            prev ? { ...prev, limitedReportLimit: Number(e.target.value) || 1 } : prev,
+                          )
+                        }
+                        className="mt-1 h-9 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-sm font-mono"
+                      />
+                    </label>
+                  </div>
+                </div>
+
+                <div className="space-y-2.5 rounded-xl border border-rose-200 bg-rose-50/40 p-3.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-extrabold uppercase tracking-wide text-rose-800">
+                      Mức Bị hạn chế
+                    </span>
+                    <Badge variant="red">&lt; {repPolicy.limitedStandingMin} điểm</Badge>
+                  </div>
+                  <p className="text-[11px] leading-4 text-rose-800">
+                    Tài khoản dưới ngưỡng <strong>{repPolicy.limitedStandingMin}</strong> điểm bị siết hạn mức và cần kiểm duyệt kỹ.
+                  </p>
+                  <div className="grid grid-cols-2 gap-2 pt-2">
+                    <label className="block text-xs text-slate-600">
+                      Đóng góp / ngày
+                      <input
+                        type="number"
+                        min={1}
+                        value={repPolicy.restrictedSubmissionLimit}
+                        onChange={(e) =>
+                          setRepPolicy((prev) =>
+                            prev ? { ...prev, restrictedSubmissionLimit: Number(e.target.value) || 1 } : prev,
+                          )
+                        }
+                        className="mt-1 h-9 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-sm font-mono"
+                      />
+                    </label>
+                    <label className="block text-xs text-slate-600">
+                      Báo cáo / ngày
+                      <input
+                        type="number"
+                        min={1}
+                        value={repPolicy.restrictedReportLimit}
+                        onChange={(e) =>
+                          setRepPolicy((prev) =>
+                            prev ? { ...prev, restrictedReportLimit: Number(e.target.value) || 1 } : prev,
+                          )
+                        }
+                        className="mt-1 h-9 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-sm font-mono"
+                      />
+                    </label>
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid gap-4 border-t border-slate-100 pt-4 sm:grid-cols-2">
+                <div className="space-y-2.5">
+                  <h4 className="text-xs font-bold uppercase tracking-wide text-slate-700">
+                    Điểm thưởng đóng góp hợp lệ
+                  </h4>
+                  <div className="grid grid-cols-2 gap-2 text-xs">
+                    <label className="block text-slate-600">
+                      Uy tín khởi đầu (/100)
+                      <input
+                        type="number"
+                        min={0}
+                        max={100}
+                        value={repPolicy.initialStanding}
+                        onChange={(e) =>
+                          setRepPolicy((prev) =>
+                            prev ? { ...prev, initialStanding: Number(e.target.value) || 0 } : prev,
+                          )
+                        }
+                        className="mt-1 h-9 w-full rounded-lg border border-slate-200 px-2.5 text-sm font-mono"
+                      />
+                    </label>
+                    <label className="block text-slate-600">
+                      + Uy tín khi công bố
+                      <input
+                        type="number"
+                        min={1}
+                        max={100}
+                        value={repPolicy.publicationStandingDelta}
+                        onChange={(e) =>
+                          setRepPolicy((prev) =>
+                            prev ? { ...prev, publicationStandingDelta: Number(e.target.value) || 1 } : prev,
+                          )
+                        }
+                        className="mt-1 h-9 w-full rounded-lg border border-slate-200 px-2.5 text-sm font-mono"
+                      />
+                    </label>
+                    <label className="block text-slate-600">
+                      + Danh vọng địa điểm mới
+                      <input
+                        type="number"
+                        min={1}
+                        value={repPolicy.newLocationReputationPoints}
+                        onChange={(e) =>
+                          setRepPolicy((prev) =>
+                            prev ? { ...prev, newLocationReputationPoints: Number(e.target.value) || 1 } : prev,
+                          )
+                        }
+                        className="mt-1 h-9 w-full rounded-lg border border-slate-200 px-2.5 text-sm font-mono"
+                      />
+                    </label>
+                    <label className="block text-slate-600">
+                      + Danh vọng bổ sung
+                      <input
+                        type="number"
+                        min={1}
+                        value={repPolicy.enrichmentReputationPoints}
+                        onChange={(e) =>
+                          setRepPolicy((prev) =>
+                            prev ? { ...prev, enrichmentReputationPoints: Number(e.target.value) || 1 } : prev,
+                          )
+                        }
+                        className="mt-1 h-9 w-full rounded-lg border border-slate-200 px-2.5 text-sm font-mono"
+                      />
+                    </label>
+                    <label className="block text-slate-600">
+                      + Uy tín báo cáo đúng
+                      <input
+                        type="number"
+                        min={1}
+                        max={100}
+                        value={repPolicy.validNovelFactualReportStandingDelta}
+                        onChange={(e) =>
+                          setRepPolicy((prev) =>
+                            prev ? { ...prev, validNovelFactualReportStandingDelta: Number(e.target.value) || 1 } : prev,
+                          )
+                        }
+                        className="mt-1 h-9 w-full rounded-lg border border-slate-200 px-2.5 text-sm font-mono"
+                      />
+                    </label>
+                    <label className="block text-slate-600">
+                      + Danh vọng báo cáo đúng
+                      <input
+                        type="number"
+                        min={1}
+                        value={repPolicy.validNovelFactualReportReputationPoints}
+                        onChange={(e) =>
+                          setRepPolicy((prev) =>
+                            prev ? { ...prev, validNovelFactualReportReputationPoints: Number(e.target.value) || 1 } : prev,
+                          )
+                        }
+                        className="mt-1 h-9 w-full rounded-lg border border-slate-200 px-2.5 text-sm font-mono"
+                      />
+                    </label>
+                  </div>
+                </div>
+
+                <div className="space-y-2.5">
+                  <h4 className="text-xs font-bold uppercase tracking-wide text-slate-700">
+                    Mức trừ Điểm uy tín khi vi phạm
+                  </h4>
+                  <div className="grid grid-cols-2 gap-2 text-xs">
+                    <label className="block text-slate-600">
+                      Đóng góp sai
+                      <input
+                        type="number"
+                        min={1}
+                        max={100}
+                        value={repPolicy.attributableFalseSubmissionPenalty}
+                        onChange={(e) =>
+                          setRepPolicy((prev) =>
+                            prev ? { ...prev, attributableFalseSubmissionPenalty: Number(e.target.value) || 1 } : prev,
+                          )
+                        }
+                        className="mt-1 h-9 w-full rounded-lg border border-slate-200 px-2.5 text-sm font-mono"
+                      />
+                    </label>
+                    <label className="block text-slate-600">
+                      Cố ý làm giả
+                      <input
+                        type="number"
+                        min={1}
+                        max={100}
+                        value={repPolicy.fabricationPenalty}
+                        onChange={(e) =>
+                          setRepPolicy((prev) =>
+                            prev ? { ...prev, fabricationPenalty: Number(e.target.value) || 1 } : prev,
+                          )
+                        }
+                        className="mt-1 h-9 w-full rounded-lg border border-slate-200 px-2.5 text-sm font-mono"
+                      />
+                    </label>
+                    <label className="block text-slate-600">
+                      Báo cáo ác ý
+                      <input
+                        type="number"
+                        min={1}
+                        max={100}
+                        value={repPolicy.maliciousReportPenalty}
+                        onChange={(e) =>
+                          setRepPolicy((prev) =>
+                            prev ? { ...prev, maliciousReportPenalty: Number(e.target.value) || 1 } : prev,
+                          )
+                        }
+                        className="mt-1 h-9 w-full rounded-lg border border-slate-200 px-2.5 text-sm font-mono"
+                      />
+                    </label>
+                    <label className="block text-slate-600">
+                      Spam / Quảng cáo
+                      <input
+                        type="number"
+                        min={1}
+                        max={100}
+                        value={repPolicy.commentSpamPenalty}
+                        onChange={(e) =>
+                          setRepPolicy((prev) =>
+                            prev ? { ...prev, commentSpamPenalty: Number(e.target.value) || 1 } : prev,
+                          )
+                        }
+                        className="mt-1 h-9 w-full rounded-lg border border-slate-200 px-2.5 text-sm font-mono"
+                      />
+                    </label>
+                    <label className="block text-slate-600">
+                      Ngôn từ thù ghét / thô tục
+                      <input
+                        type="number"
+                        min={1}
+                        max={100}
+                        value={repPolicy.commentHarassmentPenalty}
+                        onChange={(e) =>
+                          setRepPolicy((prev) =>
+                            prev ? { ...prev, commentHarassmentPenalty: Number(e.target.value) || 1 } : prev,
+                          )
+                        }
+                        className="mt-1 h-9 w-full rounded-lg border border-slate-200 px-2.5 text-sm font-mono"
+                      />
+                    </label>
+                    <label className="block text-slate-600">
+                      Xâm phạm riêng tư / thao túng
+                      <input
+                        type="number"
+                        min={1}
+                        max={100}
+                        value={repPolicy.commentPrivacyThreatPenalty}
+                        onChange={(e) =>
+                          setRepPolicy((prev) =>
+                            prev ? { ...prev, commentPrivacyThreatPenalty: Number(e.target.value) || 1 } : prev,
+                          )
+                        }
+                        className="mt-1 h-9 w-full rounded-lg border border-slate-200 px-2.5 text-sm font-mono"
+                      />
+                    </label>
+                  </div>
+                </div>
+              </div>
+            </>
+          )}
+        </CardContent>
+      </Card>
 
       {/* Card 5: Quản lý Từ cấm, Chặn Web lạ & Chống Spam Báo cáo (DB-backed) */}
       <Card className="shadow-sm border-slate-200">
@@ -589,7 +1055,7 @@ function ScoringReference({ scoring }: { scoring: PolicyReference["scoring"] }) 
       </div>
       <p className="text-xs"><strong>Độ tin cậy đóng góp</strong> = số đúng ÷ (số đúng + số sai) × 100%.
         Chỉ tính đánh giá đủ điều kiện đã xử lý. Kết quả chưa đủ căn cứ được loại khỏi mẫu số.
-        Không có nhận định được tính thì hiển thị “Chưa được đánh giá”. Việc công bố hồ sơ độc lập với chỉ số này.
+        Không có nhận định được tính thì hiển thị “0%”. Việc công bố hồ sơ độc lập với chỉ số này.
       </p>
     </>
   );
