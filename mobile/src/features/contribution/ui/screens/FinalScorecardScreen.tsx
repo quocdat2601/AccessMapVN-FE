@@ -208,6 +208,7 @@ export function FinalScorecardScreen({
     };
   }, [submittedId, liveStatusValue, refreshSubmissionStatus]);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [trainingConsent, setTrainingConsent] = useState(false);
   const [isConflictError, setIsConflictError] = useState(false);
   const [needsRetakeOnError, setNeedsRetakeOnError] = useState(false);
   const [duplicateChallenge, setDuplicateChallenge] = useState<DuplicateLocationChallenge | null>(null);
@@ -481,6 +482,7 @@ export function FinalScorecardScreen({
         proposedScope,
         userMeasurements,
         identityConfirmation: override?.identityConfirmation,
+        trainingConsent,
       });
 
       if (res?.conflict_challenge) {
@@ -1167,6 +1169,42 @@ export function FinalScorecardScreen({
               )}
             </View>
           </View>
+        ) : null}
+
+        {flow !== 'report' && !submittedResult && !resubmitSubmissionId ? (
+          <Pressable
+            onPress={() => setTrainingConsent((prev) => !prev)}
+            accessibilityRole="checkbox"
+            accessibilityState={{ checked: trainingConsent }}
+            accessibilityLabel="Đồng ý dùng ảnh đã che mờ để cải thiện AI nhận diện"
+            style={{
+              flexDirection: 'row',
+              alignItems: 'flex-start',
+              gap: 10,
+              paddingHorizontal: 10,
+              paddingVertical: 8,
+              marginBottom: 8,
+              borderRadius: 10,
+              borderWidth: 1,
+              borderColor: trainingConsent ? '#10b981' : '#e2e8f0',
+              backgroundColor: trainingConsent ? '#ecfdf5' : '#f8fafc',
+            }}
+          >
+            <MaterialCommunityIcons
+              name={trainingConsent ? 'checkbox-marked' : 'checkbox-blank-outline'}
+              size={20}
+              color={trainingConsent ? '#059669' : '#64748b'}
+              style={{ marginTop: 1 }}
+            />
+            <View style={{ flex: 1 }}>
+              <Text style={{ fontSize: 12, fontWeight: '600', color: '#0f172a' }}>
+                Cho phép dùng ảnh đã xử lý để cải thiện AI (không bắt buộc)
+              </Text>
+              <Text style={{ fontSize: 11, lineHeight: 15, color: '#475569', marginTop: 2 }}>
+                Chỉ dùng khung hình đã che khuôn mặt sau kiểm duyệt. Bạn có thể rút lại đồng ý cho các đợt xuất dữ liệu sau; mô hình đã huấn luyện trước đó không thể thu hồi lại.
+              </Text>
+            </View>
+          </Pressable>
         ) : null}
 
         <View style={styles.bottomButtonsRow}>

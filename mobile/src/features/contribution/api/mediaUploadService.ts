@@ -468,6 +468,7 @@ export async function submitContributionToBackend(
     claimedStatus?: 'Available' | 'Limited' | 'NotAvailable' | 'Unknown';
     userMeasurements?: SubmissionUserMeasurements | null;
     identityConfirmation?: IdentityConfirmationInput;
+    trainingConsent?: boolean;
   }
 ): Promise<{
   submission_id?: string;
@@ -603,6 +604,7 @@ export async function submitContributionToBackend(
         ? { suggestionCorrelationId: resolvedCorrelationId }
         : {}),
       ...(resolvedConfirmation ? { identityConfirmation: resolvedConfirmation } : {}),
+      trainingConsent: Boolean(options.trainingConsent),
     };
 
     try {
