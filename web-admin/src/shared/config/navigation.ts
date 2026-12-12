@@ -2,6 +2,8 @@ import type { LucideIcon } from "lucide-react";
 import {
   ChartNoAxesCombined,
   CircleGauge,
+  Cpu,
+  Database,
   FileCheck2,
   FileWarning,
   Gavel,
@@ -46,6 +48,8 @@ export const navigationGroups: NavigationGroup[] = [
   {
     label: "Hệ thống",
     items: [
+      { label: "Mô hình AI", href: "/admin/mo-hinh-ai", icon: Cpu },
+      { label: "Dữ liệu huấn luyện AI", href: "/admin/du-lieu-huan-luyen-ai", icon: Database },
       { label: "Cài đặt hệ thống", href: "/admin/cai-dat-he-thong", icon: Settings2 },
     ],
   },

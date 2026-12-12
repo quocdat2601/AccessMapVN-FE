@@ -1,0 +1,1000 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  Activity,
+  AlertTriangle,
+  ArrowRight,
+  CheckCircle2,
+  Cpu,
+  History,
+  Plus,
+  RefreshCw,
+  RotateCcw,
+  ShieldAlert,
+  TrendingUp,
+} from "lucide-react";
+import { ApiError, apiRequest } from "@/shared/api/api-client";
+import {
+  formatNumber,
+  formatPercent,
+  formatVietnamDate,
+  formatVietnamDateTime,
+} from "@/shared/lib/format";
+import { Badge } from "@/shared/ui/badge";
+import { Button } from "@/shared/ui/button";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/shared/ui/card";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+} from "@/shared/ui/dialog";
+import { EmptyState } from "@/shared/ui/empty-state";
+import { Skeleton } from "@/shared/ui/skeleton";
+
+interface AIModelMetrics {
+  precision: number | null;
+  recall: number | null;
+  map50: number | null;
+  map5095: number | null;
+  epochs: number | null;
+  imgsz: number | null;
+  classes: number | null;
+}
+
+interface AIModelVersion {
+  id: string;
+  modelRole: string;
+  name: string;
+  versionLabel: string;
+  artifactPath: string;
+  sha256: string;
+  status: "Candidate" | "Active" | "Retired";
+  metricsSource: "CheckpointValidation" | "LockedFieldTestSet" | "OperatorDeclared";
+  datasetVersion: string | null;
+  trainedAt: string | null;
+  trainedBy: string | null;
+  metrics: AIModelMetrics | null;
+  notes: string | null;
+  createdBy: string | null;
+  createdAt: string;
+  producedResultCount: number;
+}
+
+interface AIModelActivation {
+  id: string;
+  modelRole: string;
+  fromVersionId: string | null;
+  fromVersionLabel: string | null;
+  toVersionId: string;
+  toVersionLabel: string;
+  outcome: "Succeeded" | "FailedReload";
+  reason: string;
+  errorDetail: string | null;
+  changedBy: string | null;
+  changedByName: string | null;
+  changedAt: string;
+}
+
+interface AIRuntimeHealth {
+  reachable: boolean;
+  status: string;
+  loadedModelVersion: string | null;
+  loadedArtifactSha256: string | null;
+  policyVersion: string | null;
+  errorDetail: string | null;
+}
+
+interface AIModelAuxiliaryInfo {
+  role: string;
+  artifact: string;
+  managementMode: string;
+}
+
+interface AIModelOverview {
+  versions: AIModelVersion[];
+  activations: AIModelActivation[];
+  runtimeHealth: AIRuntimeHealth;
+  auxiliaryModels: AIModelAuxiliaryInfo[];
+}
+
+interface AIModelDriftPoint {
+  weekStartUtc: string;
+  modelVersion: string;
+  sampleCount: number;
+  meanCvConfidence: number | null;
+  lowConfidenceCount: number;
+  unclearFeatureCount: number;
+}
+
+interface AIModelDriftReport {
+  windowWeeks: number;
+  generatedAtUtc: string;
+  disclaimer: string;
+  points: AIModelDriftPoint[];
+}
+
+function getStatusBadge(status: AIModelVersion["status"]) {
+  if (status === "Active") return { label: "Đang hoạt động", variant: "teal" as const };
+  if (status === "Candidate") return { label: "Ứng viên", variant: "blue" as const };
+  return { label: "Đã thay thế", variant: "neutral" as const };
+}
+
+function getMetricsSourceBadge(source: AIModelVersion["metricsSource"]) {
+  if (source === "LockedFieldTestSet") {
+    return { label: "Bộ kiểm thử thực địa khóa", variant: "teal" as const };
+  }
+  if (source === "CheckpointValidation") {
+    return {
+      label: "Validation split huấn luyện (chưa phải kiểm thử thực địa khóa)",
+      variant: "amber" as const,
+    };
+  }
+  return { label: "Tự khai báo (chưa kiểm thử thực địa khóa)", variant: "amber" as const };
+}
+
+function formatMetricDelta(candidateVal: number | null | undefined, activeVal: number | null | undefined) {
+  if (candidateVal == null) return null;
+  const baseText = formatPercent(candidateVal * 100, 1);
+  if (activeVal == null || candidateVal === activeVal) {
+    return { baseText, deltaText: null, positive: true };
+  }
+  const diff = (candidateVal - activeVal) * 100;
+  const sign = diff > 0 ? "+" : "";
+  return {
+    baseText,
+    deltaText: `${sign}${diff.toLocaleString("vi-VN", { maximumFractionDigits: 1 })}%`,
+    positive: diff >= 0,
+  };
+}
+
+export default function AIModelsManagementPage() {
+  const [overview, setOverview] = useState<AIModelOverview | null>(null);
+  const [drift, setDrift] = useState<AIModelDriftReport | null>(null);
+  const [driftWeeks, setDriftWeeks] = useState<number>(8);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
+
+  // Register Candidate Modal state
+  const [registerOpen, setRegisterOpen] = useState(false);
+  const [registerSubmitting, setRegisterSubmitting] = useState(false);
+  const [registerError, setRegisterError] = useState<string | null>(null);
+  const [regName, setRegName] = useState("accessibility_v8s");
+  const [regVersionLabel, setRegVersionLabel] = useState("");
+  const [regArtifactPath, setRegArtifactPath] = useState("yolo/");
+  const [regSha256, setRegSha256] = useState("");
+  const [regMetricsSource, setRegMetricsSource] =
+    useState<AIModelVersion["metricsSource"]>("LockedFieldTestSet");
+  const [regDatasetVersion, setRegDatasetVersion] = useState("");
+  const [regTrainedBy, setRegTrainedBy] = useState("AccessMap Team");
+  const [regPrecision, setRegPrecision] = useState("");
+  const [regRecall, setRegRecall] = useState("");
+  const [regMap50, setRegMap50] = useState("");
+  const [regMap5095, setRegMap5095] = useState("");
+  const [regNotes, setRegNotes] = useState("");
+
+  // Activate / Rollback Modal state
+  const [targetVersion, setTargetVersion] = useState<AIModelVersion | null>(null);
+  const [activateReason, setActivateReason] = useState("");
+  const [ackNonLockedMetrics, setAckNonLockedMetrics] = useState(false);
+  const [activateSubmitting, setActivateSubmitting] = useState(false);
+  const [activateError, setActivateError] = useState<string | null>(null);
+
+  const loadData = useCallback(async (weeks: number) => {
+    setLoading(true);
+    setError(null);
+    try {
+      const [overviewRes, driftRes] = await Promise.all([
+        apiRequest<AIModelOverview>("/api/v1/admin/ai-models"),
+        apiRequest<AIModelDriftReport>(`/api/v1/admin/ai-models/drift?weeks=${weeks}`),
+      ]);
+      setOverview(overviewRes.data);
+      setDrift(driftRes.data);
+    } catch (err) {
+      const msg =
+        err instanceof ApiError
+          ? `${err.message} (${err.code ?? err.status})`
+          : "Không thể tải dữ liệu quản lý mô hình AI.";
+      setError(msg);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadData(driftWeeks);
+  }, [driftWeeks, loadData]);
+
+  const activeVersion = useMemo(
+    () => overview?.versions.find((v) => v.status === "Active") ?? null,
+    [overview],
+  );
+
+  const handleRegisterSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setRegisterError(null);
+
+    const parsedMetrics: Record<string, number> = {};
+    const pairs: Array<[string, string]> = [
+      ["precision", regPrecision],
+      ["recall", regRecall],
+      ["map50", regMap50],
+      ["map50_95", regMap5095],
+    ];
+    for (const [key, raw] of pairs) {
+      if (raw.trim() !== "") {
+        const val = Number(raw);
+        if (!Number.isFinite(val) || val < 0 || val > 1) {
+          setRegisterError(`Chỉ số ${key} phải nằm trong khoảng 0 đến 1.`);
+          return;
+        }
+        parsedMetrics[key] = val;
+      }
+    }
+
+    setRegisterSubmitting(true);
+    try {
+      await apiRequest<AIModelVersion>("/api/v1/admin/ai-models", {
+        method: "POST",
+        body: {
+          modelRole: "PrimaryCV",
+          name: regName.trim(),
+          versionLabel: regVersionLabel.trim(),
+          artifactPath: regArtifactPath.trim(),
+          sha256: regSha256.trim().toLowerCase(),
+          metricsSource: regMetricsSource,
+          datasetVersion: regDatasetVersion.trim() || null,
+          trainedAt: null,
+          trainedBy: regTrainedBy.trim() || null,
+          metricsJson: Object.keys(parsedMetrics).length > 0 ? parsedMetrics : null,
+          notes: regNotes.trim() || null,
+        },
+      });
+      setRegisterOpen(false);
+      setRegVersionLabel("");
+      setRegArtifactPath("yolo/");
+      setRegSha256("");
+      setRegPrecision("");
+      setRegRecall("");
+      setRegMap50("");
+      setRegMap5095("");
+      setRegNotes("");
+      setFeedback({ ok: true, text: "Đã đăng ký phiên bản mô hình AI ứng viên." });
+      await loadData(driftWeeks);
+    } catch (err) {
+      setRegisterError(
+        err instanceof ApiError
+          ? `${err.message} (${err.code ?? err.status})`
+          : "Không thể đăng ký phiên bản mô hình AI.",
+      );
+    } finally {
+      setRegisterSubmitting(false);
+    }
+  };
+
+  const handleActivateConfirm = async () => {
+    if (!targetVersion) return;
+    const trimmed = activateReason.trim();
+    if (trimmed.length < 10) {
+      setActivateError("Vui lòng nhập lý do chuyển đổi tối thiểu 10 ký tự.");
+      return;
+    }
+
+    setActivateSubmitting(true);
+    setActivateError(null);
+    try {
+      await apiRequest<AIModelVersion>(
+        `/api/v1/admin/ai-models/${targetVersion.id}/activate`,
+        {
+          method: "POST",
+          body: { reason: trimmed },
+        },
+      );
+      const label = targetVersion.versionLabel;
+      setTargetVersion(null);
+      setActivateReason("");
+      setFeedback({
+        ok: true,
+        text: `Đã nạp nóng và kích hoạt phiên bản ${label} trên AI service.`,
+      });
+      await loadData(driftWeeks);
+    } catch (err) {
+      setActivateError(
+        err instanceof ApiError
+          ? `${err.message} (${err.code ?? err.status})`
+          : "Không thể nạp lại mô hình trên AI service. Phiên bản đang chạy được giữ nguyên.",
+      );
+      await loadData(driftWeeks);
+    } finally {
+      setActivateSubmitting(false);
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-wide text-emerald-700">
+            Hệ thống · AI Service & Model Registry
+          </p>
+          <h1 className="mt-1 text-2xl font-bold tracking-tight text-slate-950">
+            Quản lý phiên bản mô hình AI
+          </h1>
+          <p className="mt-1 max-w-3xl text-sm text-slate-600">
+            Theo dõi trạng thái runtime, so sánh chỉ số đánh giá, kích hoạt hoặc khôi phục (rollback)
+            an toàn phiên bản nhận diện chính <code className="rounded bg-slate-100 px-1">PrimaryCV</code> và xem chỉ báo trôi dữ liệu theo tuần.
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button variant="outline" onClick={() => void loadData(driftWeeks)} disabled={loading}>
+            <RefreshCw className={`size-4 ${loading ? "animate-spin" : ""}`} />
+            Làm mới
+          </Button>
+          <Button onClick={() => { setRegisterError(null); setRegisterOpen(true); }}>
+            <Plus className="size-4" />
+            Đăng ký bản ứng viên
+          </Button>
+        </div>
+      </div>
+
+      {feedback ? (
+        <div
+          className={`flex items-start gap-2.5 rounded-xl border px-4 py-3 text-sm ${
+            feedback.ok
+              ? "border-emerald-200 bg-emerald-50 text-emerald-900"
+              : "border-rose-200 bg-rose-50 text-rose-900"
+          }`}
+        >
+          {feedback.ok ? (
+            <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-emerald-700" />
+          ) : (
+            <ShieldAlert className="mt-0.5 size-4 shrink-0 text-rose-700" />
+          )}
+          <span>{feedback.text}</span>
+        </div>
+      ) : null}
+
+      {error ? (
+        <Card className="border-rose-200 bg-rose-50/70">
+          <CardContent className="flex items-center gap-3 py-4 text-sm text-rose-800">
+            <AlertTriangle className="size-5 shrink-0 text-rose-700" />
+            <span>{error}</span>
+          </CardContent>
+        </Card>
+      ) : null}
+
+      {loading && !overview ? (
+        <div className="grid gap-4 md:grid-cols-2">
+          <Skeleton className="h-44 w-full rounded-xl" />
+          <Skeleton className="h-44 w-full rounded-xl" />
+        </div>
+      ) : overview ? (
+        <>
+          {/* Runtime Health & Scope Clarification */}
+          <div className="grid gap-4 lg:grid-cols-3">
+            <Card className="lg:col-span-2">
+              <CardHeader className="pb-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <CardTitle className="flex items-center gap-2 text-base">
+                    <Activity className="size-4 text-emerald-700" />
+                    Trạng thái AI Runtime (/health/ready)
+                  </CardTitle>
+                  <Badge variant={overview.runtimeHealth.reachable ? "teal" : "red"}>
+                    {overview.runtimeHealth.reachable
+                      ? `Sẵn sàng (${overview.runtimeHealth.status})`
+                      : `Không phản hồi (${overview.runtimeHealth.status})`}
+                  </Badge>
+                </div>
+                <CardDescription>
+                  Luồng chuyển đổi nạp mô hình vào bộ nhớ AI Service trước; chỉ khi thành công mới cập nhật trạng thái Active trong cơ sở dữ liệu.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="grid gap-3 sm:grid-cols-3">
+                <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3">
+                  <p className="text-[11px] font-semibold uppercase text-slate-500">
+                    Đang nạp trên AI Service
+                  </p>
+                  <p className="mt-1 font-mono text-sm font-semibold text-slate-900">
+                    {overview.runtimeHealth.loadedModelVersion ?? activeVersion?.versionLabel ?? "—"}
+                  </p>
+                  <p className="mt-1 text-xs text-slate-500">
+                    Active DB: {activeVersion?.versionLabel ?? "—"}
+                  </p>
+                </div>
+                <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3">
+                  <p className="text-[11px] font-semibold uppercase text-slate-500">
+                    SHA-256 Artifact
+                  </p>
+                  <p className="mt-1 truncate font-mono text-xs text-slate-800" title={overview.runtimeHealth.loadedArtifactSha256 ?? activeVersion?.sha256 ?? ""}>
+                    {(overview.runtimeHealth.loadedArtifactSha256 ?? activeVersion?.sha256 ?? "—").slice(0, 18)}…
+                  </p>
+                  <p className="mt-1 text-xs text-slate-500">
+                    Policy: {overview.runtimeHealth.policyVersion ?? "—"}
+                  </p>
+                </div>
+                <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3">
+                  <p className="text-[11px] font-semibold uppercase text-slate-500">
+                    Ghi chú hiệu chuẩn
+                  </p>
+                  <p className="mt-1 text-xs leading-5 text-slate-600">
+                    {overview.runtimeHealth.errorDetail
+                      ? overview.runtimeHealth.errorDetail
+                      : "Kiểm tra lại ngưỡng tin cậy 60% / 80% sau mỗi lần đổi trọng số mô hình."}
+                  </p>
+                </div>
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader className="pb-3">
+                <CardTitle className="flex items-center gap-2 text-base">
+                  <Cpu className="size-4 text-slate-700" />
+                  Phạm vi quản lý phiên bản
+                </CardTitle>
+                <CardDescription>
+                  Chỉ <code className="rounded bg-slate-100 px-1">PrimaryCV</code> được chuyển đổi động; các bộ dò phụ giữ cố định.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-2 text-xs">
+                {overview.auxiliaryModels.map((aux) => (
+                  <div
+                    key={aux.role}
+                    className="flex items-center justify-between gap-2 rounded-lg border border-slate-200/80 bg-slate-50 px-2.5 py-2"
+                  >
+                    <div>
+                      <p className="font-semibold text-slate-800">{aux.role}</p>
+                      <p className="font-mono text-[11px] text-slate-500">{aux.artifact}</p>
+                    </div>
+                    <Badge variant="neutral">Cố định</Badge>
+                  </div>
+                ))}
+              </CardContent>
+            </Card>
+          </div>
+
+          {/* Registered Versions & Comparison */}
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base">
+                Danh sách phiên bản PrimaryCV & So sánh chỉ số
+              </CardTitle>
+              <CardDescription>
+                Phân biệt rõ nguồn chỉ số từ validation split khi huấn luyện với bộ kiểm thử thực địa khóa (locked field test set). Tệp <code className="rounded bg-slate-100 px-1">.pt</code> được đưa lên volume máy chủ qua pipeline phát hành và đối chiếu SHA-256 trước khi nạp.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              {overview.versions.length === 0 ? (
+                <EmptyState
+                  title="Chưa có phiên bản mô hình"
+                  description="Chạy migration seed hoặc đăng ký phiên bản ứng viên mới."
+                />
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full min-w-[920px] text-left text-sm">
+                    <thead>
+                      <tr className="border-b border-slate-200 text-xs font-semibold uppercase text-slate-500">
+                        <th className="py-2.5 pr-4">Phiên bản</th>
+                        <th className="py-2.5 pr-4">Trạng thái</th>
+                        <th className="py-2.5 pr-4">Nguồn chỉ số</th>
+                        <th className="py-2.5 pr-4">Precision / Recall</th>
+                        <th className="py-2.5 pr-4">mAP@50 / mAP@50-95</th>
+                        <th className="py-2.5 pr-4">Kết quả đã tạo</th>
+                        <th className="py-2.5 text-right">Thao tác</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {overview.versions.map((ver) => {
+                        const statusBadge = getStatusBadge(ver.status);
+                        const sourceBadge = getMetricsSourceBadge(ver.metricsSource);
+                        const isActive = ver.status === "Active";
+                        const prec = formatMetricDelta(ver.metrics?.precision, isActive ? null : activeVersion?.metrics?.precision);
+                        const rec = formatMetricDelta(ver.metrics?.recall, isActive ? null : activeVersion?.metrics?.recall);
+                        const map50 = formatMetricDelta(ver.metrics?.map50, isActive ? null : activeVersion?.metrics?.map50);
+                        const map5095 = formatMetricDelta(ver.metrics?.map5095, isActive ? null : activeVersion?.metrics?.map5095);
+
+                        return (
+                          <tr key={ver.id} className="align-top">
+                            <td className="py-3 pr-4">
+                              <div className="font-mono font-semibold text-slate-950">
+                                {ver.versionLabel}
+                              </div>
+                              <div className="mt-0.5 text-xs text-slate-500">
+                                {ver.name} · Dataset: {ver.datasetVersion ?? "—"}
+                              </div>
+                              <div className="mt-1 font-mono text-[11px] text-slate-500">
+                                {ver.artifactPath} · {ver.sha256.slice(0, 12)}…
+                              </div>
+                              {ver.notes ? (
+                                <p className="mt-1 max-w-xs text-xs text-slate-600">{ver.notes}</p>
+                              ) : null}
+                            </td>
+                            <td className="py-3 pr-4">
+                              <Badge variant={statusBadge.variant}>{statusBadge.label}</Badge>
+                              <div className="mt-1 text-[11px] text-slate-500">{ver.modelRole}</div>
+                            </td>
+                            <td className="py-3 pr-4">
+                              <Badge variant={sourceBadge.variant}>{sourceBadge.label}</Badge>
+                            </td>
+                            <td className="py-3 pr-4 text-xs">
+                              <div>
+                                P:{" "}
+                                <span className="font-semibold text-slate-900">
+                                  {prec ? prec.baseText : "—"}
+                                </span>
+                                {prec?.deltaText ? (
+                                  <span className={`ml-1 ${prec.positive ? "text-emerald-700" : "text-rose-700"}`}>
+                                    ({prec.deltaText})
+                                  </span>
+                                ) : null}
+                              </div>
+                              <div className="mt-1">
+                                R:{" "}
+                                <span className="font-semibold text-slate-900">
+                                  {rec ? rec.baseText : "—"}
+                                </span>
+                                {rec?.deltaText ? (
+                                  <span className={`ml-1 ${rec.positive ? "text-emerald-700" : "text-rose-700"}`}>
+                                    ({rec.deltaText})
+                                  </span>
+                                ) : null}
+                              </div>
+                            </td>
+                            <td className="py-3 pr-4 text-xs">
+                              <div>
+                                mAP@50:{" "}
+                                <span className="font-semibold text-slate-900">
+                                  {map50 ? map50.baseText : "—"}
+                                </span>
+                                {map50?.deltaText ? (
+                                  <span className={`ml-1 ${map50.positive ? "text-emerald-700" : "text-rose-700"}`}>
+                                    ({map50.deltaText})
+                                  </span>
+                                ) : null}
+                              </div>
+                              <div className="mt-1">
+                                mAP@50-95:{" "}
+                                <span className="font-semibold text-slate-900">
+                                  {map5095 ? map5095.baseText : "—"}
+                                </span>
+                                {map5095?.deltaText ? (
+                                  <span className={`ml-1 ${map5095.positive ? "text-emerald-700" : "text-rose-700"}`}>
+                                    ({map5095.deltaText})
+                                  </span>
+                                ) : null}
+                              </div>
+                            </td>
+                            <td className="py-3 pr-4 text-xs">
+                              <span className="font-semibold text-slate-900">
+                                {formatNumber(ver.producedResultCount)}
+                              </span>
+                              <span className="text-slate-500"> lượt phân tích</span>
+                              <div className="mt-1 text-[11px] text-slate-500">
+                                {formatVietnamDate(ver.createdAt)}
+                              </div>
+                            </td>
+                            <td className="py-3 text-right">
+                              {ver.status === "Active" ? (
+                                <Badge variant="teal">Đang chạy</Badge>
+                              ) : ver.status === "Candidate" ? (
+                                <Button
+                                  size="sm"
+                                  onClick={() => {
+                                    setActivateError(null);
+                                    setActivateReason("");
+                                    setAckNonLockedMetrics(false);
+                                    setTargetVersion(ver);
+                                  }}
+                                >
+                                  Kích hoạt
+                                </Button>
+                              ) : (
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={() => {
+                                    setActivateError(null);
+                                    setActivateReason("");
+                                    setAckNonLockedMetrics(false);
+                                    setTargetVersion(ver);
+                                  }}
+                                >
+                                  <RotateCcw className="size-3.5" />
+                                  Khôi phục
+                                </Button>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </CardContent>
+          </Card>
+
+          {/* Drift & Staleness Indicator + Activation Audit History */}
+          <div className="grid gap-6 xl:grid-cols-2">
+            <Card>
+              <CardHeader>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <CardTitle className="flex items-center gap-2 text-base">
+                    <TrendingUp className="size-4 text-emerald-700" />
+                    Chỉ báo độ tin cậy CV theo tuần (Drift)
+                  </CardTitle>
+                  <select
+                    value={driftWeeks}
+                    onChange={(e) => setDriftWeeks(Number(e.target.value))}
+                    className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700"
+                    aria-label="Khoảng thời gian drift"
+                  >
+                    <option value={4}>4 tuần gần nhất</option>
+                    <option value={8}>8 tuần gần nhất</option>
+                    <option value={12}>12 tuần gần nhất</option>
+                  </select>
+                </div>
+                <CardDescription>
+                  {drift?.disclaimer ??
+                    "Chỉ báo tham khảo (không phải cảnh báo thống kê tự động)."}
+                </CardDescription>
+              </CardHeader>
+              <CardContent>
+                {!drift || drift.points.length === 0 ? (
+                  <EmptyState
+                    title="Chưa có mẫu AI hoàn tất"
+                    description="Các tuần có phân tích AI hoàn tất sẽ hiển thị cùng cỡ mẫu N."
+                  />
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-xs">
+                      <thead>
+                        <tr className="border-b border-slate-200 font-semibold uppercase text-slate-500">
+                          <th className="py-2 pr-3">Tuần (UTC)</th>
+                          <th className="py-2 pr-3">Phiên bản</th>
+                          <th className="py-2 pr-3">Cỡ mẫu (N)</th>
+                          <th className="py-2 pr-3">CV TB</th>
+                          <th className="py-2 pr-3">Thấp (&lt;60%)</th>
+                          <th className="py-2">Chưa rõ</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {drift.points.map((pt) => (
+                          <tr key={`${pt.weekStartUtc}-${pt.modelVersion}`}>
+                            <td className="py-2 pr-3 font-medium text-slate-800">
+                              {formatVietnamDate(pt.weekStartUtc)}
+                            </td>
+                            <td className="py-2 pr-3 font-mono text-slate-700">
+                              {pt.modelVersion}
+                            </td>
+                            <td className="py-2 pr-3 font-semibold text-slate-950">
+                              N = {formatNumber(pt.sampleCount)}
+                            </td>
+                            <td className="py-2 pr-3">
+                              {pt.meanCvConfidence != null
+                                ? formatPercent(pt.meanCvConfidence * 100, 1)
+                                : "—"}
+                            </td>
+                            <td className="py-2 pr-3 text-amber-700">
+                              {formatNumber(pt.lowConfidenceCount)}
+                            </td>
+                            <td className="py-2 text-slate-600">
+                              {formatNumber(pt.unclearFeatureCount)}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2 text-base">
+                  <History className="size-4 text-slate-700" />
+                  Lịch sử kích hoạt & rollback (Append-only)
+                </CardTitle>
+                <CardDescription>
+                  Mọi lần kích hoạt, khôi phục hoặc nạp lỗi đều được ghi nhận bất biến trong{" "}
+                  <code className="rounded bg-slate-100 px-1">AI_MODEL_ACTIVATION</code>.
+                </CardDescription>
+              </CardHeader>
+              <CardContent>
+                {overview.activations.length === 0 ? (
+                  <EmptyState
+                    title="Chưa có lượt chuyển đổi nào"
+                    description="Lịch sử sẽ xuất hiện khi bạn kích hoạt hoặc khôi phục một phiên bản."
+                  />
+                ) : (
+                  <div className="space-y-2.5">
+                    {overview.activations.map((item) => (
+                      <div
+                        key={item.id}
+                        className="rounded-lg border border-slate-200 bg-slate-50/70 p-3 text-xs"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-1.5 font-mono font-semibold text-slate-900">
+                            <span>{item.fromVersionLabel ?? "—"}</span>
+                            <ArrowRight className="size-3.5 text-slate-400" />
+                            <span>{item.toVersionLabel}</span>
+                          </div>
+                          <Badge variant={item.outcome === "Succeeded" ? "teal" : "red"}>
+                            {item.outcome === "Succeeded" ? "Thành công" : "Nạp AI thất bại"}
+                          </Badge>
+                        </div>
+                        <p className="mt-1.5 text-slate-700">{item.reason}</p>
+                        {item.errorDetail ? (
+                          <p className="mt-1 rounded bg-rose-50 px-2 py-1 font-mono text-[11px] text-rose-700">
+                            {item.errorDetail}
+                          </p>
+                        ) : null}
+                        <p className="mt-1.5 text-[11px] text-slate-500">
+                          {item.changedByName ?? "Quản trị viên"} · {formatVietnamDateTime(item.changedAt)}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          </div>
+        </>
+      ) : null}
+
+      {/* Register Candidate Dialog */}
+      <Dialog open={registerOpen} onOpenChange={setRegisterOpen}>
+        <DialogContent className="max-w-xl">
+          <DialogTitle>Đăng ký phiên bản PrimaryCV ứng viên</DialogTitle>
+          <DialogDescription>
+            Không tải tệp <code>.pt</code> trực tiếp qua trình duyệt để tránh rủi ro PyTorch pickle. Chỉ định đường dẫn tương đối đã đặt trên volume <code>models_dir</code> kèm SHA-256 xác thực.
+          </DialogDescription>
+          <form onSubmit={(e) => void handleRegisterSubmit(e)} className="mt-4 space-y-3 text-sm">
+            {registerError ? (
+              <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800">
+                {registerError}
+              </div>
+            ) : null}
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="block text-xs font-semibold text-slate-700">
+                Tên mô hình
+                <input
+                  required
+                  value={regName}
+                  onChange={(e) => setRegName(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-normal"
+                />
+              </label>
+              <label className="block text-xs font-semibold text-slate-700">
+                Version Label (duy nhất)
+                <input
+                  required
+                  placeholder="vd: yolov8s-accessmap-v2"
+                  value={regVersionLabel}
+                  onChange={(e) => setRegVersionLabel(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-sm font-normal"
+                />
+              </label>
+            </div>
+            <label className="block text-xs font-semibold text-slate-700">
+              Đường dẫn artifact tương đối (.pt)
+              <input
+                required
+                placeholder="yolo/accessibility_v8s_v2.pt"
+                value={regArtifactPath}
+                onChange={(e) => setRegArtifactPath(e.target.value)}
+                className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-sm font-normal"
+              />
+            </label>
+            <label className="block text-xs font-semibold text-slate-700">
+              SHA-256 (64 ký tự hex)
+              <input
+                required
+                placeholder="218c2e58cef6a7d3a3204c6b7eb637d0ad9261d7757fff68a8ae760cc7534c3c"
+                value={regSha256}
+                onChange={(e) => setRegSha256(e.target.value)}
+                className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-xs font-normal"
+              />
+            </label>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="block text-xs font-semibold text-slate-700">
+                Nguồn chỉ số đánh giá
+                <select
+                  value={regMetricsSource}
+                  onChange={(e) =>
+                    setRegMetricsSource(e.target.value as AIModelVersion["metricsSource"])
+                  }
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-normal"
+                >
+                  <option value="LockedFieldTestSet">LockedFieldTestSet (Khuyến nghị)</option>
+                  <option value="CheckpointValidation">CheckpointValidation</option>
+                  <option value="OperatorDeclared">OperatorDeclared</option>
+                </select>
+              </label>
+              <label className="block text-xs font-semibold text-slate-700">
+                Phiên bản Dataset
+                <input
+                  placeholder="vd: accessmap-field-2026-12"
+                  value={regDatasetVersion}
+                  onChange={(e) => setRegDatasetVersion(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-normal"
+                />
+              </label>
+            </div>
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+              <label className="block text-xs font-semibold text-slate-700">
+                Precision
+                <input
+                  type="number"
+                  step="0.0001"
+                  min="0"
+                  max="1"
+                  value={regPrecision}
+                  onChange={(e) => setRegPrecision(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm font-normal"
+                />
+              </label>
+              <label className="block text-xs font-semibold text-slate-700">
+                Recall
+                <input
+                  type="number"
+                  step="0.0001"
+                  min="0"
+                  max="1"
+                  value={regRecall}
+                  onChange={(e) => setRegRecall(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm font-normal"
+                />
+              </label>
+              <label className="block text-xs font-semibold text-slate-700">
+                mAP@50
+                <input
+                  type="number"
+                  step="0.0001"
+                  min="0"
+                  max="1"
+                  value={regMap50}
+                  onChange={(e) => setRegMap50(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm font-normal"
+                />
+              </label>
+              <label className="block text-xs font-semibold text-slate-700">
+                mAP@50-95
+                <input
+                  type="number"
+                  step="0.0001"
+                  min="0"
+                  max="1"
+                  value={regMap5095}
+                  onChange={(e) => setRegMap5095(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm font-normal"
+                />
+              </label>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="block text-xs font-semibold text-slate-700">
+                Người / Pipeline huấn luyện
+                <input
+                  value={regTrainedBy}
+                  onChange={(e) => setRegTrainedBy(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-normal"
+                />
+              </label>
+              <label className="block text-xs font-semibold text-slate-700">
+                Ghi chú
+                <input
+                  placeholder="Bản demo hoặc mô tả thay đổi..."
+                  value={regNotes}
+                  onChange={(e) => setRegNotes(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-normal"
+                />
+              </label>
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <Button type="button" variant="outline" onClick={() => setRegisterOpen(false)}>
+                Hủy
+              </Button>
+              <Button type="submit" disabled={registerSubmitting}>
+                {registerSubmitting ? "Đang lưu..." : "Đăng ký Candidate"}
+              </Button>
+            </div>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* Activate / Rollback Confirmation Dialog */}
+      <Dialog
+        open={Boolean(targetVersion)}
+        onOpenChange={(open) => {
+          if (!open) {
+            setTargetVersion(null);
+            setAckNonLockedMetrics(false);
+          }
+        }}
+      >
+        <DialogContent>
+          <DialogTitle>
+            {targetVersion?.status === "Retired"
+              ? `Khôi phục phiên bản ${targetVersion.versionLabel}`
+              : `Kích hoạt phiên bản ${targetVersion?.versionLabel}`}
+          </DialogTitle>
+          <DialogDescription>
+            Hệ thống sẽ gọi nội bộ <code>POST /api/v1/ai/reload</code> để đối chiếu SHA-256 và nạp trọng số vào AI Service trước. Nếu nạp thất bại, phiên bản hiện tại giữ nguyên và lỗi được ghi vào bảng kiểm toán.
+          </DialogDescription>
+          <div className="mt-4 space-y-3 text-sm">
+            {targetVersion && targetVersion.metricsSource !== "LockedFieldTestSet" ? (
+              <div className="space-y-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2.5 text-xs text-rose-900">
+                <p className="font-semibold">
+                  Cảnh báo nguồn số liệu: {targetVersion.metricsSource === "OperatorDeclared"
+                    ? "Bản tự khai báo (OperatorDeclared)"
+                    : "Validation split huấn luyện (CheckpointValidation)"}
+                </p>
+                <p>
+                  Phiên bản này chưa có báo cáo vượt qua bộ kiểm thử thực địa khóa (<code>LockedFieldTestSet</code>). Chỉ nên dùng cho demo hoặc khôi phục khẩn cấp khi quản trị viên xác nhận rõ rủi ro.
+                </p>
+                <label className="flex cursor-pointer items-start gap-2 font-medium text-rose-950">
+                  <input
+                    type="checkbox"
+                    checked={ackNonLockedMetrics}
+                    onChange={(e) => setAckNonLockedMetrics(e.target.checked)}
+                    className="mt-0.5 size-4 rounded border-rose-300"
+                  />
+                  <span>Tôi xác nhận phiên bản này chưa đánh giá trên bộ test thực địa khóa và vẫn muốn chuyển đổi.</span>
+                </label>
+              </div>
+            ) : null}
+            <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+              Lưu ý: Sau khi đổi phiên bản, cần rà soát lại các ngưỡng 60% / 80% vì điểm <code>cvConfidence</code> giữa các phiên bản có thể khác hiệu chuẩn.
+            </div>
+            {activateError ? (
+              <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800">
+                {activateError}
+              </div>
+            ) : null}
+            <label className="block text-xs font-semibold text-slate-700">
+              Lý do chuyển đổi (bắt buộc, tối thiểu 10 ký tự)
+              <textarea
+                rows={3}
+                value={activateReason}
+                onChange={(e) => setActivateReason(e.target.value)}
+                placeholder="Ghi rõ lý do kích hoạt hoặc rollback để lưu nhật ký kiểm toán..."
+                className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-normal"
+              />
+            </label>
+            <div className="flex justify-end gap-2 pt-1">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => {
+                  setTargetVersion(null);
+                  setAckNonLockedMetrics(false);
+                }}
+              >
+                Hủy
+              </Button>
+              <Button
+                onClick={() => void handleActivateConfirm()}
+                disabled={
+                  activateSubmitting ||
+                  (targetVersion !== null &&
+                    targetVersion.metricsSource !== "LockedFieldTestSet" &&
+                    !ackNonLockedMetrics)
+                }
+              >
+                {activateSubmitting ? "Đang nạp & xác nhận..." : "Xác nhận chuyển đổi"}
+              </Button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}

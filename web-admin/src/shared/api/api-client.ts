@@ -286,10 +286,10 @@ function buildApiHeaders(
   return headers;
 }
 
-export async function apiRequest<T>(
+async function executeAuthorizedFetch(
   path: string,
   options: ApiRequestOptions = {},
-): Promise<ApiResponse<T>> {
+): Promise<Response> {
   const apiBaseUrl = getApiBaseUrl();
   if (!apiBaseUrl) {
     throw new ApiError(0, {
@@ -307,13 +307,11 @@ export async function apiRequest<T>(
   }
   let bearerToken = portalAuth?.accessToken;
 
-  // If no portalAuth is stored, try refreshing via HttpOnly portal cookie first
   if (!bearerToken) {
     portalAuth = await refreshPortalAuth();
     bearerToken = portalAuth?.accessToken;
   }
 
-  // Fallback to Supabase session only if portal refresh did not yield a token
   if (!bearerToken) {
     const supabase = createBrowserSupabaseClient();
     const { data } = await supabase.auth.getSession();
@@ -379,9 +377,8 @@ export async function apiRequest<T>(
     }
   }
 
-  const payload = await parsePayload(response);
-
   if (!response.ok) {
+    const payload = await parsePayload(response);
     const problem = toProblem(payload);
     if (
       response.status === 401 &&
@@ -401,8 +398,26 @@ export async function apiRequest<T>(
     throw new ApiError(response.status, problem);
   }
 
+  return response;
+}
+
+export async function apiRequest<T>(
+  path: string,
+  options: ApiRequestOptions = {},
+): Promise<ApiResponse<T>> {
+  const response = await executeAuthorizedFetch(path, options);
+  const payload = await parsePayload(response);
   return {
     data: payload as T,
     etag: response.headers.get("etag") ?? undefined,
   };
+}
+
+export async function apiRequestBlob(
+  path: string,
+  options: ApiRequestOptions = {},
+): Promise<{ blob: Blob; headers: Headers }> {
+  const response = await executeAuthorizedFetch(path, options);
+  const blob = await response.blob();
+  return { blob, headers: response.headers };
 }
