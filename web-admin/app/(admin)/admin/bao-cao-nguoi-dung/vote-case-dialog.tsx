@@ -29,7 +29,7 @@ function VoteEvidenceList({ value }: { value: VoteCase }) {
           {entry.voteComment && <p>{entry.voteComment}</p>}
           <p className="break-all">Phiếu {entry.voteId} · Người bỏ phiếu {entry.voterId}</p>
           <p className="break-all">Tiện ích {entry.featureId} · phiên bản {entry.featureVersion}</p>
-          {entry.disputeCaseId && <Link className="text-teal-800 underline" href={"/admin/tranh-chap-tiep-can/" + entry.disputeCaseId}>Xem hồ sơ xử lý mâu thuẫn</Link>}
+          {entry.disputeCaseId && <Link className="text-teal-800 underline" href={"/admin/xu-ly-mau-thuan/" + entry.disputeCaseId}>Xem hồ sơ xử lý mâu thuẫn</Link>}
           {entry.submissionId && <p className="break-all">Hồ sơ {entry.submissionId} · lần sửa {entry.submissionRevision}</p>}
         </div>
       ))}

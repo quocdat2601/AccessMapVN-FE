@@ -240,7 +240,7 @@ function DisputeTable({ items }: { items: DisputeQueueItem[] }) {
             <td className="px-4 py-4 text-xs whitespace-nowrap text-slate-600">{formatAdminDate(item.openedAt)}</td>
             <td className="px-4 py-4 text-right">
               <Link
-                href={`/admin/tranh-chap-tiep-can/${item.id}`}
+                href={`/admin/xu-ly-mau-thuan/${item.id}`}
                 className="inline-flex shrink-0 items-center whitespace-nowrap rounded-lg border border-teal-200 bg-teal-50 px-3 py-1.5 text-xs font-bold text-teal-800 transition hover:bg-teal-100"
               >
                 So sánh & Phân xử

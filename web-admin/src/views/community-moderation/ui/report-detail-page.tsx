@@ -896,7 +896,7 @@ export function ReportDetailPage({ id }: { id: string }) {
                   )}
                   {(createdDisputeId || data.linkedDisputeCaseId) && (
                     <Link
-                      href={`/admin/tranh-chap-tiep-can/${createdDisputeId || data.linkedDisputeCaseId}`}
+                      href={`/admin/xu-ly-mau-thuan/${createdDisputeId || data.linkedDisputeCaseId}`}
                       className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900 transition hover:bg-amber-100"
                     >
                       <ExternalLink className="size-3.5" /> Xem hồ sơ xử lý mâu thuẫn liên quan
@@ -1308,7 +1308,7 @@ export function ReportDetailPage({ id }: { id: string }) {
                     )}
                     {(createdDisputeId || data.linkedDisputeCaseId) && (
                       <Link
-                        href={`/admin/tranh-chap-tiep-can/${createdDisputeId || data.linkedDisputeCaseId}`}
+                        href={`/admin/xu-ly-mau-thuan/${createdDisputeId || data.linkedDisputeCaseId}`}
                         className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-amber-600 px-3 py-2 font-semibold text-white hover:bg-amber-700"
                       >
                         <ExternalLink className="size-3.5" /> Đi tới hồ sơ xử lý mâu thuẫn

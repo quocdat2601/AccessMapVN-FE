@@ -19,7 +19,7 @@ const priorities: PriorityItem[] = [
     waitingTime: "Chờ 18 giờ",
     priority: "high",
     actionLabel: "Xử lý",
-    href: "/admin/tranh-chap-tiep-can",
+    href: "/admin/xu-ly-mau-thuan",
   },
   {
     id: "ai-job-9081",

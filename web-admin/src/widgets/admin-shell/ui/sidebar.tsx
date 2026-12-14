@@ -46,7 +46,7 @@ export function Sidebar({ collapsed, mobileOpen, onCollapsedChange, onMobileClos
                       ? live && live.pendingReportsTotal > 0
                         ? String(live.pendingReportsTotal)
                         : undefined
-                      : item.href === "/admin/tranh-chap-tiep-can"
+                      : item.href === "/admin/xu-ly-mau-thuan"
                         ? live && live.pendingDisputesTotal > 0
                           ? String(live.pendingDisputesTotal)
                           : undefined

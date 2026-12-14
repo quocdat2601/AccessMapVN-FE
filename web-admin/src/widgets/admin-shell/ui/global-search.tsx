@@ -400,7 +400,7 @@ export function AdminGlobalSearch({
                     {results.disputes.map((d) => (
                       <Link
                         key={d.id}
-                        href={`/admin/tranh-chap-tiep-can/${d.id}`}
+                        href={`/admin/xu-ly-mau-thuan/${d.id}`}
                         onClick={handleSelectItem}
                         className="flex items-start justify-between gap-2 rounded-lg px-2.5 py-2 transition hover:bg-emerald-50/60"
                       >
