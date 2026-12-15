@@ -4,6 +4,7 @@ import { displayLabel } from "@/entities/community-moderation/lib/presentation";
 import { formatNumber } from "@/shared/lib/format";
 import { mediaAssessmentLabels, scopeKindLabels, submissionStatusLabels, timelineReasonLabels } from "../lib/presentation";
 import { apiRequest } from "@/shared/api/api-client";
+import { resolveAdminMediaUrlMap } from "@/shared/api/admin-media-url-resolver";
 import type { ContributionRepository } from "./contribution-repository";
 import {
   ModerationDecision,
@@ -164,17 +165,12 @@ async function normalizeSubmissionReviewDetail(raw: Record<string, unknown>): Pr
   const createdAtIso = String(raw.createdAt ?? new Date().toISOString());
   const mappedStatus = mapBackendStatus(String(raw.status ?? ""));
 
-  const evidence: ContributionEvidence[] = await Promise.all(
-    mediaIds.map(async (mediaId, idx) => {
+  const signedUrlMap = await resolveAdminMediaUrlMap(mediaIds);
+
+  const evidence: ContributionEvidence[] = mediaIds.map((mediaId, idx) => {
       const orig = originals.find((o) => String(o.mediaId) === mediaId);
       const isVideo = String(orig?.mediaType ?? "").toLowerCase() === "video";
-      let signedUrl = "";
-      try {
-        const res = await apiRequest<{ url?: string }>(`/api/v1/admin/media/${encodeURIComponent(mediaId)}/url`);
-        signedUrl = res.data?.url ?? "";
-      } catch {
-        signedUrl = "";
-      }
+      const signedUrl = signedUrlMap.get(mediaId) ?? "";
 
       const mediaVisuals = rawVisuals.filter((v) => String(v.mediaId ?? "") === mediaId);
       const visualSuggestions: VisualSuggestion[] = mediaVisuals.map((v) => {
@@ -269,8 +265,7 @@ async function normalizeSubmissionReviewDetail(raw: Record<string, unknown>): Pr
         gpsAccuracyMeters: typeof orig?.gpsAccuracyMeters === "number" ? orig.gpsAccuracyMeters : null,
         gpsFixRecordedAt: typeof orig?.gpsFixRecordedAt === "string" ? orig.gpsFixRecordedAt : null,
       };
-    }),
-  );
+    });
 
   const rawAiConfidence = typeof raw.aiConfidence === "number" ? raw.aiConfidence : null;
   const avgConf =

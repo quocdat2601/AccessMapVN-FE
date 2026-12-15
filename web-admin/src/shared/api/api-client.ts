@@ -45,6 +45,31 @@ interface ApiRequestOptions extends Omit<RequestInit, "body" | "headers"> {
   etag?: string;
   idempotencyKey?: string;
   headers?: HeadersInit;
+  noCache?: boolean;
+  skipCacheInvalidation?: boolean;
+}
+
+const GET_CACHE_TTL_MS = 20_000;
+const getResponseCache = new Map<string, { value: ApiResponse<unknown>; expiresAt: number }>();
+const inFlightGetRequests = new Map<string, Promise<ApiResponse<unknown>>>();
+
+export function invalidateApiCache(pathPrefix?: string) {
+  if (!pathPrefix) {
+    getResponseCache.clear();
+    return;
+  }
+  const normalized = normalizePath(pathPrefix);
+  for (const key of Array.from(getResponseCache.keys())) {
+    if (key.includes(normalized)) {
+      getResponseCache.delete(key);
+    }
+  }
+}
+
+function isCacheableGetPath(normalizedPath: string): boolean {
+  if (normalizedPath.includes("/auth/") || normalizedPath.includes("/csrf")) return false;
+  if (/\/media\/[^/]+\/url$/.test(normalizedPath)) return false;
+  return true;
 }
 
 const PORTAL_AUTH_STORAGE_KEY = "accessmap_admin_portal_auth";
@@ -79,6 +104,7 @@ export function setStoredPortalAuth(auth: StoredPortalAuth | null) {
     if (!auth) {
       window.localStorage.removeItem(PORTAL_AUTH_STORAGE_KEY);
       window.sessionStorage.removeItem(PORTAL_AUTH_STORAGE_KEY);
+      getResponseCache.clear();
       return;
     }
     const serialized = JSON.stringify(auth);
@@ -337,72 +363,117 @@ export async function apiRequest<T>(
     });
   }
 
-  const targetUrl = `${apiBaseUrl}${normalizePath(path)}`;
+  const normalized = normalizePath(path);
+  const method = (options.method ?? "GET").toUpperCase();
+  const targetUrl = `${apiBaseUrl}${normalized}`;
+  const canUseGetCache =
+    typeof window !== "undefined" &&
+    method === "GET" &&
+    !options.noCache &&
+    isCacheableGetPath(normalized);
+
+  if (canUseGetCache) {
+    const cached = getResponseCache.get(targetUrl);
+    if (cached && cached.expiresAt > Date.now()) {
+      return cached.value as ApiResponse<T>;
+    }
+    const existing = inFlightGetRequests.get(targetUrl);
+    if (existing) {
+      return (await existing) as ApiResponse<T>;
+    }
+  }
+
   const serializedBody =
     options.body === undefined ? undefined : JSON.stringify(options.body);
 
-  let response = await fetch(targetUrl, {
-    ...options,
-    headers: buildApiHeaders(options, bearerToken, portalAuth?.csrfToken),
-    credentials: portalAuth ? "include" : options.credentials,
-    body: serializedBody,
-    cache: "no-store",
-  });
+  const executeRequest = async (): Promise<ApiResponse<T>> => {
+    const { noCache: _noCache, skipCacheInvalidation: _skipInvalidation, ...fetchOptions } = options;
+    let response = await fetch(targetUrl, {
+      ...fetchOptions,
+      headers: buildApiHeaders(options, bearerToken!, portalAuth?.csrfToken),
+      credentials: portalAuth ? "include" : options.credentials,
+      body: serializedBody,
+      cache: "no-store",
+    });
 
-  if (response.status === 401) {
-    if (portalAuth?.accessToken) {
-      const refreshed = await refreshPortalAuth();
-      if (refreshed?.accessToken) {
-        response = await fetch(targetUrl, {
-          ...options,
-          headers: buildApiHeaders(options, refreshed.accessToken, refreshed.csrfToken),
-          credentials: "include",
-          body: serializedBody,
-          cache: "no-store",
-        });
+    if (response.status === 401) {
+      if (portalAuth?.accessToken) {
+        const refreshed = await refreshPortalAuth();
+        if (refreshed?.accessToken) {
+          response = await fetch(targetUrl, {
+            ...fetchOptions,
+            headers: buildApiHeaders(options, refreshed.accessToken, refreshed.csrfToken),
+            credentials: "include",
+            body: serializedBody,
+            cache: "no-store",
+          });
+        } else {
+          setStoredPortalAuth(null);
+        }
       } else {
-        setStoredPortalAuth(null);
-      }
-    } else {
-      const supabase = createBrowserSupabaseClient();
-      const { data: refreshed } = await supabase.auth.refreshSession();
-      if (refreshed.session?.access_token) {
-        bearerToken = refreshed.session.access_token;
-        response = await fetch(targetUrl, {
-          ...options,
-          headers: buildApiHeaders(options, bearerToken),
-          credentials: options.credentials,
-          body: serializedBody,
-          cache: "no-store",
-        });
-      }
-    }
-  }
-
-  const payload = await parsePayload(response);
-
-  if (!response.ok) {
-    const problem = toProblem(payload);
-    if (
-      response.status === 401 &&
-      typeof window !== "undefined" &&
-      !window.location.pathname.startsWith("/login")
-    ) {
-      setStoredPortalAuth(null);
-      try {
         const supabase = createBrowserSupabaseClient();
-        await supabase.auth.signOut({ scope: "local" });
-      } catch {
-        // Ignore signOut cleanup error
+        const { data: refreshed } = await supabase.auth.refreshSession();
+        if (refreshed.session?.access_token) {
+          bearerToken = refreshed.session.access_token;
+          response = await fetch(targetUrl, {
+            ...fetchOptions,
+            headers: buildApiHeaders(options, bearerToken),
+            credentials: options.credentials,
+            body: serializedBody,
+            cache: "no-store",
+          });
+        }
       }
-      const next = `${window.location.pathname}${window.location.search}`;
-      window.location.replace(`/login?reason=expired&next=${encodeURIComponent(next)}`);
     }
-    throw new ApiError(response.status, problem);
+
+    const payload = await parsePayload(response);
+
+    if (!response.ok) {
+      const problem = toProblem(payload);
+      if (
+        response.status === 401 &&
+        typeof window !== "undefined" &&
+        !window.location.pathname.startsWith("/login")
+      ) {
+        setStoredPortalAuth(null);
+        try {
+          const supabase = createBrowserSupabaseClient();
+          await supabase.auth.signOut({ scope: "local" });
+        } catch {
+          // Ignore signOut cleanup error
+        }
+        const next = `${window.location.pathname}${window.location.search}`;
+        window.location.replace(`/login?reason=expired&next=${encodeURIComponent(next)}`);
+      }
+      throw new ApiError(response.status, problem);
+    }
+
+    const result: ApiResponse<T> = {
+      data: payload as T,
+      etag: response.headers.get("etag") ?? undefined,
+    };
+
+    if (canUseGetCache) {
+      getResponseCache.set(targetUrl, {
+        value: result as ApiResponse<unknown>,
+        expiresAt: Date.now() + GET_CACHE_TTL_MS,
+      });
+    } else if (method !== "GET" && !options.skipCacheInvalidation) {
+      getResponseCache.clear();
+    }
+
+    return result;
+  };
+
+  if (canUseGetCache) {
+    const pending = executeRequest().finally(() => {
+      if (inFlightGetRequests.get(targetUrl) === pending) {
+        inFlightGetRequests.delete(targetUrl);
+      }
+    });
+    inFlightGetRequests.set(targetUrl, pending as Promise<ApiResponse<unknown>>);
+    return pending;
   }
 
-  return {
-    data: payload as T,
-    etag: response.headers.get("etag") ?? undefined,
-  };
+  return executeRequest();
 }

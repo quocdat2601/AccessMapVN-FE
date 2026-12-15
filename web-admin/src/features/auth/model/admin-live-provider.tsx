@@ -36,7 +36,7 @@ interface AdminLiveContextValue {
   markAllAsRead: () => void;
 }
 
-const POLL_INTERVAL_MS = 12_000;
+const POLL_INTERVAL_MS = 30_000;
 const MAX_NOTIFICATIONS = 15;
 const TOAST_AUTO_DISMISS_MS = 7_000;
 const READ_IDS_STORAGE_KEY = "amvn_admin_read_notifs";

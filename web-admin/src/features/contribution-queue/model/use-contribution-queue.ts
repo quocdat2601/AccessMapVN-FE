@@ -39,12 +39,6 @@ export function useContributionQueue(query: ContributionQueueQuery) {
   const refresh = useCallback(() => setRefreshTick((t) => t + 1), []);
 
   useEffect(() => {
-    const intervalId = setInterval(() => {
-      if (document.visibilityState === "visible") {
-        setRefreshTick((t) => t + 1);
-      }
-    }, 12_000);
-
     const handleNewSubmissions = () => {
       setRefreshTick((t) => t + 1);
     };
@@ -59,7 +53,6 @@ export function useContributionQueue(query: ContributionQueueQuery) {
     document.addEventListener("visibilitychange", handleVisibility);
 
     return () => {
-      clearInterval(intervalId);
       window.removeEventListener("admin:new-submissions", handleNewSubmissions);
       document.removeEventListener("visibilitychange", handleVisibility);
     };

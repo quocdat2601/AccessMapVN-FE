@@ -162,7 +162,7 @@ export function ReportDetailScreen() {
     const result = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ['images', 'videos'],
       allowsEditing: false,
-      quality: 1,
+      quality: 0.72,
       selectionLimit: 1,
     });
     if (!result.canceled && result.assets && result.assets.length > 0) {

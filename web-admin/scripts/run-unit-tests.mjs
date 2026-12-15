@@ -190,8 +190,8 @@ async function runDisputePageRenderTests() {
     const icon = () => React.createElement('span');
     export const ArrowLeft = icon, Camera = icon, Check = icon, CheckCircle2 = icon, ChevronDown = icon,
       ChevronUp = icon, Clock3 = icon, Copy = icon, ExternalLink = icon, Eye = icon,
-      EyeOff = icon, FileCheck2 = icon, MapPin = icon, Maximize2 = icon, MessageSquare = icon, Scale = icon,
-      ShieldCheck = icon, Video = icon, X = icon;
+      EyeOff = icon, FileCheck2 = icon, MapPin = icon, Maximize2 = icon, MessageSquare = icon, RotateCcw = icon,
+      RotateCw = icon, Scale = icon, ShieldCheck = icon, Video = icon, X = icon, ZoomIn = icon, ZoomOut = icon;
   `);
   const entitiesStub = moduleUrl(`
     export const disputeDecisionLabels = {}, disputeStatusLabels = {}, featureLabels = {},
@@ -467,7 +467,10 @@ async function runDisputeCandidateTests() {
   try {
     const { communityModerationRepository: repository } = await importTsModule(
       'src/entities/community-moderation/api/community-moderation-repository.ts',
-      { '@/shared/api/api-client': stub },
+      {
+        '@/shared/api/api-client': stub,
+        '@/shared/api/admin-media-url-resolver': 'data:text/javascript;base64,' + Buffer.from('export async function resolveAdminMediaUrlMap() { return new Map(); }').toString('base64'),
+      },
     );
     fixture.reply = { data: {
       items: [{
@@ -584,6 +587,7 @@ async function runClaimAssessmentApprovalTests() {
             return { data: detail, etag: '"review-token"' };
           }
         `),
+        '@/shared/api/admin-media-url-resolver': dataModule('export async function resolveAdminMediaUrlMap() { return new Map(); }'),
       },
     );
     await repository.getById(detail.id);

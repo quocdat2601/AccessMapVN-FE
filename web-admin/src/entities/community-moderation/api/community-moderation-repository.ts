@@ -2,6 +2,7 @@
 
 import type { CaseResolution } from "./wf04";
 import { apiRequest, type ApiResponse } from "@/shared/api/api-client";
+import { resolveAdminMediaUrlMap } from "@/shared/api/admin-media-url-resolver";
 import type {
   AdminQueueQuery,
   AdminQueueResponse,
@@ -288,12 +289,14 @@ async function resolveAdminMediaUrls(
   signal?: AbortSignal,
 ) {
   if (!items) return null;
-  return Promise.all(
-    items.map(async (item) => {
-      const url = await resolveAdminMediaUrlWithRetry(item.mediaId, signal);
-      return url ? { ...item, url } : item;
-    }),
+  const urlMap = await resolveAdminMediaUrlMap(
+    items.filter((item) => !item.url && item.mediaId).map((item) => item.mediaId),
+    signal,
   );
+  return items.map((item) => {
+    const url = item.url || urlMap.get(item.mediaId);
+    return url ? { ...item, url } : item;
+  });
 }
 
 function normalizeDisputeDetail(raw: unknown): DisputeDetail {
@@ -416,35 +419,37 @@ export const communityModerationRepository = {
       { signal },
     );
     const normalized = normalizeDisputeDetail(response.data);
-    const [baselineMedia, submissionMedia] = await Promise.all([
-      resolveAdminMediaUrls(normalized.baselineMedia, signal),
-      resolveAdminMediaUrls(normalized.submissionMedia, signal),
-    ]);
-    const votesWithMedia = await Promise.all(
-      normalized.votes.map(async (vote) => {
-        const mediaIds = vote.evidenceMediaIds ?? [];
-        if (!mediaIds.length) return vote;
-        const results = await Promise.allSettled(
-            mediaIds.map(async (mediaId) => {
-              const res = await apiRequest<{ url: string }>(
-                `/api/v1/admin/media/${encodeURIComponent(mediaId)}/url`,
-                { signal },
-              );
-              if (!res.data?.url) throw new Error("Không thể tải đường dẫn minh chứng bình chọn.");
-              return res.data.url;
-            }),
-          );
-        if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
-        const urls = results.map((result) => result.status === "fulfilled" ? result.value : "");
-        return {
-          ...vote,
-          evidenceMediaUrls: urls,
-          mediaLoadError: results.some((result) => result.status === "rejected")
-            ? "Không thể tải một số tệp minh chứng bình chọn."
-            : undefined,
-        };
-      }),
-    );
+    const allDisputeMediaIds = [
+      ...(normalized.baselineMedia ?? []).filter((m) => !m.url).map((m) => m.mediaId),
+      ...(normalized.submissionMedia ?? []).filter((m) => !m.url).map((m) => m.mediaId),
+      ...normalized.votes.flatMap((v) => v.evidenceMediaIds ?? []),
+    ];
+    const disputeUrlMap = await resolveAdminMediaUrlMap(allDisputeMediaIds, signal);
+    if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
+    const baselineMedia = normalized.baselineMedia
+      ? normalized.baselineMedia.map((item) => {
+          const url = item.url || disputeUrlMap.get(item.mediaId);
+          return url ? { ...item, url } : item;
+        })
+      : null;
+    const submissionMedia = normalized.submissionMedia
+      ? normalized.submissionMedia.map((item) => {
+          const url = item.url || disputeUrlMap.get(item.mediaId);
+          return url ? { ...item, url } : item;
+        })
+      : null;
+    const votesWithMedia = normalized.votes.map((vote) => {
+      const mediaIds = vote.evidenceMediaIds ?? [];
+      if (!mediaIds.length) return vote;
+      const urls = mediaIds.map((mediaId) => disputeUrlMap.get(mediaId) ?? "");
+      return {
+        ...vote,
+        evidenceMediaUrls: urls,
+        mediaLoadError: urls.some((u) => !u)
+          ? "Không thể tải một số tệp minh chứng bình chọn."
+          : undefined,
+      };
+    });
     return {
       ...response,
       data: {
@@ -544,25 +549,22 @@ export const communityModerationRepository = {
       { signal },
     );
     const normalized = normalizeReportDetail(response.data);
-    const resolveMediaUrl = (mediaId: string) =>
-      resolveAdminMediaUrlWithRetry(mediaId, signal);
-    const [evidenceWithUrls, currentMediaWithUrls] = await Promise.all([
-      Promise.all(
-        normalized.evidence.map(async (ev) => {
-          const firstId = ev.mediaIds?.[0];
-          if (!firstId || ev.mediaUrl) return ev;
-          const url = await resolveMediaUrl(firstId);
-          return url ? { ...ev, mediaUrl: url } : ev;
-        }),
-      ),
-      Promise.all(
-        (normalized.currentMedia ?? []).map(async (m) => {
-          if (m.url || !m.mediaId) return m;
-          const url = await resolveMediaUrl(m.mediaId);
-          return url ? { ...m, url } : m;
-        }),
-      ),
-    ]);
+    const reportMediaIds = [
+      ...normalized.evidence.map((ev) => (!ev.mediaUrl ? ev.mediaIds?.[0] : undefined)).filter((id): id is string => Boolean(id)),
+      ...(normalized.currentMedia ?? []).map((m) => (!m.url ? m.mediaId : undefined)).filter((id): id is string => Boolean(id)),
+    ];
+    const reportUrlMap = await resolveAdminMediaUrlMap(reportMediaIds, signal);
+    const evidenceWithUrls = normalized.evidence.map((ev) => {
+      const firstId = ev.mediaIds?.[0];
+      if (!firstId || ev.mediaUrl) return ev;
+      const url = reportUrlMap.get(firstId);
+      return url ? { ...ev, mediaUrl: url } : ev;
+    });
+    const currentMediaWithUrls = (normalized.currentMedia ?? []).map((m) => {
+      if (m.url || !m.mediaId) return m;
+      const url = reportUrlMap.get(m.mediaId);
+      return url ? { ...m, url } : m;
+    });
     return {
       ...response,
       data: {

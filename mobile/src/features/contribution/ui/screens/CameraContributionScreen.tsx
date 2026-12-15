@@ -595,7 +595,7 @@ function ActiveCameraContributionScreen() {
     setMessage(null);
     try {
       const photo = await cameraRef.current.takePictureAsync({
-        quality: 0.9,
+        quality: 0.72,
         skipProcessing: false,
         base64: true,
         exif: true,
