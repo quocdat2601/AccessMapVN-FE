@@ -174,7 +174,7 @@ export function useNearbyPlaces(
           if (!isMountedRef.current) return;
           const chunk = toHydrate.slice(i, i + BATCH_SIZE);
           const settled = await Promise.allSettled(
-            chunk.map((item) => fetchPublicPlaceById(item.id))
+            chunk.map((item) => fetchPublicPlaceById(item.id, { useCache: true }))
           );
           if (!isMountedRef.current) return;
 

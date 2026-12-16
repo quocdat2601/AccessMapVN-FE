@@ -701,9 +701,12 @@ export function invalidateLocationDetailCache(id?: string): void {
   locationDetailCache.delete(id);
 }
 
-export async function fetchPublicPlaceById(id: string): Promise<PlaceDto | null> {
+export async function fetchPublicPlaceById(
+  id: string,
+  options?: { useCache?: boolean },
+): Promise<PlaceDto | null> {
   try {
-    const raw = await fetchRawLocationDetail(id);
+    const raw = await fetchRawLocationDetail(id, options);
     if (!raw || !(raw.locationId ?? raw.id)) throw new Error('Invalid location detail response');
     return mapPlaceDto(raw);
   } catch (error) {
@@ -765,7 +768,7 @@ export async function fetchPlaceById(id: string): Promise<PlaceDto | null> {
   try {
     let p: any = null;
     try {
-      p = await fetchRawLocationDetail(id);
+      p = await fetchRawLocationDetail(id, { useCache: true });
     } catch (err) {
       if (err instanceof ApiError && (err.status === 429 || err.status === 408 || err.status === 0)) {
         return null;
@@ -1163,7 +1166,7 @@ function formatApprovedFeatureTitle(featureType?: string): string {
 export async function fetchPlaceEvidence(placeId: string): Promise<PlaceEvidenceDto[]> {
   let detailError: unknown = null;
   try {
-    const detail = await fetchRawLocationDetail(placeId);
+    const detail = await fetchRawLocationDetail(placeId, { useCache: true });
     if (detail && Array.isArray(detail.features)) {
       const evidenceList: PlaceEvidenceDto[] = [];
       for (const feat of detail.features) {

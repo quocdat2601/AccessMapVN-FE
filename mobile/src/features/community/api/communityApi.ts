@@ -46,7 +46,7 @@ export async function resolveLocationScopeId(
   if (!lookup) {
     lookup = (async () => {
       try {
-        const detail = (await fetchRawLocationDetail(locationId)) as {
+        const detail = (await fetchRawLocationDetail(locationId, { useCache: true })) as {
           scopes?: Array<{ scopeId?: string }>;
           features?: Array<{ featureType?: string; scopeId?: string }>;
         } | null;

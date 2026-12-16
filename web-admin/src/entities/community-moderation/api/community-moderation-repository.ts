@@ -252,38 +252,6 @@ function normalizeMediaList(list: unknown) {
     : null;
 }
 
-async function resolveAdminMediaUrlWithRetry(
-  mediaId: string,
-  signal?: AbortSignal,
-): Promise<string> {
-  const retryDelays = [350, 800];
-  for (let attempt = 0; attempt <= retryDelays.length; attempt++) {
-    if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
-    try {
-      const { data } = await apiRequest<{ url?: string }>(
-        `/api/v1/admin/media/${encodeURIComponent(mediaId)}/url`,
-        { signal },
-      );
-      if (data?.url) return data.url;
-    } catch (error) {
-      if (signal?.aborted || (error instanceof DOMException && error.name === "AbortError")) {
-        throw error;
-      }
-      if (attempt >= retryDelays.length) return "";
-    }
-    if (attempt < retryDelays.length) {
-      await new Promise<void>((resolve) => {
-        const timer = setTimeout(resolve, retryDelays[attempt]);
-        signal?.addEventListener("abort", () => {
-          clearTimeout(timer);
-          resolve();
-        }, { once: true });
-      });
-    }
-  }
-  return "";
-}
-
 async function resolveAdminMediaUrls(
   items: { mediaId: string; mediaType: string; url?: string }[] | null | undefined,
   signal?: AbortSignal,

@@ -104,7 +104,7 @@ export function useDisputeDetail(id: string) {
     document.addEventListener("visibilitychange", handleVisibility);
     const timer = setInterval(() => {
       if (document.visibilityState === "visible") silentReload();
-    }, 15_000);
+    }, 30_000);
     return () => {
       document.removeEventListener("visibilitychange", handleVisibility);
       clearInterval(timer);

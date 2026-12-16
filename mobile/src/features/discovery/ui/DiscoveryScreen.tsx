@@ -1,5 +1,5 @@
 import { ContributionHistorySheet } from '@/entities/contribution/ui/ContributionHistorySheet';
-import { fetchPlaceById, fetchPublicPlaceById, mergePlaceMetadata, unifiedSearch, type GeocodeResult, type PlaceDto } from '@/entities/place';
+import { fetchPlaceById, fetchPublicPlaceById, invalidateLocationDetailCache, mergePlaceMetadata, unifiedSearch, type GeocodeResult, type PlaceDto } from '@/entities/place';
 import { getValidMapCoordinates } from '@/entities/place/lib/mapCoordinates';
 import { S901_CENTER } from '@/entities/place/model/mockS901Places';
 import { useAccessibility, type MobilityPreset } from '@/features/accessibility';
@@ -182,6 +182,7 @@ export function DiscoveryScreen({
     const unsubSync = subscribeLiveSync((event) => {
       if (event.scope === 'location' && event.sourceId && event.eventType === 'LifecycleUpdated') {
         const id = event.sourceId;
+        invalidateLocationDetailCache(id);
         const request = (lifecycleRequests.current.get(id) ?? 0) + 1;
         lifecycleRequests.current.set(id, request);
         void fetchPublicPlaceById(id).then((place) => {
@@ -196,9 +197,11 @@ export function DiscoveryScreen({
           refresh(true);
         });
       } else if (event.scope === 'map' || event.scope === 'all') {
+        invalidateLocationDetailCache();
         setVisibilityError(false);
         refresh(true);
       } else if (event.scope === 'location') {
+        invalidateLocationDetailCache(event.sourceId);
         refresh();
       }
     });

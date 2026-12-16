@@ -6,6 +6,7 @@ export {
   fetchPlaceById,
   fetchPublicPlaceById,
   fetchRawLocationDetail,
+  invalidateLocationDetailCache,
   fetchPlaceEvidence,
   fetchPlaceSurroundings,
   reverseGeocode,

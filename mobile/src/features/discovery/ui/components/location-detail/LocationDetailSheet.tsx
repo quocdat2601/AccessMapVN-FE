@@ -30,6 +30,7 @@ import {
   fetchPublicPlaceById,
   fetchPlaceEvidence,
   fetchPlaceSurroundings,
+  invalidateLocationDetailCache,
   mergePlaceMetadata,
   type DiscoveryMatchingLabel,
   type PlaceSurroundingsDto,
@@ -376,11 +377,13 @@ export function LocationDetailSheet({
           (!event.sourceId || event.sourceId === place.id))
       ) {
         bumpRefresh();
+        invalidateLocationDetailCache(place.id);
       }
     });
     const appStateSub = AppState.addEventListener('change', (nextState) => {
       if (nextState === 'active') {
         bumpRefresh();
+        invalidateLocationDetailCache(place.id);
       }
     });
 
