@@ -1,10 +1,11 @@
 import React, { useEffect, useState } from 'react';
-import { Image, Platform, StatusBar, StyleSheet, TouchableOpacity, View } from 'react-native';
+import { Platform, StatusBar, StyleSheet, TouchableOpacity, View } from 'react-native';
 import { Text } from '@/shared/ui/AppText';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { branding } from '@/shared/config/branding';
+import { BrandLogo } from '@/shared/ui/BrandLogo';
 import { Colors } from '@/shared/theme';
 import { useAuth } from '@/features/auth';
 import {
@@ -67,13 +68,7 @@ export function HeaderBar({ onNotificationPress, onProfilePress }: HeaderBarProp
       <View style={styles.contentRow}>
         <View style={styles.leftSection}>
           {/* Reuse the same replaceable brand asset shown on Intro and Login. */}
-          <View style={styles.logoBadge}>
-            <Image
-              accessibilityIgnoresInvertColors
-              source={branding.logo}
-              style={styles.logoImage}
-            />
-          </View>
+          <BrandLogo size={38} />
 
           {/* Brand Titles */}
           <View style={styles.titleContainer}>
@@ -143,25 +138,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
-  },
-  logoBadge: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    backgroundColor: Colors.primaryUltraLight,
-    alignItems: 'center',
-    justifyContent: 'center',
-    overflow: 'hidden',
-    shadowColor: Colors.shadowDark,
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.16,
-    shadowRadius: 4,
-    elevation: 3,
-  },
-  logoImage: {
-    height: 48,
-    resizeMode: 'contain',
-    width: 48,
   },
   titleContainer: {
     justifyContent: 'center',

@@ -9,17 +9,19 @@ import {
   View,
 } from 'react-native';
 import { AnimatedAppText, Text } from '@/shared/ui/AppText';
-import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { branding } from '@/shared/config/branding';
+import { BrandLogo } from '@/shared/ui/BrandLogo';
 import { useAuth } from '@/features/auth';
 
 const ILLUSTRATION = require('@/assets/branding/introillustration.png');
-// Native pixel size of the illustration; overlay effects are placed in this coordinate space.
+// Native pixel dimensions of introillustration.png; opaque artwork spans y=77..418 (390x342).
 const ILLUSTRATION_WIDTH = 390;
 const ILLUSTRATION_HEIGHT = 497;
+const ART_CROP_TOP = 77;
+const ART_VISIBLE_HEIGHT = 342;
 
 const INTRO_DURATION = 3_600;
 const EXIT_DURATION = 380;
@@ -27,31 +29,33 @@ const CALM_EASING = Easing.bezier(0.22, 1, 0.36, 1);
 
 const COLORS = {
   surface: '#FFFFFF',
-  panel: '#F7FCFA', // Matches the illustration's own backdrop so the image blends seamlessly.
+  panel: '#F6FDFA',
+  panelBorder: '#DDF0E9',
+  logoBg: '#0C756E',
   accent: '#1FAF7F',
-  accentSoft: '#BFE6D9',
   dotIdle: '#BFDCD7',
   title: '#0B4A50',
+  body: '#475569',
 };
 
-// Twinkling accents placed around the illustration (in illustration pixels).
+// Twinkling accents placed within the 390x342 visible artwork bounds (original y offset by -ART_CROP_TOP).
 const SPARKLES = [
-  { x: 52, y: 118, size: 9, delay: 0 },
-  { x: 344, y: 104, size: 7, delay: 450 },
-  { x: 360, y: 300, size: 10, delay: 900 },
-  { x: 30, y: 262, size: 6, delay: 1_300 },
-  { x: 204, y: 92, size: 6, delay: 650 },
+  { x: 52, y: 118 - ART_CROP_TOP, size: 9, delay: 0 },
+  { x: 344, y: 104 - ART_CROP_TOP, size: 7, delay: 450 },
+  { x: 356, y: 300 - ART_CROP_TOP, size: 10, delay: 900 },
+  { x: 32, y: 262 - ART_CROP_TOP, size: 6, delay: 1_300 },
+  { x: 204, y: 98 - ART_CROP_TOP, size: 6, delay: 650 },
 ];
 
-// Map pin base inside the illustration, used for the ground ripple.
-const PIN_BASE = { x: 255, y: 290 };
+// Map pin base inside the cropped 390x342 illustration, used for the ground ripple.
+const PIN_BASE = { x: 255, y: 290 - ART_CROP_TOP };
 
 const brandPrefix = branding.appName.replace(/VN$/, '');
 const brandSuffix = branding.appName.endsWith('VN') ? 'VN' : '';
 
 export default function IntroScreen() {
   const router = useRouter();
-  const { isLoading, session } = useAuth();
+  const { isLoading } = useAuth();
   const hasNavigated = useRef(false);
   const [isIntroDone, setIntroDone] = useState(false);
   const [stage, setStage] = useState({ width: 0, height: 0 });
@@ -62,7 +66,6 @@ export default function IntroScreen() {
   const brandOpacity = useRef(new Animated.Value(0)).current;
   const brandTranslateY = useRef(new Animated.Value(-10)).current;
   const panelOpacity = useRef(new Animated.Value(0)).current;
-  const haloScale = useRef(new Animated.Value(0.6)).current;
   const artOpacity = useRef(new Animated.Value(0)).current;
   const artScale = useRef(new Animated.Value(0.9)).current;
   const artTranslateY = useRef(new Animated.Value(28)).current;
@@ -111,7 +114,7 @@ export default function IntroScreen() {
 
       if (reduceMotion) {
         // Show the final composition immediately and keep the full reading time.
-        [logoScale, brandOpacity, panelOpacity, haloScale, artOpacity, artScale].forEach((v) =>
+        [logoScale, brandOpacity, panelOpacity, artOpacity, artScale].forEach((v) =>
           v.setValue(1),
         );
         [titleOpacity, bodyOpacity, dotsOpacity].forEach((v) => v.setValue(1));
@@ -140,10 +143,7 @@ export default function IntroScreen() {
         // Illustration stage.
         Animated.sequence([
           Animated.delay(200),
-          Animated.parallel([
-            timing(panelOpacity, 1, 700, Easing.out(Easing.quad)),
-            timing(haloScale, 1, 1_100),
-          ]),
+          timing(panelOpacity, 1, 700, Easing.out(Easing.quad)),
         ]),
         Animated.sequence([
           Animated.delay(350),
@@ -160,14 +160,14 @@ export default function IntroScreen() {
         ]),
         // Copy, staggered.
         Animated.sequence([
-          Animated.delay(950),
-          Animated.parallel([timing(titleOpacity, 1, 650), timing(titleTranslateY, 0, 650)]),
+          Animated.delay(650),
+          Animated.parallel([timing(titleOpacity, 1, 600), timing(titleTranslateY, 0, 600)]),
         ]),
         Animated.sequence([
-          Animated.delay(1_100),
-          Animated.parallel([timing(bodyOpacity, 1, 650), timing(bodyTranslateY, 0, 650)]),
+          Animated.delay(780),
+          Animated.parallel([timing(bodyOpacity, 1, 600), timing(bodyTranslateY, 0, 600)]),
         ]),
-        Animated.sequence([Animated.delay(1_250), timing(dotsOpacity, 1, 400)]),
+        Animated.sequence([Animated.delay(900), timing(dotsOpacity, 1, 400)]),
       ]);
       run(entrance);
 
@@ -226,11 +226,11 @@ export default function IntroScreen() {
       // Dots double as a progress indicator across the intro's lifetime.
       run(
         Animated.sequence([
-          Animated.delay(1_300),
+          Animated.delay(950),
           timing(dotProgress, 1, 600, Easing.inOut(Easing.cubic), false),
           Animated.delay(450),
           timing(dotProgress, 2, 600, Easing.inOut(Easing.cubic), false),
-          Animated.delay(INTRO_DURATION - 1_300 - 600 - 450 - 600),
+          Animated.delay(INTRO_DURATION - 950 - 600 - 450 - 600),
         ]),
         () => setIntroDone(true),
       );
@@ -281,9 +281,14 @@ export default function IntroScreen() {
     setStage({ width, height });
   };
 
-  // Fit the illustration inside the stage while keeping its aspect ratio.
-  const artWidth = Math.min(stage.width, (stage.height * ILLUSTRATION_WIDTH) / ILLUSTRATION_HEIGHT);
-  const artHeight = (artWidth * ILLUSTRATION_HEIGHT) / ILLUSTRATION_WIDTH;
+  // Fit the cropped 390x342 artwork inside the stage with clean horizontal padding.
+  const availableWidth = Math.max(0, Math.min(stage.width - 36, 360));
+  const availableHeight = Math.max(0, stage.height - 16);
+  const artWidth = Math.min(
+    availableWidth,
+    (availableHeight * ILLUSTRATION_WIDTH) / ART_VISIBLE_HEIGHT,
+  );
+  const artHeight = (artWidth * ART_VISIBLE_HEIGHT) / ILLUSTRATION_WIDTH;
   const unit = artWidth / ILLUSTRATION_WIDTH;
 
   const logoSpin = logoRotate.interpolate({ inputRange: [-1, 0], outputRange: ['-20deg', '0deg'] });
@@ -317,16 +322,9 @@ export default function IntroScreen() {
                   ]}
                 />
                 <Animated.View
-                  style={[
-                    styles.logoBadge,
-                    { transform: [{ scale: logoScale }, { rotate: logoSpin }] },
-                  ]}
+                  style={{ transform: [{ scale: logoScale }, { rotate: logoSpin }] }}
                 >
-                  <Image
-                    source={branding.logo}
-                    style={styles.logoImage}
-                    resizeMode="contain"
-                  />
+                  <BrandLogo size={44} />
                 </Animated.View>
               </View>
               <AnimatedAppText
@@ -352,23 +350,28 @@ export default function IntroScreen() {
 
           {/* Illustration stage */}
           <Animated.View style={[styles.stage, { opacity: panelOpacity }]} onLayout={onStageLayout}>
-            <Animated.View
-              pointerEvents="none"
-              style={[styles.halo, { transform: [{ scale: haloScale }] }]}
-            />
             {artWidth > 0 ? (
               <Animated.View
-                style={{
-                  height: artHeight,
-                  width: artWidth,
-                  opacity: artOpacity,
-                  transform: [{ translateY: artTranslateY }, { translateY: floatY }, { scale: artScale }],
-                }}
+                style={[
+                  styles.artFrame,
+                  {
+                    height: artHeight,
+                    width: artWidth,
+                    opacity: artOpacity,
+                    transform: [{ translateY: artTranslateY }, { translateY: floatY }, { scale: artScale }],
+                  },
+                ]}
               >
                 <Image
                   accessibilityLabel="Người dùng xe lăn tra cứu các địa điểm thân thiện trên bản đồ"
                   source={ILLUSTRATION}
-                  style={styles.illustration}
+                  style={{
+                    height: ILLUSTRATION_HEIGHT * unit,
+                    left: 0,
+                    position: 'absolute',
+                    top: -ART_CROP_TOP * unit,
+                    width: artWidth,
+                  }}
                 />
 
                 <Animated.View
@@ -423,6 +426,7 @@ export default function IntroScreen() {
           {/* Copy */}
           <View style={styles.copy}>
             <AnimatedAppText
+              maxFontSizeMultiplier={1.25}
               style={[
                 styles.title,
                 { opacity: titleOpacity, transform: [{ translateY: titleTranslateY }] },
@@ -431,6 +435,7 @@ export default function IntroScreen() {
               Khám phá những địa điểm{'\n'}thân thiện với bạn
             </AnimatedAppText>
             <AnimatedAppText
+              maxFontSizeMultiplier={1.25}
               style={[
                 styles.body,
                 { opacity: bodyOpacity, transform: [{ translateY: bodyTranslateY }] },
@@ -495,34 +500,16 @@ const styles = StyleSheet.create({
   },
   logoWrap: {
     alignItems: 'center',
-    height: 40,
+    height: 44,
     justifyContent: 'center',
     marginRight: 10,
-    width: 40,
+    width: 44,
   },
   logoPulse: {
     backgroundColor: COLORS.accent,
-    borderRadius: 20,
-    height: 40,
+    borderRadius: 14,
+    height: 44,
     position: 'absolute',
-    width: 40,
-  },
-  logoBadge: {
-    alignItems: 'center',
-    backgroundColor: 'transparent',
-    borderRadius: 12,
-    height: 44,
-    justifyContent: 'center',
-    overflow: 'hidden',
-    shadowColor: branding.colors.primaryDark,
-    shadowOffset: { height: 3, width: 0 },
-    shadowOpacity: 0.2,
-    shadowRadius: 6,
-    width: 44,
-    elevation: 3,
-  },
-  logoImage: {
-    height: 44,
     width: 44,
   },
   brandName: {
@@ -541,22 +528,22 @@ const styles = StyleSheet.create({
   },
   stage: {
     alignItems: 'center',
-    backgroundColor: COLORS.panel,
+    backgroundColor: COLORS.surface,
     flex: 1,
     justifyContent: 'center',
+    paddingVertical: 6,
+  },
+  artFrame: {
+    backgroundColor: COLORS.panel,
+    borderColor: COLORS.panelBorder,
+    borderRadius: 28,
+    borderWidth: 1,
+    elevation: 4,
     overflow: 'hidden',
-  },
-  halo: {
-    aspectRatio: 1,
-    backgroundColor: '#EAF6F1',
-    borderRadius: 999,
-    position: 'absolute',
-    width: '115%',
-  },
-  illustration: {
-    height: '100%',
-    resizeMode: 'contain',
-    width: '100%',
+    shadowColor: branding.colors.primaryDark,
+    shadowOffset: { height: 8, width: 0 },
+    shadowOpacity: 0.08,
+    shadowRadius: 18,
   },
   ripple: {
     backgroundColor: 'rgba(31, 175, 127, 0.18)',
@@ -571,23 +558,23 @@ const styles = StyleSheet.create({
   },
   copy: {
     alignItems: 'center',
-    paddingBottom: 28,
-    paddingHorizontal: 28,
-    paddingTop: 22,
+    paddingBottom: 24,
+    paddingHorizontal: 20,
+    paddingTop: 20,
   },
   title: {
     color: COLORS.title,
-    fontSize: 24,
+    fontSize: 22,
     fontWeight: '800',
-    letterSpacing: -0.4,
-    lineHeight: 32,
+    letterSpacing: -0.3,
+    lineHeight: 30,
     textAlign: 'center',
   },
   body: {
-    color: branding.colors.mutedText,
-    fontSize: 15,
-    lineHeight: 22,
-    marginTop: 12,
+    color: COLORS.body,
+    fontSize: 14.5,
+    lineHeight: 21,
+    marginTop: 10,
     textAlign: 'center',
   },
   dots: {

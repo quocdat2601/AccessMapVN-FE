@@ -24,6 +24,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useAccessibility } from '@/features/accessibility';
 import { branding } from '@/shared/config/branding';
+import { BrandLogo } from '@/shared/ui/BrandLogo';
 import { useToast } from '@/shared/ui/ToastProvider';
 import {
   evaluatePasswordStrength,
@@ -1034,13 +1035,11 @@ export default function LoginScreen() {
                 {!(mode === 'signUp' && regStep === 'otp') && mode !== 'forgotPassword' && (
                   <>
                     <View style={styles.brandSection}>
-                      <View style={styles.logoFrame}>
-                        <Image
-                          accessibilityLabel={`${branding.appName}, ứng dụng bản đồ tiếp cận`}
-                          source={branding.logo}
-                          style={styles.logo}
-                        />
-                      </View>
+                      <BrandLogo
+                        size={64}
+                        style={{ marginBottom: 12 }}
+                        accessibilityLabel={`${branding.appName}, ứng dụng bản đồ tiếp cận`}
+                      />
                       <Text style={styles.appName}>{branding.appName}</Text>
                       <Text style={styles.supportingText}>
                         {mode === 'signIn'
@@ -2136,27 +2135,6 @@ const styles = StyleSheet.create({
   brandSection: {
     alignItems: 'center',
     marginBottom: 18,
-  },
-  logoFrame: {
-    alignItems: 'center',
-    backgroundColor: '#FFFFFF',
-    borderColor: '#E2E8F0',
-    borderRadius: 24,
-    borderWidth: 1,
-    elevation: 3,
-    height: 68,
-    justifyContent: 'center',
-    marginBottom: 10,
-    shadowColor: '#004E58',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.12,
-    shadowRadius: 10,
-    width: 68,
-  },
-  logo: {
-    height: 44,
-    resizeMode: 'contain',
-    width: 44,
   },
   appName: {
     color: '#004E58',
