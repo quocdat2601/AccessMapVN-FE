@@ -132,6 +132,11 @@ export interface ContributionEvidence {
   aiFindings: EvidenceAiFinding[];
   visualSuggestions?: VisualSuggestion[];
   revision?: number;
+  mediaSource?: string | null;
+  captureLatitude?: number | null;
+  captureLongitude?: number | null;
+  gpsAccuracyMeters?: number | null;
+  gpsFixRecordedAt?: string | null;
 }
 
 export interface ContributionRevisionSummary {

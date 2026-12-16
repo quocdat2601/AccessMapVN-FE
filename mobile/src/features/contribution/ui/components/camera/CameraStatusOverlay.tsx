@@ -8,11 +8,18 @@ import { styles } from './CameraStatusOverlay.styles';
 interface CameraStatusOverlayProps {
   currentAddress?: string | null;
   gps?: GpsSnapshot | null;
+  contributorName?: string | null;
+  locationName?: string | null;
 }
 
 const DAY_NAMES = ['Chủ Nhật', 'Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sáu', 'Thứ Bảy'];
 
-export function CameraStatusOverlay({ currentAddress, gps }: CameraStatusOverlayProps) {
+export function CameraStatusOverlay({
+  currentAddress,
+  gps,
+  contributorName,
+  locationName,
+}: CameraStatusOverlayProps) {
   const [now, setNow] = useState(() => new Date());
 
   useEffect(() => {
@@ -22,9 +29,11 @@ export function CameraStatusOverlay({ currentAddress, gps }: CameraStatusOverlay
 
   const hours = now.getHours().toString().padStart(2, '0');
   const minutes = now.getMinutes().toString().padStart(2, '0');
-  const timeStr = `${hours}:${minutes}`;
+  const seconds = now.getSeconds().toString().padStart(2, '0');
+  const timeStr = `${hours}:${minutes}:${seconds}`;
   const dayStr = DAY_NAMES[now.getDay()];
   const dateStr = `${now.getDate().toString().padStart(2, '0')} Tháng ${(now.getMonth() + 1).toString().padStart(2, '0')}, ${now.getFullYear()}`;
+  const metaParts = [contributorName?.trim(), locationName?.trim()].filter(Boolean);
 
   return (
     <View style={StyleSheet.absoluteFill} pointerEvents="none">
@@ -61,6 +70,12 @@ export function CameraStatusOverlay({ currentAddress, gps }: CameraStatusOverlay
             {currentAddress || 'Đang lấy địa chỉ thực tế…'}
           </Text>
         </View>
+
+        {metaParts.length > 0 ? (
+          <Text style={styles.watermarkContributorText} numberOfLines={1}>
+            {metaParts.join(' · ')}
+          </Text>
+        ) : null}
 
         {gps ? (
           <Text style={styles.watermarkGpsText}>

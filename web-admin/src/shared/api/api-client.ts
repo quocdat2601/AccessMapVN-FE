@@ -45,6 +45,32 @@ interface ApiRequestOptions extends Omit<RequestInit, "body" | "headers"> {
   etag?: string;
   idempotencyKey?: string;
   headers?: HeadersInit;
+  noCache?: boolean;
+  skipCacheInvalidation?: boolean;
+}
+
+const GET_CACHE_TTL_MS = 20_000;
+const getResponseCache = new Map<string, { value: ApiResponse<unknown>; expiresAt: number }>();
+const inFlightGetRequests = new Map<string, Promise<ApiResponse<unknown>>>();
+
+export function invalidateApiCache(pathPrefix?: string) {
+  if (!pathPrefix) {
+    getResponseCache.clear();
+    return;
+  }
+  const normalized = normalizePath(pathPrefix);
+  for (const key of Array.from(getResponseCache.keys())) {
+    if (key.includes(normalized)) {
+      getResponseCache.delete(key);
+    }
+  }
+}
+
+function isCacheableGetPath(normalizedPath: string): boolean {
+  if (normalizedPath.includes("/auth/") || normalizedPath.includes("/csrf")) return false;
+  if (/\/media\/[^/]+\/url$/.test(normalizedPath)) return false;
+  if (normalizedPath.includes("/ai-models/health")) return false;
+  return true;
 }
 
 const PORTAL_AUTH_STORAGE_KEY = "accessmap_admin_portal_auth";
@@ -79,6 +105,7 @@ export function setStoredPortalAuth(auth: StoredPortalAuth | null) {
     if (!auth) {
       window.localStorage.removeItem(PORTAL_AUTH_STORAGE_KEY);
       window.sessionStorage.removeItem(PORTAL_AUTH_STORAGE_KEY);
+      getResponseCache.clear();
       return;
     }
     const serialized = JSON.stringify(auth);
@@ -335,12 +362,15 @@ async function executeAuthorizedFetch(
     });
   }
 
-  const targetUrl = `${apiBaseUrl}${normalizePath(path)}`;
+  const normalized = normalizePath(path);
+  const method = (options.method ?? "GET").toUpperCase();
+  const targetUrl = `${apiBaseUrl}${normalized}`;
   const serializedBody =
     options.body === undefined ? undefined : JSON.stringify(options.body);
+  const { noCache: _noCache, skipCacheInvalidation: _skipInvalidation, ...fetchOptions } = options;
 
   let response = await fetch(targetUrl, {
-    ...options,
+    ...fetchOptions,
     headers: buildApiHeaders(options, bearerToken, portalAuth?.csrfToken),
     credentials: portalAuth ? "include" : options.credentials,
     body: serializedBody,
@@ -352,7 +382,7 @@ async function executeAuthorizedFetch(
       const refreshed = await refreshPortalAuth();
       if (refreshed?.accessToken) {
         response = await fetch(targetUrl, {
-          ...options,
+          ...fetchOptions,
           headers: buildApiHeaders(options, refreshed.accessToken, refreshed.csrfToken),
           credentials: "include",
           body: serializedBody,
@@ -367,7 +397,7 @@ async function executeAuthorizedFetch(
       if (refreshed.session?.access_token) {
         bearerToken = refreshed.session.access_token;
         response = await fetch(targetUrl, {
-          ...options,
+          ...fetchOptions,
           headers: buildApiHeaders(options, bearerToken),
           credentials: options.credentials,
           body: serializedBody,
@@ -398,6 +428,10 @@ async function executeAuthorizedFetch(
     throw new ApiError(response.status, problem);
   }
 
+  if (method !== "GET" && !options.skipCacheInvalidation) {
+    getResponseCache.clear();
+  }
+
   return response;
 }
 
@@ -405,12 +439,57 @@ export async function apiRequest<T>(
   path: string,
   options: ApiRequestOptions = {},
 ): Promise<ApiResponse<T>> {
-  const response = await executeAuthorizedFetch(path, options);
-  const payload = await parsePayload(response);
-  return {
-    data: payload as T,
-    etag: response.headers.get("etag") ?? undefined,
+  const apiBaseUrl = getApiBaseUrl();
+  const normalized = normalizePath(path);
+  const method = (options.method ?? "GET").toUpperCase();
+  const targetUrl = apiBaseUrl ? `${apiBaseUrl}${normalized}` : normalized;
+  const canUseGetCache =
+    Boolean(apiBaseUrl) &&
+    typeof window !== "undefined" &&
+    method === "GET" &&
+    !options.noCache &&
+    isCacheableGetPath(normalized);
+
+  if (canUseGetCache) {
+    const cached = getResponseCache.get(targetUrl);
+    if (cached && cached.expiresAt > Date.now()) {
+      return cached.value as ApiResponse<T>;
+    }
+    const existing = inFlightGetRequests.get(targetUrl);
+    if (existing) {
+      return (await existing) as ApiResponse<T>;
+    }
+  }
+
+  const executeRequest = async (): Promise<ApiResponse<T>> => {
+    const response = await executeAuthorizedFetch(path, options);
+    const payload = await parsePayload(response);
+    const result: ApiResponse<T> = {
+      data: payload as T,
+      etag: response.headers.get("etag") ?? undefined,
+    };
+
+    if (canUseGetCache) {
+      getResponseCache.set(targetUrl, {
+        value: result as ApiResponse<unknown>,
+        expiresAt: Date.now() + GET_CACHE_TTL_MS,
+      });
+    }
+
+    return result;
   };
+
+  if (canUseGetCache) {
+    const pending = executeRequest().finally(() => {
+      if (inFlightGetRequests.get(targetUrl) === pending) {
+        inFlightGetRequests.delete(targetUrl);
+      }
+    });
+    inFlightGetRequests.set(targetUrl, pending as Promise<ApiResponse<unknown>>);
+    return pending;
+  }
+
+  return executeRequest();
 }
 
 export async function apiRequestBlob(

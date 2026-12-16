@@ -380,6 +380,31 @@ export interface CommentModerationPolicy {
   autoHideCommentReportCount: number;
 }
 
+export interface ReputationPolicyConfig {
+  initialStanding: number;
+  normalStandingMin: number;
+  limitedStandingMin: number;
+  publicationStandingDelta: number;
+  validNovelFactualReportStandingDelta: number;
+  attributableFalseSubmissionPenalty: number;
+  fabricationPenalty: number;
+  maliciousReportPenalty: number;
+  commentSpamPenalty: number;
+  commentHarassmentPenalty: number;
+  commentPrivacyThreatPenalty: number;
+  manipulationPenalty: number;
+  newLocationReputationPoints: number;
+  enrichmentReputationPoints: number;
+  validNovelFactualReportReputationPoints: number;
+  normalSubmissionLimit: number;
+  limitedSubmissionLimit: number;
+  restrictedSubmissionLimit: number;
+  normalReportLimit: number;
+  limitedReportLimit: number;
+  restrictedReportLimit: number;
+  holdReviewDeadlineHours: number;
+}
+
 export interface AdminUserModerationCase {
   id: string;
   caseType: "CensoredProfanityComment" | "RepeatedlyReportedUser" | "ReporterSpamAbuse" | "CommentReported" | string;

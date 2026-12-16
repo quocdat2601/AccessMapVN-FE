@@ -42,6 +42,71 @@ export interface Leaderboard {
   entries: LeaderboardEntry[];
 }
 
+export interface ReputationPolicySummary {
+  initialStanding: number;
+  normalStandingMin: number;
+  limitedStandingMin: number;
+  publicationStandingDelta: number;
+  validNovelFactualReportStandingDelta: number;
+  attributableFalseSubmissionPenalty: number;
+  fabricationPenalty: number;
+  maliciousReportPenalty: number;
+  commentSpamPenalty: number;
+  commentHarassmentPenalty: number;
+  commentPrivacyThreatPenalty: number;
+  manipulationPenalty: number;
+  newLocationReputationPoints: number;
+  enrichmentReputationPoints: number;
+  validNovelFactualReportReputationPoints: number;
+  normalSubmissionLimit: number;
+  limitedSubmissionLimit: number;
+  restrictedSubmissionLimit: number;
+  normalReportLimit: number;
+  limitedReportLimit: number;
+  restrictedReportLimit: number;
+  holdReviewDeadlineHours: number;
+}
+
+export const DEFAULT_REPUTATION_POLICY_SUMMARY: ReputationPolicySummary = {
+  initialStanding: 50,
+  normalStandingMin: 50,
+  limitedStandingMin: 30,
+  publicationStandingDelta: 2,
+  validNovelFactualReportStandingDelta: 1,
+  attributableFalseSubmissionPenalty: 5,
+  fabricationPenalty: 15,
+  maliciousReportPenalty: 8,
+  commentSpamPenalty: 5,
+  commentHarassmentPenalty: 8,
+  commentPrivacyThreatPenalty: 15,
+  manipulationPenalty: 15,
+  newLocationReputationPoints: 5,
+  enrichmentReputationPoints: 2,
+  validNovelFactualReportReputationPoints: 1,
+  normalSubmissionLimit: 10,
+  limitedSubmissionLimit: 3,
+  restrictedSubmissionLimit: 1,
+  normalReportLimit: 10,
+  limitedReportLimit: 3,
+  restrictedReportLimit: 1,
+  holdReviewDeadlineHours: 72,
+};
+
+export async function getReputationPolicySummary(signal?: AbortSignal): Promise<ReputationPolicySummary> {
+  try {
+    const data = await apiClient.get<ReputationPolicySummary>('/api/v1/reputation/policy-summary', {
+      auth: 'none',
+      signal,
+    });
+    if (data && typeof data.normalStandingMin === 'number' && typeof data.limitedStandingMin === 'number') {
+      return data;
+    }
+  } catch {
+    // Fallback cleanly to default policy summary if offline
+  }
+  return DEFAULT_REPUTATION_POLICY_SUMMARY;
+}
+
 async function sessionStamp(): Promise<string | undefined> {
   const tokens = await getStoredBackendTokens();
   return tokens?.sessionId || tokens?.accessToken;

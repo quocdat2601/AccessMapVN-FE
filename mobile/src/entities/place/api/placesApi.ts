@@ -689,7 +689,17 @@ export async function fetchPlacesInBBox(
   return Array.from(deduped.values());
 }
 
+const LOCATION_DETAIL_CACHE_TTL_MS = 25_000;
 const inFlightDetailRequests = new Map<string, Promise<any>>();
+const locationDetailCache = new Map<string, { data: any; expiresAt: number }>();
+
+export function invalidateLocationDetailCache(id?: string): void {
+  if (!id) {
+    locationDetailCache.clear();
+    return;
+  }
+  locationDetailCache.delete(id);
+}
 
 export async function fetchPublicPlaceById(id: string): Promise<PlaceDto | null> {
   try {
@@ -702,12 +712,45 @@ export async function fetchPublicPlaceById(id: string): Promise<PlaceDto | null>
   }
 }
 
-export function fetchRawLocationDetail(id: string): Promise<any> {
+export function getCachedLocationDetail(id: string): any | null {
+  const cached = locationDetailCache.get(id);
+  if (!cached) return null;
+  if (cached.expiresAt <= Date.now()) {
+    locationDetailCache.delete(id);
+    return null;
+  }
+  return cached.data;
+}
+
+export function fetchRawLocationDetail(
+  id: string,
+  options?: { useCache?: boolean },
+): Promise<any> {
+  if (options?.useCache) {
+    const cached = getCachedLocationDetail(id);
+    if (cached) return Promise.resolve(cached);
+  }
+
   const existing = inFlightDetailRequests.get(id);
   if (existing) return existing;
 
   const pending = apiClient
     .get<any>(`/api/v1/locations/${encodeURIComponent(id)}`, { auth: 'none' })
+    .then((data) => {
+      if (data && (data.locationId ?? data.id)) {
+        locationDetailCache.set(id, {
+          data,
+          expiresAt: Date.now() + LOCATION_DETAIL_CACHE_TTL_MS,
+        });
+      }
+      return data;
+    })
+    .catch((err) => {
+      if (err instanceof ApiError && err.status === 404) {
+        locationDetailCache.delete(id);
+      }
+      throw err;
+    })
     .finally(() => {
       if (inFlightDetailRequests.get(id) === pending) {
         inFlightDetailRequests.delete(id);

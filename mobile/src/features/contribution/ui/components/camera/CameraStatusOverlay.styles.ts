@@ -94,6 +94,12 @@ export const styles = StyleSheet.create({
     fontWeight: '600',
     color: '#ffffff',
   },
+  watermarkContributorText: {
+    fontSize: 10,
+    fontWeight: '600',
+    color: '#fde68a',
+    marginTop: 2,
+  },
   watermarkGpsText: {
     fontSize: 9.5,
     fontWeight: '500',

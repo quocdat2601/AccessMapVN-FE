@@ -36,7 +36,7 @@ interface AdminLiveContextValue {
   markAllAsRead: () => void;
 }
 
-const POLL_INTERVAL_MS = 12_000;
+const POLL_INTERVAL_MS = 30_000;
 const MAX_NOTIFICATIONS = 15;
 const TOAST_AUTO_DISMISS_MS = 7_000;
 const READ_IDS_STORAGE_KEY = "amvn_admin_read_notifs";
@@ -119,9 +119,9 @@ function toDisputeNotificationItem(item: DisputeQueueItem, isNewArrival: boolean
     id: `disp-${item.id}`,
     kind: "dispute",
     submissionId: item.id,
-    title: isNewArrival ? `Tranh chấp mới: ${placeName}` : `Tranh chấp mở: ${placeName}`,
+    title: isNewArrival ? `Mâu thuẫn mới: ${placeName}` : `Mâu thuẫn đang mở: ${placeName}`,
     description: `${featureLabel} · ${statusLabel}`,
-    href: `/admin/tranh-chap-tiep-can/${item.id}`,
+    href: `/admin/xu-ly-mau-thuan/${item.id}`,
     createdAt: item.openedAt || new Date().toISOString(),
     read: !isNewArrival,
     isNewArrival,

@@ -2,7 +2,7 @@
 
 import Image from "next/image";
 import { useCallback, useEffect, useState } from "react";
-import { AlertTriangle, Bot, Camera, CheckCircle2, ChevronLeft, ChevronRight, Expand, Layers, MapPinCheck, Play, ScanSearch, ShieldCheck, ZoomIn, ZoomOut } from "lucide-react";
+import { AlertTriangle, Bot, Camera, CheckCircle2, ChevronLeft, ChevronRight, Expand, Layers, MapPinCheck, Play, RotateCcw, RotateCw, ScanSearch, ShieldCheck, ZoomIn, ZoomOut } from "lucide-react";
 import type { ContributionEvidence, ContributionRevisionSummary, UserClaim, VisualSuggestion } from "@/entities/contribution";
 import { getApiBaseUrl } from "@/shared/config/runtime";
 import { Badge } from "@/shared/ui/badge";
@@ -178,7 +178,9 @@ function MediaStage({
   showBBoxes,
   activeBBoxes,
   maxHeightClass,
-  zoomed,
+  zoomLevel = 1,
+  rotation = 0,
+  pan = { x: 0, y: 0 },
   onMeasure,
   onMediaError,
   onRetry,
@@ -194,7 +196,9 @@ function MediaStage({
   showBBoxes: boolean;
   activeBBoxes: VisualSuggestion[];
   maxHeightClass: string;
-  zoomed?: boolean;
+  zoomLevel?: number;
+  rotation?: number;
+  pan?: { x: number; y: number };
   onMeasure: (w: number, h: number) => void;
   onMediaError: () => void;
   onRetry: () => void;
@@ -212,10 +216,10 @@ function MediaStage({
 
   return (
     <div
-      className={cn(
-        "relative inline-flex max-h-full max-w-full items-center justify-center transition-transform duration-300",
-        zoomed && "scale-125",
-      )}
+      style={{
+        transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoomLevel}) rotate(${rotation}deg)`,
+      }}
+      className="relative inline-flex max-h-full max-w-full items-center justify-center transition-transform duration-200 select-none"
     >
       {showRealVideo && videoStreamUrl ? (
         <video
@@ -300,8 +304,34 @@ export function EvidenceViewer({
 }) {
   const [revisionFilter, setRevisionFilter] = useState<number | "all">("all");
   const [activeId, setActiveId] = useState(evidence[0]?.id);
-  const [zoomed, setZoomed] = useState(false);
+  const [zoomIdx, setZoomIdx] = useState(0);
+  const [rotation, setRotation] = useState(0);
+  const [pan, setPan] = useState({ x: 0, y: 0 });
+  const [dragging, setDragging] = useState(false);
+  const [dragOrigin, setDragOrigin] = useState({ x: 0, y: 0 });
   const [fullscreen, setFullscreen] = useState(false);
+
+  const zoomSteps = [1, 1.5, 2, 3];
+  const zoomLevel = zoomSteps[zoomIdx] ?? 1;
+
+  const resetView = useCallback(() => {
+    setZoomIdx(0);
+    setRotation(0);
+    setPan({ x: 0, y: 0 });
+    setDragging(false);
+  }, []);
+
+  const zoomIn = useCallback(() => {
+    setZoomIdx((i) => Math.min(zoomSteps.length - 1, i + 1));
+  }, [zoomSteps.length]);
+
+  const zoomOut = useCallback(() => {
+    setZoomIdx((i) => {
+      const next = Math.max(0, i - 1);
+      if (next === 0) setPan({ x: 0, y: 0 });
+      return next;
+    });
+  }, []);
   const [showBBoxes, setShowBBoxes] = useState(true);
   const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
   const [failedPosters, setFailedPosters] = useState<Record<string, boolean>>({});
@@ -327,19 +357,23 @@ export function EvidenceViewer({
   const activeIndex = Math.max(0, displayEvidence.findIndex((item) => item.id === activeId));
   const active = displayEvidence[activeIndex] ?? displayEvidence[0];
 
+  useEffect(() => {
+    resetView();
+  }, [active?.id, resetView]);
+
   const goPrev = useCallback(() => {
     if (displayEvidence.length <= 1) return;
     const prevIdx = (activeIndex - 1 + displayEvidence.length) % displayEvidence.length;
     setActiveId(displayEvidence[prevIdx].id);
-    setZoomed(false);
-  }, [activeIndex, displayEvidence]);
+    resetView();
+  }, [activeIndex, displayEvidence, resetView]);
 
   const goNext = useCallback(() => {
     if (displayEvidence.length <= 1) return;
     const nextIdx = (activeIndex + 1) % displayEvidence.length;
     setActiveId(displayEvidence[nextIdx].id);
-    setZoomed(false);
-  }, [activeIndex, displayEvidence]);
+    resetView();
+  }, [activeIndex, displayEvidence, resetView]);
 
   useEffect(() => {
     if (displayEvidence.length <= 1) return;
@@ -444,10 +478,27 @@ export function EvidenceViewer({
               {activeBBoxes.length}
             </span>
           </Button>
-          <Button variant="outline" size="icon" onClick={() => setZoomed((value) => !value)} aria-label={zoomed ? "Thu nhỏ" : "Phóng to"}>
-            {zoomed ? <ZoomOut className="size-4" /> : <ZoomIn className="size-4" />}
+          <Button variant="outline" size="icon" onClick={() => setRotation((r) => (r + 270) % 360)} aria-label="Xoay trái 90 độ" title="Xoay trái 90°">
+            <RotateCcw className="size-4" />
           </Button>
-          <Button variant="outline" size="icon" onClick={() => setFullscreen(true)} aria-label="Xem toàn màn hình">
+          <Button variant="outline" size="icon" onClick={() => setRotation((r) => (r + 90) % 360)} aria-label="Xoay phải 90 độ" title="Xoay phải 90°">
+            <RotateCw className="size-4" />
+          </Button>
+          <Button variant="outline" size="icon" onClick={zoomOut} disabled={zoomIdx === 0} aria-label="Thu nhỏ" title="Thu nhỏ">
+            <ZoomOut className="size-4" />
+          </Button>
+          <span className="min-w-[40px] text-center text-xs font-semibold text-slate-600">
+            {Math.round(zoomLevel * 100)}%
+          </span>
+          <Button variant="outline" size="icon" onClick={zoomIn} disabled={zoomIdx === zoomSteps.length - 1} aria-label="Phóng to" title="Phóng to">
+            <ZoomIn className="size-4" />
+          </Button>
+          {(zoomIdx > 0 || rotation !== 0) && (
+            <Button variant="outline" size="sm" onClick={resetView} className="h-8 px-2 text-xs">
+              Đặt lại
+            </Button>
+          )}
+          <Button variant="outline" size="icon" onClick={() => setFullscreen(true)} aria-label="Xem toàn màn hình" title="Xem toàn màn hình">
             <Expand className="size-4" />
           </Button>
         </div>
@@ -464,7 +515,7 @@ export function EvidenceViewer({
               type="button"
               onClick={() => {
                 setRevisionFilter("all");
-                setZoomed(false);
+                resetView();
               }}
               className={cn(
                 "rounded-full px-2.5 py-1 text-[11px] font-semibold transition",
@@ -486,7 +537,7 @@ export function EvidenceViewer({
                     setRevisionFilter(rev);
                     const firstInRev = evidence.find((e) => (e.revision ?? currentRevision ?? 1) === rev);
                     if (firstInRev) setActiveId(firstInRev.id);
-                    setZoomed(false);
+                    resetView();
                   }}
                   className={cn(
                     "rounded-full px-2.5 py-1 text-[11px] font-semibold transition",
@@ -520,7 +571,21 @@ export function EvidenceViewer({
       <div className="p-3 sm:p-4">
         {/* Main media stage with exact natural-aspect wrapper */}
         <div className="overflow-hidden rounded-xl bg-slate-950">
-          <div className="relative flex min-h-[320px] max-h-[460px] xl:max-h-[500px] w-full items-center justify-center overflow-hidden">
+          <div
+            onMouseDown={(e) => {
+              if (zoomLevel <= 1) return;
+              setDragging(true);
+              setDragOrigin({ x: e.clientX - pan.x, y: e.clientY - pan.y });
+            }}
+            onMouseMove={(e) => {
+              if (!dragging || zoomLevel <= 1) return;
+              setPan({ x: e.clientX - dragOrigin.x, y: e.clientY - dragOrigin.y });
+            }}
+            onMouseUp={() => setDragging(false)}
+            onMouseLeave={() => setDragging(false)}
+            style={{ cursor: zoomLevel > 1 ? (dragging ? "grabbing" : "grab") : undefined }}
+            className="relative flex min-h-[320px] max-h-[460px] xl:max-h-[500px] w-full items-center justify-center overflow-hidden"
+          >
             {displayEvidence.length > 1 && (
               <>
                 <span className="pointer-events-none absolute left-3 top-3 z-20 rounded-full bg-slate-950/75 px-2.5 py-1 text-[11px] font-semibold text-white backdrop-blur-sm">
@@ -556,7 +621,9 @@ export function EvidenceViewer({
               showBBoxes={showBBoxes}
               activeBBoxes={activeBBoxes}
               maxHeightClass="max-h-[460px] xl:max-h-[500px]"
-              zoomed={zoomed}
+              zoomLevel={zoomLevel}
+              rotation={rotation}
+              pan={pan}
               onMeasure={(w, h) => setImgDims((prev) => ({ ...prev, [active.id]: { w, h } }))}
               onMediaError={() => setFailedImages((prev) => ({ ...prev, [active.id]: true }))}
               onRetry={() => handleRetryMedia(active.id)}
@@ -628,7 +695,7 @@ export function EvidenceViewer({
                 key={item.id}
                 onClick={() => {
                   setActiveId(item.id);
-                  setZoomed(false);
+                  resetView();
                 }}
                 role="button"
                 tabIndex={0}
@@ -636,7 +703,7 @@ export function EvidenceViewer({
                   if (e.key === "Enter" || e.key === " ") {
                     e.preventDefault();
                     setActiveId(item.id);
-                    setZoomed(false);
+                    resetView();
                   }
                 }}
                 className={cn(
@@ -753,6 +820,56 @@ export function EvidenceViewer({
               </span>}
             </div>
 
+            {/* Synchronized Audit Metadata Box */}
+            <div className="mt-2.5 rounded-md border border-slate-200 bg-white p-2 text-[11px] text-slate-600">
+              <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                Thông tin xác thực minh chứng (Metadata)
+              </p>
+              <dl className="mt-1.5 grid grid-cols-1 gap-x-3 gap-y-1 sm:grid-cols-2">
+                <div>
+                  <dt className="inline text-slate-400">Mã MC: </dt>
+                  <dd className="inline font-mono font-semibold text-slate-800">#{active.id.slice(0, 8)}</dd>
+                </div>
+                <div>
+                  <dt className="inline text-slate-400">Nguồn ảnh: </dt>
+                  <dd className="inline font-semibold text-slate-800">
+                    {active.mediaSource?.toLowerCase().includes("camera")
+                      ? "Camera ứng dụng"
+                      : active.mediaSource?.toLowerCase().includes("gallery")
+                        ? "Thư viện"
+                        : active.mediaSource || "Chưa rõ"}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="inline text-slate-400">Chụp lúc: </dt>
+                  <dd className="inline font-medium text-slate-800">
+                    {new Date(active.assessmentObservedAt || active.capturedAt).toLocaleString("vi-VN", {
+                      timeZone: "Asia/Ho_Chi_Minh",
+                    })}
+                  </dd>
+                </div>
+                {active.captureLatitude != null && active.captureLongitude != null && (
+                  <div>
+                    <dt className="inline text-slate-400">GPS: </dt>
+                    <dd className="inline font-mono text-[10px] font-medium text-slate-800">
+                      {active.captureLatitude.toFixed(5)}, {active.captureLongitude.toFixed(5)}
+                      {active.gpsAccuracyMeters != null ? ` (±${Math.round(active.gpsAccuracyMeters)}m)` : ""}
+                    </dd>
+                  </div>
+                )}
+                {active.gpsFixRecordedAt && (
+                  <div className="sm:col-span-2">
+                    <dt className="inline text-slate-400">GPS fix lúc: </dt>
+                    <dd className="inline font-medium text-slate-700">
+                      {new Date(active.gpsFixRecordedAt).toLocaleString("vi-VN", {
+                        timeZone: "Asia/Ho_Chi_Minh",
+                      })}
+                    </dd>
+                  </div>
+                )}
+              </dl>
+            </div>
+
             {/* Contributor User Claims */}
             {userClaims && userClaims.length > 0 && (
               <div className="mt-3 border-t border-slate-200 pt-2">
@@ -822,11 +939,56 @@ export function EvidenceViewer({
       {/* Fullscreen Dialog */}
       <Dialog open={fullscreen} onOpenChange={setFullscreen}>
         <DialogContent className="max-w-6xl bg-slate-950 p-3 text-white">
-          <DialogTitle className="text-white">{active.title}</DialogTitle>
-          <DialogDescription className="text-slate-300">
-            Minh chứng gốc · {active.device} {displayResolution && `· ${displayResolution}`} {activeBBoxes.length > 0 && `· ${activeBBoxes.length} khung nhận diện`}
-          </DialogDescription>
-          <div className="relative mt-4 flex h-[72vh] w-full items-center justify-center overflow-hidden rounded-xl bg-slate-950">
+          <div className="flex flex-wrap items-center justify-between gap-2 pr-8">
+            <div>
+              <DialogTitle className="text-white">{active.title}</DialogTitle>
+              <DialogDescription className="text-slate-300">
+                Minh chứng gốc · {active.device} {displayResolution && `· ${displayResolution}`} {activeBBoxes.length > 0 && `· ${activeBBoxes.length} khung nhận diện`}
+              </DialogDescription>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <Button type="button" variant="outline" size="icon" onClick={() => setRotation((r) => (r + 270) % 360)} className="border-slate-700 bg-slate-900 text-white hover:bg-slate-800" aria-label="Xoay trái 90 độ">
+                <RotateCcw className="size-4" />
+              </Button>
+              <Button type="button" variant="outline" size="icon" onClick={() => setRotation((r) => (r + 90) % 360)} className="border-slate-700 bg-slate-900 text-white hover:bg-slate-800" aria-label="Xoay phải 90 độ">
+                <RotateCw className="size-4" />
+              </Button>
+              <Button type="button" variant="outline" size="icon" onClick={zoomOut} disabled={zoomIdx === 0} className="border-slate-700 bg-slate-900 text-white hover:bg-slate-800" aria-label="Thu nhỏ">
+                <ZoomOut className="size-4" />
+              </Button>
+              <span className="min-w-[44px] text-center text-xs font-semibold text-slate-200">
+                {Math.round(zoomLevel * 100)}%
+              </span>
+              <Button type="button" variant="outline" size="icon" onClick={zoomIn} disabled={zoomIdx === zoomSteps.length - 1} className="border-slate-700 bg-slate-900 text-white hover:bg-slate-800" aria-label="Phóng to">
+                <ZoomIn className="size-4" />
+              </Button>
+              {(zoomIdx > 0 || rotation !== 0) && (
+                <Button type="button" variant="outline" size="sm" onClick={resetView} className="border-slate-700 bg-slate-900 text-xs text-white hover:bg-slate-800">
+                  Đặt lại
+                </Button>
+              )}
+            </div>
+          </div>
+          <div
+            onWheel={(e) => {
+              e.preventDefault();
+              if (e.deltaY < 0) zoomIn();
+              else zoomOut();
+            }}
+            onMouseDown={(e) => {
+              if (zoomLevel <= 1) return;
+              setDragging(true);
+              setDragOrigin({ x: e.clientX - pan.x, y: e.clientY - pan.y });
+            }}
+            onMouseMove={(e) => {
+              if (!dragging || zoomLevel <= 1) return;
+              setPan({ x: e.clientX - dragOrigin.x, y: e.clientY - dragOrigin.y });
+            }}
+            onMouseUp={() => setDragging(false)}
+            onMouseLeave={() => setDragging(false)}
+            style={{ cursor: zoomLevel > 1 ? (dragging ? "grabbing" : "grab") : undefined }}
+            className="relative mt-4 flex h-[72vh] w-full items-center justify-center overflow-hidden rounded-xl bg-slate-950"
+          >
             {displayEvidence.length > 1 && (
               <>
                 <span className="pointer-events-none absolute left-3 top-3 z-20 rounded-full bg-slate-900/80 px-2.5 py-1 text-xs font-semibold text-white">
@@ -862,6 +1024,9 @@ export function EvidenceViewer({
               showBBoxes={showBBoxes}
               activeBBoxes={activeBBoxes}
               maxHeightClass="max-h-[72vh]"
+              zoomLevel={zoomLevel}
+              rotation={rotation}
+              pan={pan}
               onMeasure={(w, h) => setImgDims((prev) => ({ ...prev, [active.id]: { w, h } }))}
               onMediaError={() => setFailedImages((prev) => ({ ...prev, [active.id]: true }))}
               onRetry={() => handleRetryMedia(active.id)}

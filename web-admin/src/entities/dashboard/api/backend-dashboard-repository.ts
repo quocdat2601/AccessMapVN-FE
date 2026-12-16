@@ -11,10 +11,10 @@ function normalizeWorklistHref(href?: string, type?: string): string {
   const repMatch = raw.match(/\/api\/v1\/admin\/reports\/([0-9a-fA-F-]{36})/);
   if (repMatch?.[1]) return `/admin/bao-cao-sai-lech`;
   const dispMatch = raw.match(/\/api\/v1\/admin\/community-disputes\/([0-9a-fA-F-]{36})/);
-  if (dispMatch?.[1]) return `/admin/tranh-chap-tiep-can`;
+  if (dispMatch?.[1]) return `/admin/xu-ly-mau-thuan`;
   if (raw.startsWith("/api/v1/admin/")) {
     if (type === "submission") return "/admin/ho-so-dong-gop";
-    return "/admin/tranh-chap-tiep-can";
+    return "/admin/xu-ly-mau-thuan";
   }
   return raw || "/admin/ho-so-dong-gop";
 }

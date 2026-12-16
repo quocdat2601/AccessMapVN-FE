@@ -37,10 +37,10 @@ export function DisputeHero({ data }: { data: DisputeDetail }) {
     <div className="space-y-2.5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <Link
-          href="/admin/tranh-chap-tiep-can"
+          href="/admin/xu-ly-mau-thuan"
           className="inline-flex items-center gap-1.5 text-sm font-semibold text-teal-700 hover:text-teal-800"
         >
-          <ArrowLeft className="size-4" /> Quay lại hàng đợi tranh chấp
+          <ArrowLeft className="size-4" /> Quay lại danh sách xử lý mâu thuẫn
         </Link>
         <div className="flex items-center gap-2 text-xs text-slate-500">
           <span>Hồ sơ {shortCode} · Mở lúc {formatAdminDate(data.openedAt)}</span>

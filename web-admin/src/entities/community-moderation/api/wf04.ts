@@ -212,7 +212,7 @@ const errors: Record<string, string> = {
   VOTE_CASE_EVIDENCE_CHANGED: "Bằng chứng đã thay đổi. Hãy xem lại vụ việc trước khi xác nhận.",
   DISTINCT_VOTE_ACT_REVIEW_REQUIRED: "Danh sách vụ việc liên quan đã thay đổi. Hãy xem lại các quyết định trước.",
   VOTE_INCIDENT_ALREADY_CONFIRMED: "Phiếu thuộc vụ việc đã được xác nhận.",
-  INVALID_VOTE_CASE_EVIDENCE: "Phiếu hoặc liên kết tranh chấp không hợp lệ.",
+  INVALID_VOTE_CASE_EVIDENCE: "Phiếu hoặc liên kết hồ sơ mâu thuẫn không hợp lệ.",
   MODERATION_INCIDENT_ALREADY_SANCTIONED: "Vụ việc này đã được xử lý trừ điểm.",
   EVENT_VERSION_CHANGED: "Phiên bản sự kiện đã thay đổi. Hãy kiểm tra lại.",
   INVALID_EVENT_TRANSITION: "Sự kiện không còn ở trạng thái có thể xử lý.",

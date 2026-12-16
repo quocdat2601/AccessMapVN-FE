@@ -52,8 +52,8 @@ export function DisputeDetailPage({ id }: { id: string }) {
     return (
       <div className="p-6">
         <EmptyState
-          title="Không tải được hồ sơ tranh chấp"
-          description={detail.error ?? "Không tìm thấy hồ sơ tranh chấp tiếp cận."}
+          title="Không tải được hồ sơ xử lý mâu thuẫn"
+          description={detail.error ?? "Không tìm thấy hồ sơ xử lý mâu thuẫn."}
         />
       </div>
     );
@@ -127,10 +127,10 @@ export function DisputeDetailPage({ id }: { id: string }) {
       return length >= 10 && length <= 1500 && !/[\p{Cc}\p{Cs}]/u.test(value.replace(/[\r\n\t]/g, ""));
     };
     if (resolved || detail.isMutating) return;
-    if (!decision) errors.push("Chọn quyết định xử lý tranh chấp.");
+    if (!decision) errors.push("Chọn quyết định xử lý mâu thuẫn.");
     if (!validReason(reason)) errors.push("Lý do chung phải có từ 10 đến 1.500 ký tự hợp lệ.");
     if (decision === "RecordPublication" && !data?.correctionSubmissionId) errors.push("Cần liên kết hồ sơ đính chính đã công bố.");
-    if (closing && cannotCloseReports) errors.push("Các báo cáo cần kết luận phải ở trạng thái đã liên kết với tranh chấp.");
+    if (closing && cannotCloseReports) errors.push("Các báo cáo cần kết luận phải ở trạng thái đã liên kết xử lý mâu thuẫn.");
     const reportOutcomes: ReportOutcome[] = [];
     const seenPublishIds = new Set<string>();
     const hasAnyValid = unresolvedReports.some(
@@ -188,10 +188,10 @@ export function DisputeDetailPage({ id }: { id: string }) {
     if (ok) {
       setFeedback(
         decision === "ResumeReview"
-          ? "Đã đưa tranh chấp về bước xem xét."
+          ? "Đã đưa hồ sơ mâu thuẫn về bước xem xét."
           : updatedFeatureStatus
-            ? "Đã lưu kết quả, cập nhật trạng thái tiện ích và đóng tranh chấp."
-            : "Đã lưu kết quả và đóng tranh chấp.",
+            ? "Đã lưu kết quả, cập nhật trạng thái tiện ích và đóng hồ sơ mâu thuẫn."
+            : "Đã lưu kết quả và đóng hồ sơ mâu thuẫn.",
       );
       setReason("");
       setReportDrafts({});
@@ -218,7 +218,7 @@ export function DisputeDetailPage({ id }: { id: string }) {
       )}
       {detail.conflict && (
         <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
-          Tranh chấp hoặc báo cáo đã thay đổi; hãy xem lại dữ liệu mới nhất.
+          Hồ sơ mâu thuẫn hoặc báo cáo đã thay đổi; hãy xem lại dữ liệu mới nhất.
         </div>
       )}
 

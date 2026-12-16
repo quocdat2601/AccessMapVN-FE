@@ -10,7 +10,7 @@ import { EmptyState } from "@/shared/ui/empty-state";
 const typeMeta: Record<PriorityType, { label: string; icon: typeof FileCheck2; className: string }> = {
   submission: { label: "Đóng góp", icon: FileCheck2, className: "bg-teal-50 text-teal-700" },
   report: { label: "Báo cáo", icon: FileCheck2, className: "bg-amber-50 text-amber-700" },
-  dispute: { label: "Tranh chấp", icon: Gavel, className: "bg-amber-50 text-amber-700" },
+  dispute: { label: "Mâu thuẫn", icon: Gavel, className: "bg-amber-50 text-amber-700" },
   "ai-failure": { label: "AI thất bại", icon: Bot, className: "bg-red-50 text-red-700" },
   "suspicious-user": { label: "Tài khoản", icon: ShieldAlert, className: "bg-violet-50 text-violet-700" },
 };
