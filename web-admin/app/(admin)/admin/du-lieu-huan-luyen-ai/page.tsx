@@ -132,6 +132,7 @@ export default function AITrainingDataPage() {
       qs.set("limit", "60");
       const res = await apiRequest<AITrainingOverview>(
         `/api/v1/admin/ai-training?${qs.toString()}`,
+        { noCache: true },
       );
       setOverview(res.data);
     } catch (err) {

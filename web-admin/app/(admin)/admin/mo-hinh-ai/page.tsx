@@ -193,8 +193,8 @@ export default function AIModelsManagementPage() {
     setError(null);
     try {
       const [overviewRes, driftRes] = await Promise.all([
-        apiRequest<AIModelOverview>("/api/v1/admin/ai-models"),
-        apiRequest<AIModelDriftReport>(`/api/v1/admin/ai-models/drift?weeks=${weeks}`),
+        apiRequest<AIModelOverview>("/api/v1/admin/ai-models", { noCache: true }),
+        apiRequest<AIModelDriftReport>(`/api/v1/admin/ai-models/drift?weeks=${weeks}`, { noCache: true }),
       ]);
       setOverview(overviewRes.data);
       setDrift(driftRes.data);
