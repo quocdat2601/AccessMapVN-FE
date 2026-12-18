@@ -435,6 +435,32 @@ async function executeAuthorizedFetch(
   return response;
 }
 
+function withCallerAbort<T>(
+  promise: Promise<T>,
+  signal?: AbortSignal | null,
+): Promise<T> {
+  if (!signal) return promise;
+  if (signal.aborted) {
+    return Promise.reject(new DOMException("Aborted", "AbortError"));
+  }
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => {
+      reject(new DOMException("Aborted", "AbortError"));
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+    promise.then(
+      (value) => {
+        signal.removeEventListener("abort", onAbort);
+        resolve(value);
+      },
+      (err) => {
+        signal.removeEventListener("abort", onAbort);
+        reject(err);
+      },
+    );
+  });
+}
+
 export async function apiRequest<T>(
   path: string,
   options: ApiRequestOptions = {},
@@ -453,16 +479,17 @@ export async function apiRequest<T>(
   if (canUseGetCache) {
     const cached = getResponseCache.get(targetUrl);
     if (cached && cached.expiresAt > Date.now()) {
-      return cached.value as ApiResponse<T>;
+      return withCallerAbort(Promise.resolve(cached.value as ApiResponse<T>), options.signal);
     }
     const existing = inFlightGetRequests.get(targetUrl);
     if (existing) {
-      return (await existing) as ApiResponse<T>;
+      return withCallerAbort(existing as Promise<ApiResponse<T>>, options.signal);
     }
   }
 
   const executeRequest = async (): Promise<ApiResponse<T>> => {
-    const response = await executeAuthorizedFetch(path, options);
+    const requestOptions = canUseGetCache ? { ...options, signal: undefined } : options;
+    const response = await executeAuthorizedFetch(path, requestOptions);
     const payload = await parsePayload(response);
     const result: ApiResponse<T> = {
       data: payload as T,
@@ -486,7 +513,7 @@ export async function apiRequest<T>(
       }
     });
     inFlightGetRequests.set(targetUrl, pending as Promise<ApiResponse<unknown>>);
-    return pending;
+    return withCallerAbort(pending, options.signal);
   }
 
   return executeRequest();
