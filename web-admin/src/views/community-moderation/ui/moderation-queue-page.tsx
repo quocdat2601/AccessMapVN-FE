@@ -12,6 +12,8 @@ import {
   Search,
 } from "lucide-react";
 import {
+  displayLabel,
+  disputeReasonLabels,
   disputeStatusLabels,
   featureLabels,
   formatAdminDate,
@@ -208,7 +210,9 @@ function DisputeTable({ items }: { items: DisputeQueueItem[] }) {
               <span className="font-mono text-xs font-semibold text-teal-800">
                 #{item.id.slice(0, 8)}…{item.id.slice(-4)}
               </span>
-              <p className="mt-1 max-w-sm text-xs leading-5 text-slate-700">{item.openReason}</p>
+              <p className="mt-1 max-w-sm text-xs leading-5 text-slate-700">
+                {displayLabel(disputeReasonLabels, item.openReason)}
+              </p>
             </td>
             <td className="px-4 py-4">
               <p className="font-semibold text-slate-900">{item.locationName || item.locationId}</p>

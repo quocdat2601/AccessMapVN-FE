@@ -212,13 +212,15 @@ export default function SystemSettingsPage() {
       <div className="grid gap-6 md:grid-cols-2">
         <Card className="shadow-sm">
           <CardHeader>
-            <div className="flex items-center gap-2 text-teal-700 font-semibold text-sm">
-              <Sparkles className="size-4" /> Kiểm duyệt đóng góp
+            <div className="space-y-1">
+              <div className="flex items-center gap-2 text-teal-700 font-semibold text-sm">
+                <Sparkles className="size-4" /> Kiểm duyệt đóng góp
+              </div>
+              <CardTitle className="text-lg">Ngưỡng đánh giá AI</CardTitle>
+              <CardDescription>
+                AI đưa ra khuyến nghị. Kiểm duyệt viên quyết định công bố hoặc từ chối.
+              </CardDescription>
             </div>
-            <CardTitle className="text-lg">Ngưỡng đánh giá AI</CardTitle>
-            <CardDescription>
-              AI đưa ra khuyến nghị. Kiểm duyệt viên quyết định công bố hoặc từ chối.
-            </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
             {policy ? (
@@ -237,15 +239,17 @@ export default function SystemSettingsPage() {
         {/* Card 2: Bán kính GPS & Minh chứng */}
         <Card className="shadow-sm">
           <CardHeader>
-            <div className="flex items-center gap-2 text-teal-700 font-semibold text-sm">
-              <MapPin className="size-4" /> Bán kính thực địa & Minh chứng
-              ảnh/video
+            <div className="space-y-1">
+              <div className="flex items-center gap-2 text-teal-700 font-semibold text-sm">
+                <MapPin className="size-4" /> Bán kính thực địa & Minh chứng
+                ảnh/video
+              </div>
+              <CardTitle className="text-lg">Xác thực vị trí thực tế</CardTitle>
+              <CardDescription>
+                Quy chuẩn chống gian lận tọa độ và kiểm soát chất lượng dữ liệu
+                hiện trường.
+              </CardDescription>
             </div>
-            <CardTitle className="text-lg">Xác thực vị trí thực tế</CardTitle>
-            <CardDescription>
-              Quy chuẩn chống gian lận tọa độ và kiểm soát chất lượng dữ liệu
-              hiện trường.
-            </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
             {policy ? (

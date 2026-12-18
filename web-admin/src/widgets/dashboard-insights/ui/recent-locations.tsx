@@ -9,7 +9,7 @@ export function RecentLocations({ data, summary }: { data: PublishedLocation[]; 
     <Card className="h-full">
       <CardHeader className="p-4 pb-2">
         <div><CardTitle className="flex items-center gap-2"><MapPinned className="size-4 text-slate-400" />Độ phủ dữ liệu</CardTitle><CardDescription>{summary.locationsPublished} địa điểm đang hoạt động có dữ liệu tiếp cận</CardDescription></div>
-        <Badge variant="teal">{summary.coverageDistricts} khu vực</Badge>
+        <Badge variant="teal" className="shrink-0 whitespace-nowrap">{summary.coverageDistricts} khu vực</Badge>
       </CardHeader>
       <CardContent className="px-4 pb-4 pt-1">
         <p className="mb-2 text-[11px] text-slate-500">Số khu vực ước tính từ địa chỉ, không phải tỷ lệ bao phủ địa giới.</p>
