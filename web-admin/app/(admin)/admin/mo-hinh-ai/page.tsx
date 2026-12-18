@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Activity,
   AlertTriangle,
@@ -13,6 +13,7 @@ import {
   RotateCcw,
   ShieldAlert,
   TrendingUp,
+  Upload,
 } from "lucide-react";
 import { ApiError, apiRequest } from "@/shared/api/api-client";
 import {
@@ -189,6 +190,8 @@ export default function AIModelsManagementPage() {
   const [regMap50, setRegMap50] = useState("");
   const [regMap5095, setRegMap5095] = useState("");
   const [regNotes, setRegNotes] = useState("");
+  const manifestInputRef = useRef<HTMLInputElement | null>(null);
+  const [manifestHint, setManifestHint] = useState<string | null>(null);
 
   // Activate / Rollback Modal state
   const [targetVersion, setTargetVersion] = useState<AIModelVersion | null>(null);
@@ -268,6 +271,100 @@ export default function AIModelsManagementPage() {
     }
   };
 
+  const handleManifestFileChange = async (
+    e: React.ChangeEvent<HTMLInputElement>,
+  ) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+
+    setRegisterError(null);
+    setManifestHint(null);
+    try {
+      const raw = await file.text();
+      const parsed = JSON.parse(raw) as Record<string, unknown>;
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+        throw new Error("Invalid manifest object");
+      }
+
+      const pickStr = (...keys: string[]) => {
+        for (const k of keys) {
+          const val = parsed[k];
+          if (typeof val === "string" && val.trim() !== "") return val.trim();
+        }
+        return null;
+      };
+
+      const metricsObj =
+        (parsed.metrics && typeof parsed.metrics === "object" && !Array.isArray(parsed.metrics)
+          ? (parsed.metrics as Record<string, unknown>)
+          : parsed.metricsJson &&
+              typeof parsed.metricsJson === "object" &&
+              !Array.isArray(parsed.metricsJson)
+            ? (parsed.metricsJson as Record<string, unknown>)
+            : parsed) as Record<string, unknown>;
+
+      const pickMetric = (...keys: string[]) => {
+        for (const src of [metricsObj, parsed]) {
+          for (const k of keys) {
+            const num = Number(src[k]);
+            if (src[k] !== undefined && src[k] !== null && src[k] !== "" && Number.isFinite(num) && num >= 0 && num <= 1) {
+              return num.toFixed(4);
+            }
+          }
+        }
+        return null;
+      };
+
+      const name = pickStr("name", "modelName", "model_name");
+      if (name) setRegName(name);
+
+      const versionLabel = pickStr("versionLabel", "version_label");
+      if (versionLabel) setRegVersionLabel(versionLabel);
+
+      const artifactPath = pickStr("artifactPath", "artifact_path");
+      if (artifactPath) setRegArtifactPath(artifactPath);
+
+      const sha256 = pickStr("sha256", "artifactSha256", "artifact_sha256");
+      if (sha256) setRegSha256(sha256.toLowerCase());
+
+      const src = pickStr("metricsSource", "metrics_source");
+      if (
+        src === "LockedFieldTestSet" ||
+        src === "CheckpointValidation" ||
+        src === "OperatorDeclared"
+      ) {
+        setRegMetricsSource(src);
+      }
+
+      const datasetVersion = pickStr("datasetVersion", "dataset_version");
+      if (datasetVersion) setRegDatasetVersion(datasetVersion);
+
+      const trainedBy = pickStr("trainedBy", "trained_by");
+      if (trainedBy) setRegTrainedBy(trainedBy);
+
+      const notes = pickStr("notes");
+      if (notes) setRegNotes(notes);
+
+      const p = pickMetric("precision", "p");
+      if (p !== null) setRegPrecision(p);
+      const r = pickMetric("recall", "r");
+      if (r !== null) setRegRecall(r);
+      const m50 = pickMetric("map50", "mAP50");
+      if (m50 !== null) setRegMap50(m50);
+      const m5095 = pickMetric("map50_95", "map5095", "mAP50_95");
+      if (m5095 !== null) setRegMap5095(m5095);
+
+      setManifestHint(
+        `Đã tự động điền thông tin từ ${file.name}. Vui lòng kiểm tra lại trước khi đăng ký.`,
+      );
+    } catch {
+      setRegisterError(
+        "Không thể đọc tệp model-manifest.json. Vui lòng chọn đúng tệp JSON hợp lệ xuất từ Colab.",
+      );
+    }
+  };
+
   const handleRegisterSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setRegisterError(null);
@@ -317,6 +414,7 @@ export default function AIModelsManagementPage() {
       setRegMap50("");
       setRegMap5095("");
       setRegNotes("");
+      setManifestHint(null);
       setFeedback({ ok: true, text: "Đã đăng ký phiên bản mô hình AI ứng viên." });
       await loadData(driftWeeks);
     } catch (err) {
@@ -388,7 +486,7 @@ export default function AIModelsManagementPage() {
             <RefreshCw className={`size-4 ${loading ? "animate-spin" : ""}`} />
             Làm mới
           </Button>
-          <Button onClick={() => { setRegisterError(null); setRegisterOpen(true); }}>
+          <Button onClick={() => { setRegisterError(null); setManifestHint(null); setRegisterOpen(true); }}>
             <Plus className="size-4" />
             Đăng ký bản ứng viên
           </Button>
@@ -869,6 +967,34 @@ export default function AIModelsManagementPage() {
             Không tải tệp <code>.pt</code> trực tiếp qua trình duyệt để tránh rủi ro PyTorch pickle. Chỉ định đường dẫn tương đối đã đặt trên volume <code>models_dir</code> kèm SHA-256 xác thực.
           </DialogDescription>
           <form onSubmit={(e) => void handleRegisterSubmit(e)} className="mt-4 space-y-3 text-sm">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-dashed border-slate-300 bg-slate-50 px-3 py-2">
+              <div className="min-w-0 flex-1">
+                <p className="text-xs font-medium text-slate-700">
+                  Tự động điền từ tệp JSON xuất ra từ Colab (không upload <code>.pt</code>)
+                </p>
+                {manifestHint ? (
+                  <p className="mt-0.5 text-[11px] font-medium text-emerald-700">
+                    {manifestHint}
+                  </p>
+                ) : null}
+              </div>
+              <input
+                ref={manifestInputRef}
+                type="file"
+                accept=".json,application/json"
+                onChange={(e) => void handleManifestFileChange(e)}
+                className="hidden"
+              />
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => manifestInputRef.current?.click()}
+              >
+                <Upload className="size-3.5" />
+                Nạp từ model-manifest.json
+              </Button>
+            </div>
             {registerError ? (
               <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800">
                 {registerError}
