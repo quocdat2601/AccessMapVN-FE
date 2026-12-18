@@ -240,13 +240,13 @@ export default function AITrainingDataPage() {
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <p className="text-xs font-semibold uppercase tracking-wide text-emerald-700">
-            Hệ thống · Active Learning Data Flywheel
+            Hệ thống · Dữ liệu huấn luyện AI
           </p>
           <h1 className="mt-1 text-2xl font-bold tracking-tight text-slate-950">
             Duyệt & Xuất dữ liệu huấn luyện AI
           </h1>
           <p className="mt-1 max-w-3xl text-sm text-slate-600">
-            Chỉ các khung hình đã được người đóng góp đồng ý (<code className="rounded bg-slate-100 px-1">TrainingConsent</code>), đã che khuôn mặt và được kiểm duyệt viên phê duyệt mới được xuất sang gói YOLO kèm pre-label để chỉnh box trên Roboflow.
+            Chỉ các khung hình đã được người đóng góp cho phép dùng cho huấn luyện, đã che khuôn mặt và được kiểm duyệt viên phê duyệt mới được xuất sang gói YOLO kèm khung gợi ý để tinh chỉnh nhãn.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -268,14 +268,12 @@ export default function AITrainingDataPage() {
 
       {/* Safeguards Banner */}
       <Card className="border-amber-200 bg-amber-50/70">
-        <CardContent className="flex flex-col gap-1.5 py-3.5 text-xs text-amber-950 sm:flex-row sm:items-start sm:gap-3">
+        <CardContent className="flex items-start gap-3 p-4 text-xs leading-5 text-amber-950">
           <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-700" />
           <div className="space-y-1">
-            <p className="font-semibold">Rào chắn an toàn trước khi huấn luyện lại (Data Flywheel)</p>
+            <p className="font-semibold">Lưu ý khi duyệt ảnh huấn luyện</p>
             <p>
-              1) Hệ thống đã che khuôn mặt tự động, <strong>nhưng chưa có mô hình che biển số xe</strong> — vui lòng quan sát ảnh trước khi bấm Duyệt.{" "}
-              2) Không bao giờ duyệt ảnh thuộc bộ test thực địa khóa (<em>LockedFieldTestSet</em>).{" "}
-              3) Tối đa <strong>200 ảnh / lần xuất</strong>; người rút đồng ý bị loại tự động khỏi đợt xuất sau.
+              Hệ thống đã che khuôn mặt tự động nhưng <strong>chưa che biển số xe</strong> — vui lòng kiểm tra kỹ ảnh trước khi duyệt. Không chọn ảnh thuộc bộ kiểm thử thực địa khóa; mỗi lần xuất tối đa <strong>200 ảnh</strong> và ảnh từ người rút đồng ý sẽ tự động bị loại ở các đợt xuất sau.
             </p>
           </div>
         </CardContent>
@@ -352,7 +350,7 @@ export default function AITrainingDataPage() {
       ) : overview && overview.candidates.length === 0 ? (
         <EmptyState
           title="Chưa có ảnh ứng viên ở bộ lọc hiện tại"
-          description="Khi hồ sơ có TrainingConsent=true được duyệt và thỏa tiêu chí active-learning, tối đa 3 khung hình đã che mặt sẽ xuất hiện tại đây."
+          description="Khi hồ sơ được người đóng góp cho phép dùng cho huấn luyện và thỏa tiêu chí chọn mẫu, tối đa 3 khung hình đã che mặt sẽ xuất hiện tại đây."
         />
       ) : overview ? (
         <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
@@ -396,23 +394,25 @@ export default function AITrainingDataPage() {
                   ))}
                 </div>
                 <CardHeader className="pb-2">
-                  <div className="flex flex-wrap items-center justify-between gap-1.5">
-                    <Badge variant={reasonBadge.variant}>{reasonBadge.label}</Badge>
-                    <Badge variant={statusBadge.variant}>{statusBadge.label}</Badge>
+                  <div className="w-full space-y-1.5">
+                    <div className="flex flex-wrap items-center justify-between gap-1.5">
+                      <Badge variant={reasonBadge.variant}>{reasonBadge.label}</Badge>
+                      <Badge variant={statusBadge.variant}>{statusBadge.label}</Badge>
+                    </div>
+                    <CardTitle className="text-sm">
+                      {cand.locationName ?? "Địa điểm khảo sát"}{" "}
+                      <span className="font-mono text-xs font-normal text-slate-500">
+                        {cand.submissionCode ?? cand.submissionId.slice(0, 8)}
+                      </span>
+                    </CardTitle>
+                    <CardDescription className="text-xs">
+                      Mô hình: <code>{cand.modelVersion}</code> ·{" "}
+                      {cand.boxes.length} khung gợi ý
+                      {cand.confidence != null
+                        ? ` · Độ tin cậy ${formatPercent(cand.confidence * 100, 1)}`
+                        : ""}
+                    </CardDescription>
                   </div>
-                  <CardTitle className="mt-1 text-sm">
-                    {cand.locationName ?? "Địa điểm khảo sát"}{" "}
-                    <span className="font-mono text-xs font-normal text-slate-500">
-                      {cand.submissionCode ?? cand.submissionId.slice(0, 8)}
-                    </span>
-                  </CardTitle>
-                  <CardDescription className="text-xs">
-                    Model: <code>{cand.modelVersion}</code> ·{" "}
-                    {cand.boxes.length} box gợi ý
-                    {cand.confidence != null
-                      ? ` · Conf ${formatPercent(cand.confidence * 100, 1)}`
-                      : ""}
-                  </CardDescription>
                 </CardHeader>
                 <CardContent className="mt-auto space-y-3 pt-0 text-xs">
                   {isActionable ? (
@@ -469,13 +469,15 @@ export default function AITrainingDataPage() {
       {overview ? (
         <Card>
           <CardHeader>
-            <CardTitle className="flex items-center gap-2 text-base">
-              <Archive className="size-4 text-slate-700" />
-              Nhật ký các đợt xuất dữ liệu huấn luyện (Append-only)
-            </CardTitle>
-            <CardDescription>
-              Dùng cột <code className="rounded bg-slate-100 px-1">BatchCode</code> điền vào trường <code className="rounded bg-slate-100 px-1">DatasetVersion</code> khi đăng ký model mới sau khi fine-tune trên Colab.
-            </CardDescription>
+            <div className="space-y-1">
+              <CardTitle className="flex items-center gap-2 text-base">
+                <Archive className="size-4 shrink-0 text-slate-700" />
+                Nhật ký các đợt xuất dữ liệu huấn luyện
+              </CardTitle>
+              <CardDescription>
+                Dùng mã đợt xuất (BatchCode) điền vào trường Phiên bản Dataset khi đăng ký mô hình mới sau khi huấn luyện lại.
+              </CardDescription>
+            </div>
           </CardHeader>
           <CardContent>
             {overview.exports.length === 0 ? (
@@ -484,37 +486,37 @@ export default function AITrainingDataPage() {
                 description="Duyệt ứng viên rồi bấm 'Xuất gói YOLO (.zip)' để tạo batch đầu tiên."
               />
             ) : (
-              <div className="overflow-x-auto">
+              <div className="overflow-x-auto rounded-xl border border-slate-200">
                 <table className="w-full min-w-[760px] text-left text-xs">
                   <thead>
-                    <tr className="border-b border-slate-200 font-semibold uppercase text-slate-500">
-                      <th className="py-2 pr-4">BatchCode</th>
-                      <th className="py-2 pr-4">Số ảnh</th>
-                      <th className="py-2 pr-4">Phân bố lớp (boxes)</th>
-                      <th className="py-2 pr-4">Model nguồn</th>
-                      <th className="py-2 pr-4">ZIP SHA-256</th>
-                      <th className="py-2">Thời gian</th>
+                    <tr className="border-b border-slate-200 bg-slate-50/80 font-semibold uppercase text-slate-500">
+                      <th className="px-3 py-2.5">BatchCode</th>
+                      <th className="px-3 py-2.5">Số ảnh</th>
+                      <th className="px-3 py-2.5">Phân bố lớp</th>
+                      <th className="px-3 py-2.5">Mô hình nguồn</th>
+                      <th className="px-3 py-2.5">ZIP SHA-256</th>
+                      <th className="px-3 py-2.5">Thời gian</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
                     {overview.exports.map((exp) => (
                       <tr key={exp.id}>
-                        <td className="py-2.5 pr-4 font-mono font-semibold text-slate-950">
+                        <td className="px-3 py-2.5 font-mono font-semibold text-slate-950">
                           {exp.batchCode}
                         </td>
-                        <td className="py-2.5 pr-4 font-semibold">
+                        <td className="px-3 py-2.5 font-semibold">
                           {formatNumber(exp.imageCount)}
                         </td>
-                        <td className="py-2.5 pr-4">
+                        <td className="px-3 py-2.5">
                           {Object.entries(exp.classCounts)
                             .map(([k, v]) => `${k}: ${v}`)
                             .join(" · ")}
                         </td>
-                        <td className="py-2.5 pr-4 font-mono">{exp.sourceModelVersion ?? "—"}</td>
-                        <td className="py-2.5 pr-4 font-mono text-[11px] text-slate-500">
+                        <td className="px-3 py-2.5 font-mono">{exp.sourceModelVersion ?? "—"}</td>
+                        <td className="px-3 py-2.5 font-mono text-[11px] text-slate-500">
                           {exp.zipSha256.slice(0, 16)}…
                         </td>
-                        <td className="py-2.5 text-slate-600">
+                        <td className="px-3 py-2.5 text-slate-600">
                           {formatVietnamDateTime(exp.createdAt)}
                         </td>
                       </tr>

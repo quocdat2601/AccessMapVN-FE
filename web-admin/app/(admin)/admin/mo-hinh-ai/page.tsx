@@ -129,15 +129,24 @@ function getStatusBadge(status: AIModelVersion["status"]) {
 
 function getMetricsSourceBadge(source: AIModelVersion["metricsSource"]) {
   if (source === "LockedFieldTestSet") {
-    return { label: "Bộ kiểm thử thực địa khóa", variant: "teal" as const };
+    return {
+      label: "Kiểm thử thực địa khóa",
+      hint: "Đánh giá trên bộ kiểm thử thực địa cố định.",
+      variant: "teal" as const,
+    };
   }
   if (source === "CheckpointValidation") {
     return {
-      label: "Validation split huấn luyện (chưa phải kiểm thử thực địa khóa)",
+      label: "Validation huấn luyện",
+      hint: "Chỉ số từ validation split khi huấn luyện (chưa phải kiểm thử thực địa khóa).",
       variant: "amber" as const,
     };
   }
-  return { label: "Tự khai báo (chưa kiểm thử thực địa khóa)", variant: "amber" as const };
+  return {
+    label: "Tự khai báo",
+    hint: "Chỉ số do người vận hành tự khai báo (chưa kiểm thử thực địa khóa).",
+    variant: "amber" as const,
+  };
 }
 
 function formatMetricDelta(candidateVal: number | null | undefined, activeVal: number | null | undefined) {
@@ -323,14 +332,14 @@ export default function AIModelsManagementPage() {
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <p className="text-xs font-semibold uppercase tracking-wide text-emerald-700">
-            Hệ thống · AI Service & Model Registry
+            Hệ thống · Quản lý mô hình AI
           </p>
           <h1 className="mt-1 text-2xl font-bold tracking-tight text-slate-950">
             Quản lý phiên bản mô hình AI
           </h1>
           <p className="mt-1 max-w-3xl text-sm text-slate-600">
-            Theo dõi trạng thái runtime, so sánh chỉ số đánh giá, kích hoạt hoặc khôi phục (rollback)
-            an toàn phiên bản nhận diện chính <code className="rounded bg-slate-100 px-1">PrimaryCV</code> và xem chỉ báo trôi dữ liệu theo tuần.
+            Theo dõi trạng thái dịch vụ AI, so sánh chỉ số đánh giá, kích hoạt hoặc khôi phục
+            an toàn phiên bản nhận diện chính và xem chỉ báo độ tin cậy theo tuần.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -382,20 +391,21 @@ export default function AIModelsManagementPage() {
           <div className="grid gap-4 lg:grid-cols-3">
             <Card className="lg:col-span-2">
               <CardHeader className="pb-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="space-y-1">
                   <CardTitle className="flex items-center gap-2 text-base">
-                    <Activity className="size-4 text-emerald-700" />
-                    Trạng thái AI Runtime (/health/ready)
+                    <Activity className="size-4 shrink-0 text-emerald-700" />
+                    Trạng thái dịch vụ AI
                   </CardTitle>
-                  <Badge variant={overview.runtimeHealth.reachable ? "teal" : "red"}>
-                    {overview.runtimeHealth.reachable
-                      ? `Sẵn sàng (${overview.runtimeHealth.status})`
-                      : `Không phản hồi (${overview.runtimeHealth.status})`}
-                  </Badge>
+                  <CardDescription>
+                    Luồng chuyển đổi nạp mô hình vào bộ nhớ dịch vụ AI trước; chỉ khi thành công mới cập nhật trạng thái hoạt động trong hệ thống.
+                  </CardDescription>
                 </div>
-                <CardDescription>
-                  Luồng chuyển đổi nạp mô hình vào bộ nhớ AI Service trước; chỉ khi thành công mới cập nhật trạng thái Active trong cơ sở dữ liệu.
-                </CardDescription>
+                <Badge
+                  className="shrink-0 whitespace-nowrap"
+                  variant={overview.runtimeHealth.reachable ? "teal" : "red"}
+                >
+                  {overview.runtimeHealth.reachable ? "Đang hoạt động" : "Không phản hồi"}
+                </Badge>
               </CardHeader>
               <CardContent className="grid gap-3 sm:grid-cols-3">
                 <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3">
@@ -435,13 +445,15 @@ export default function AIModelsManagementPage() {
 
             <Card>
               <CardHeader className="pb-3">
-                <CardTitle className="flex items-center gap-2 text-base">
-                  <Cpu className="size-4 text-slate-700" />
-                  Phạm vi quản lý phiên bản
-                </CardTitle>
-                <CardDescription>
-                  Chỉ <code className="rounded bg-slate-100 px-1">PrimaryCV</code> được chuyển đổi động; các bộ dò phụ giữ cố định.
-                </CardDescription>
+                <div className="space-y-1">
+                  <CardTitle className="flex items-center gap-2 text-base">
+                    <Cpu className="size-4 shrink-0 text-slate-700" />
+                    Phạm vi quản lý phiên bản
+                  </CardTitle>
+                  <CardDescription>
+                    Chỉ mô hình nhận diện chính được chuyển đổi động; các bộ dò phụ giữ cố định.
+                  </CardDescription>
+                </div>
               </CardHeader>
               <CardContent className="space-y-2 text-xs">
                 {overview.auxiliaryModels.map((aux) => (
@@ -463,12 +475,14 @@ export default function AIModelsManagementPage() {
           {/* Registered Versions & Comparison */}
           <Card>
             <CardHeader>
-              <CardTitle className="text-base">
-                Danh sách phiên bản PrimaryCV & So sánh chỉ số
-              </CardTitle>
-              <CardDescription>
-                Phân biệt rõ nguồn chỉ số từ validation split khi huấn luyện với bộ kiểm thử thực địa khóa (locked field test set). Tệp <code className="rounded bg-slate-100 px-1">.pt</code> được đưa lên volume máy chủ qua pipeline phát hành và đối chiếu SHA-256 trước khi nạp.
-              </CardDescription>
+              <div className="space-y-1">
+                <CardTitle className="text-base">
+                  Danh sách phiên bản mô hình chính & So sánh chỉ số
+                </CardTitle>
+                <CardDescription>
+                  Phân biệt rõ nguồn chỉ số từ tập validation khi huấn luyện với bộ kiểm thử thực địa khóa. Tệp trọng số trên máy chủ được đối chiếu SHA-256 trước khi nạp.
+                </CardDescription>
+              </div>
             </CardHeader>
             <CardContent>
               {overview.versions.length === 0 ? (
@@ -477,17 +491,17 @@ export default function AIModelsManagementPage() {
                   description="Chạy migration seed hoặc đăng ký phiên bản ứng viên mới."
                 />
               ) : (
-                <div className="overflow-x-auto">
-                  <table className="w-full min-w-[920px] text-left text-sm">
+                <div className="overflow-x-auto rounded-xl border border-slate-200">
+                  <table className="w-full min-w-[940px] text-left text-sm">
                     <thead>
-                      <tr className="border-b border-slate-200 text-xs font-semibold uppercase text-slate-500">
-                        <th className="py-2.5 pr-4">Phiên bản</th>
-                        <th className="py-2.5 pr-4">Trạng thái</th>
-                        <th className="py-2.5 pr-4">Nguồn chỉ số</th>
-                        <th className="py-2.5 pr-4">Precision / Recall</th>
-                        <th className="py-2.5 pr-4">mAP@50 / mAP@50-95</th>
-                        <th className="py-2.5 pr-4">Kết quả đã tạo</th>
-                        <th className="py-2.5 text-right">Thao tác</th>
+                      <tr className="border-b border-slate-200 bg-slate-50/80 text-xs font-semibold uppercase text-slate-500">
+                        <th className="px-4 py-3">Phiên bản</th>
+                        <th className="px-4 py-3">Trạng thái</th>
+                        <th className="px-4 py-3">Nguồn chỉ số</th>
+                        <th className="px-4 py-3">Precision / Recall</th>
+                        <th className="px-4 py-3">mAP@50 / mAP@50-95</th>
+                        <th className="px-4 py-3">Kết quả đã tạo</th>
+                        <th className="whitespace-nowrap px-4 py-3 text-right">Thao tác</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
@@ -502,7 +516,7 @@ export default function AIModelsManagementPage() {
 
                         return (
                           <tr key={ver.id} className="align-top">
-                            <td className="py-3 pr-4">
+                            <td className="px-4 py-3">
                               <div className="font-mono font-semibold text-slate-950">
                                 {ver.versionLabel}
                               </div>
@@ -516,14 +530,22 @@ export default function AIModelsManagementPage() {
                                 <p className="mt-1 max-w-xs text-xs text-slate-600">{ver.notes}</p>
                               ) : null}
                             </td>
-                            <td className="py-3 pr-4">
-                              <Badge variant={statusBadge.variant}>{statusBadge.label}</Badge>
+                            <td className="px-4 py-3">
+                              <Badge className="whitespace-nowrap" variant={statusBadge.variant}>
+                                {statusBadge.label}
+                              </Badge>
                               <div className="mt-1 text-[11px] text-slate-500">{ver.modelRole}</div>
                             </td>
-                            <td className="py-3 pr-4">
-                              <Badge variant={sourceBadge.variant}>{sourceBadge.label}</Badge>
+                            <td className="px-4 py-3">
+                              <Badge
+                                className="whitespace-nowrap"
+                                variant={sourceBadge.variant}
+                                title={sourceBadge.hint}
+                              >
+                                {sourceBadge.label}
+                              </Badge>
                             </td>
-                            <td className="py-3 pr-4 text-xs">
+                            <td className="px-4 py-3 text-xs">
                               <div>
                                 P:{" "}
                                 <span className="font-semibold text-slate-900">
@@ -547,7 +569,7 @@ export default function AIModelsManagementPage() {
                                 ) : null}
                               </div>
                             </td>
-                            <td className="py-3 pr-4 text-xs">
+                            <td className="px-4 py-3 text-xs">
                               <div>
                                 mAP@50:{" "}
                                 <span className="font-semibold text-slate-900">
@@ -571,7 +593,7 @@ export default function AIModelsManagementPage() {
                                 ) : null}
                               </div>
                             </td>
-                            <td className="py-3 pr-4 text-xs">
+                            <td className="px-4 py-3 text-xs">
                               <span className="font-semibold text-slate-900">
                                 {formatNumber(ver.producedResultCount)}
                               </span>
@@ -580,12 +602,15 @@ export default function AIModelsManagementPage() {
                                 {formatVietnamDate(ver.createdAt)}
                               </div>
                             </td>
-                            <td className="py-3 text-right">
+                            <td className="whitespace-nowrap px-4 py-3 text-right">
                               {ver.status === "Active" ? (
-                                <Badge variant="teal">Đang chạy</Badge>
+                                <Badge className="whitespace-nowrap" variant="teal">
+                                  Đang chạy
+                                </Badge>
                               ) : ver.status === "Candidate" ? (
                                 <Button
                                   size="sm"
+                                  className="whitespace-nowrap"
                                   onClick={() => {
                                     setActivateError(null);
                                     setActivateReason("");
@@ -599,6 +624,7 @@ export default function AIModelsManagementPage() {
                                 <Button
                                   size="sm"
                                   variant="outline"
+                                  className="whitespace-nowrap"
                                   onClick={() => {
                                     setActivateError(null);
                                     setActivateReason("");
@@ -625,26 +651,26 @@ export default function AIModelsManagementPage() {
           <div className="grid gap-6 xl:grid-cols-2">
             <Card>
               <CardHeader>
-                <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="space-y-1">
                   <CardTitle className="flex items-center gap-2 text-base">
-                    <TrendingUp className="size-4 text-emerald-700" />
-                    Chỉ báo độ tin cậy CV theo tuần (Drift)
+                    <TrendingUp className="size-4 shrink-0 text-emerald-700" />
+                    Chỉ báo độ tin cậy AI theo tuần
                   </CardTitle>
-                  <select
-                    value={driftWeeks}
-                    onChange={(e) => setDriftWeeks(Number(e.target.value))}
-                    className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700"
-                    aria-label="Khoảng thời gian drift"
-                  >
-                    <option value={4}>4 tuần gần nhất</option>
-                    <option value={8}>8 tuần gần nhất</option>
-                    <option value={12}>12 tuần gần nhất</option>
-                  </select>
+                  <CardDescription>
+                    {drift?.disclaimer ??
+                      "Chỉ báo tham khảo (không phải cảnh báo thống kê tự động)."}
+                  </CardDescription>
                 </div>
-                <CardDescription>
-                  {drift?.disclaimer ??
-                    "Chỉ báo tham khảo (không phải cảnh báo thống kê tự động)."}
-                </CardDescription>
+                <select
+                  value={driftWeeks}
+                  onChange={(e) => setDriftWeeks(Number(e.target.value))}
+                  className="shrink-0 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700"
+                  aria-label="Khoảng thời gian theo dõi"
+                >
+                  <option value={4}>4 tuần gần nhất</option>
+                  <option value={8}>8 tuần gần nhất</option>
+                  <option value={12}>12 tuần gần nhất</option>
+                </select>
               </CardHeader>
               <CardContent>
                 {!drift || drift.points.length === 0 ? (
@@ -653,39 +679,39 @@ export default function AIModelsManagementPage() {
                     description="Các tuần có phân tích AI hoàn tất sẽ hiển thị cùng cỡ mẫu N."
                   />
                 ) : (
-                  <div className="overflow-x-auto">
+                  <div className="overflow-x-auto rounded-xl border border-slate-200">
                     <table className="w-full text-left text-xs">
                       <thead>
-                        <tr className="border-b border-slate-200 font-semibold uppercase text-slate-500">
-                          <th className="py-2 pr-3">Tuần (UTC)</th>
-                          <th className="py-2 pr-3">Phiên bản</th>
-                          <th className="py-2 pr-3">Cỡ mẫu (N)</th>
-                          <th className="py-2 pr-3">CV TB</th>
-                          <th className="py-2 pr-3">Thấp (&lt;60%)</th>
-                          <th className="py-2">Chưa rõ</th>
+                        <tr className="border-b border-slate-200 bg-slate-50/80 font-semibold uppercase text-slate-500">
+                          <th className="px-3 py-2.5">Tuần (UTC)</th>
+                          <th className="px-3 py-2.5">Phiên bản</th>
+                          <th className="px-3 py-2.5">Cỡ mẫu (N)</th>
+                          <th className="px-3 py-2.5">CV TB</th>
+                          <th className="px-3 py-2.5">Thấp (&lt;60%)</th>
+                          <th className="px-3 py-2.5">Chưa rõ</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100">
                         {drift.points.map((pt) => (
                           <tr key={`${pt.weekStartUtc}-${pt.modelVersion}`}>
-                            <td className="py-2 pr-3 font-medium text-slate-800">
+                            <td className="px-3 py-2.5 font-medium text-slate-800">
                               {formatVietnamDate(pt.weekStartUtc)}
                             </td>
-                            <td className="py-2 pr-3 font-mono text-slate-700">
+                            <td className="px-3 py-2.5 font-mono text-slate-700">
                               {pt.modelVersion}
                             </td>
-                            <td className="py-2 pr-3 font-semibold text-slate-950">
+                            <td className="px-3 py-2.5 font-semibold text-slate-950">
                               N = {formatNumber(pt.sampleCount)}
                             </td>
-                            <td className="py-2 pr-3">
+                            <td className="px-3 py-2.5">
                               {pt.meanCvConfidence != null
                                 ? formatPercent(pt.meanCvConfidence * 100, 1)
                                 : "—"}
                             </td>
-                            <td className="py-2 pr-3 text-amber-700">
+                            <td className="px-3 py-2.5 text-amber-700">
                               {formatNumber(pt.lowConfidenceCount)}
                             </td>
-                            <td className="py-2 text-slate-600">
+                            <td className="px-3 py-2.5 text-slate-600">
                               {formatNumber(pt.unclearFeatureCount)}
                             </td>
                           </tr>
@@ -699,14 +725,15 @@ export default function AIModelsManagementPage() {
 
             <Card>
               <CardHeader>
-                <CardTitle className="flex items-center gap-2 text-base">
-                  <History className="size-4 text-slate-700" />
-                  Lịch sử kích hoạt & rollback (Append-only)
-                </CardTitle>
-                <CardDescription>
-                  Mọi lần kích hoạt, khôi phục hoặc nạp lỗi đều được ghi nhận bất biến trong{" "}
-                  <code className="rounded bg-slate-100 px-1">AI_MODEL_ACTIVATION</code>.
-                </CardDescription>
+                <div className="space-y-1">
+                  <CardTitle className="flex items-center gap-2 text-base">
+                    <History className="size-4 shrink-0 text-slate-700" />
+                    Lịch sử kích hoạt & khôi phục
+                  </CardTitle>
+                  <CardDescription>
+                    Mọi lần kích hoạt, khôi phục hoặc nạp lỗi đều được lưu lại bất biến để đối chiếu kiểm toán.
+                  </CardDescription>
+                </div>
               </CardHeader>
               <CardContent>
                 {overview.activations.length === 0 ? (
