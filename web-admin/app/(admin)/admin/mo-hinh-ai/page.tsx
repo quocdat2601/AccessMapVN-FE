@@ -196,6 +196,7 @@ export default function AIModelsManagementPage() {
   const [ackNonLockedMetrics, setAckNonLockedMetrics] = useState(false);
   const [activateSubmitting, setActivateSubmitting] = useState(false);
   const [activateError, setActivateError] = useState<string | null>(null);
+  const [syncingRuntime, setSyncingRuntime] = useState(false);
 
   const loadData = useCallback(async (weeks: number) => {
     setLoading(true);
@@ -226,6 +227,46 @@ export default function AIModelsManagementPage() {
     () => overview?.versions.find((v) => v.status === "Active") ?? null,
     [overview],
   );
+
+  const runtimeMismatch = useMemo(
+    () =>
+      Boolean(
+        overview?.runtimeHealth.reachable &&
+          activeVersion &&
+          ((overview.runtimeHealth.loadedModelVersion &&
+            overview.runtimeHealth.loadedModelVersion !== activeVersion.versionLabel) ||
+            (overview.runtimeHealth.loadedArtifactSha256 &&
+              overview.runtimeHealth.loadedArtifactSha256.toLowerCase() !==
+                activeVersion.sha256.toLowerCase())),
+      ),
+    [overview, activeVersion],
+  );
+
+  const handleSyncRuntime = async () => {
+    setSyncingRuntime(true);
+    setFeedback(null);
+    try {
+      const res = await apiRequest<AIModelOverview["runtimeHealth"]>(
+        "/api/v1/admin/ai-models/sync",
+        { method: "POST" },
+      );
+      setFeedback({
+        ok: true,
+        text: `Đã đồng bộ AI Service về phiên bản ${res.data.loadedModelVersion ?? activeVersion?.versionLabel ?? "Active"}.`,
+      });
+      await loadData(driftWeeks);
+    } catch (err) {
+      setFeedback({
+        ok: false,
+        text:
+          err instanceof ApiError
+            ? `${err.message} (${err.code ?? err.status})`
+            : "Không thể đồng bộ lại AI Service với phiên bản Active trong cơ sở dữ liệu.",
+      });
+    } finally {
+      setSyncingRuntime(false);
+    }
+  };
 
   const handleRegisterSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -402,12 +443,55 @@ export default function AIModelsManagementPage() {
                 </div>
                 <Badge
                   className="shrink-0 whitespace-nowrap"
-                  variant={overview.runtimeHealth.reachable ? "teal" : "red"}
+                  variant={
+                    !overview.runtimeHealth.reachable || runtimeMismatch
+                      ? "red"
+                      : "teal"
+                  }
                 >
-                  {overview.runtimeHealth.reachable ? "Đang hoạt động" : "Không phản hồi"}
+                  {!overview.runtimeHealth.reachable
+                    ? "Không phản hồi"
+                    : runtimeMismatch
+                      ? "Lệch phiên bản với DB"
+                      : "Đang hoạt động"}
                 </Badge>
               </CardHeader>
               <CardContent className="grid gap-3 sm:grid-cols-3">
+                {runtimeMismatch ? (
+                  <div className="sm:col-span-3 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-900">
+                    <div className="flex items-start gap-2">
+                      <AlertTriangle className="mt-0.5 size-4 shrink-0 text-rose-700" />
+                      <div>
+                        <p className="font-semibold">
+                          AI Service đang nạp{" "}
+                          <span className="font-mono">
+                            {overview.runtimeHealth.loadedModelVersion ?? "—"}
+                          </span>{" "}
+                          nhưng bản Active trong DB là{" "}
+                          <span className="font-mono">
+                            {activeVersion?.versionLabel ?? "—"}
+                          </span>
+                          .
+                        </p>
+                        <p className="mt-0.5 text-rose-800/90">
+                          Có thể container AI vừa khởi động lại về trọng số mặc định. Hệ thống sẽ tự đồng bộ hoặc bạn bấm đồng bộ ngay.
+                        </p>
+                      </div>
+                    </div>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="border-rose-300 bg-white text-rose-800 hover:bg-rose-100"
+                      onClick={() => void handleSyncRuntime()}
+                      disabled={syncingRuntime}
+                    >
+                      <RefreshCw
+                        className={`size-3.5 ${syncingRuntime ? "animate-spin" : ""}`}
+                      />
+                      {syncingRuntime ? "Đang đồng bộ…" : "Đồng bộ lại AI Service"}
+                    </Button>
+                  </div>
+                ) : null}
                 <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3">
                   <p className="text-[11px] font-semibold uppercase text-slate-500">
                     Đang nạp trên AI Service

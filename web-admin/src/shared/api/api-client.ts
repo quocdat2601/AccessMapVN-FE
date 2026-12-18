@@ -377,6 +377,31 @@ async function executeAuthorizedFetch(
     cache: "no-store",
   });
 
+  if (
+    (method === "GET" || method === "HEAD") &&
+    response.status === 503 &&
+    !fetchOptions.signal?.aborted
+  ) {
+    await new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        fetchOptions.signal?.removeEventListener("abort", onAbort);
+        resolve();
+      }, 400);
+      const onAbort = () => {
+        clearTimeout(timer);
+        reject(new DOMException("Aborted", "AbortError"));
+      };
+      fetchOptions.signal?.addEventListener("abort", onAbort, { once: true });
+    });
+    response = await fetch(targetUrl, {
+      ...fetchOptions,
+      headers: buildApiHeaders(options, bearerToken, portalAuth?.csrfToken),
+      credentials: portalAuth ? "include" : options.credentials,
+      body: serializedBody,
+      cache: "no-store",
+    });
+  }
+
   if (response.status === 401) {
     if (portalAuth?.accessToken) {
       const refreshed = await refreshPortalAuth();
