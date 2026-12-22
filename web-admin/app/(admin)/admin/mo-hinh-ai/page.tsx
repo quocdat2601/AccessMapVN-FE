@@ -124,7 +124,7 @@ interface AIModelDriftReport {
 
 function getStatusBadge(status: AIModelVersion["status"]) {
   if (status === "Active") return { label: "Đang hoạt động", variant: "teal" as const };
-  if (status === "Candidate") return { label: "Ứng viên", variant: "blue" as const };
+  if (status === "Candidate") return { label: "Chờ kích hoạt", variant: "blue" as const };
   return { label: "Đã thay thế", variant: "neutral" as const };
 }
 
@@ -138,8 +138,8 @@ function getMetricsSourceBadge(source: AIModelVersion["metricsSource"]) {
   }
   if (source === "CheckpointValidation") {
     return {
-      label: "Validation huấn luyện",
-      hint: "Chỉ số từ validation split khi huấn luyện (chưa phải kiểm thử thực địa khóa).",
+      label: "Tập kiểm định huấn luyện",
+      hint: "Chỉ số từ tập kiểm định khi huấn luyện (chưa phải bộ kiểm thử thực địa khóa).",
       variant: "amber" as const,
     };
   }
@@ -415,7 +415,7 @@ export default function AIModelsManagementPage() {
       setRegMap5095("");
       setRegNotes("");
       setManifestHint(null);
-      setFeedback({ ok: true, text: "Đã đăng ký phiên bản mô hình AI ứng viên." });
+      setFeedback({ ok: true, text: "Đã thêm phiên bản mô hình AI mới." });
       await loadData(driftWeeks);
     } catch (err) {
       setRegisterError(
@@ -488,7 +488,7 @@ export default function AIModelsManagementPage() {
           </Button>
           <Button onClick={() => { setRegisterError(null); setManifestHint(null); setRegisterOpen(true); }}>
             <Plus className="size-4" />
-            Đăng ký bản ứng viên
+            Thêm phiên bản mới
           </Button>
         </div>
       </div>
@@ -670,7 +670,7 @@ export default function AIModelsManagementPage() {
               {overview.versions.length === 0 ? (
                 <EmptyState
                   title="Chưa có phiên bản mô hình"
-                  description="Chạy migration seed hoặc đăng ký phiên bản ứng viên mới."
+                  description="Hãy thêm phiên bản mô hình mới để bắt đầu quản lý."
                 />
               ) : (
                 <div className="overflow-x-auto rounded-xl border border-slate-200">
@@ -962,15 +962,15 @@ export default function AIModelsManagementPage() {
       {/* Register Candidate Dialog */}
       <Dialog open={registerOpen} onOpenChange={setRegisterOpen}>
         <DialogContent className="max-w-xl">
-          <DialogTitle>Đăng ký phiên bản PrimaryCV ứng viên</DialogTitle>
+          <DialogTitle>Thêm phiên bản mô hình AI mới</DialogTitle>
           <DialogDescription>
-            Không tải tệp <code>.pt</code> trực tiếp qua trình duyệt để tránh rủi ro PyTorch pickle. Chỉ định đường dẫn tương đối đã đặt trên volume <code>models_dir</code> kèm SHA-256 xác thực.
+            Vì lý do bảo mật, tệp mô hình (<code>.pt</code>) cần được chép sẵn lên máy chủ. Vui lòng nhập đường dẫn tệp và mã SHA-256 để hệ thống đối chiếu trước khi nạp.
           </DialogDescription>
           <form onSubmit={(e) => void handleRegisterSubmit(e)} className="mt-4 space-y-3 text-sm">
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-dashed border-slate-300 bg-slate-50 px-3 py-2">
               <div className="min-w-0 flex-1">
                 <p className="text-xs font-medium text-slate-700">
-                  Tự động điền từ tệp JSON xuất ra từ Colab (không upload <code>.pt</code>)
+                  Tự động điền từ tệp JSON xuất ra từ Colab (không tải tệp <code>.pt</code>)
                 </p>
                 {manifestHint ? (
                   <p className="mt-0.5 text-[11px] font-medium text-emerald-700">
@@ -1011,7 +1011,7 @@ export default function AIModelsManagementPage() {
                 />
               </label>
               <label className="block text-xs font-semibold text-slate-700">
-                Version Label (duy nhất)
+                Mã phiên bản (duy nhất)
                 <input
                   required
                   placeholder="vd: yolov8s-accessmap-v2"
@@ -1022,7 +1022,7 @@ export default function AIModelsManagementPage() {
               </label>
             </div>
             <label className="block text-xs font-semibold text-slate-700">
-              Đường dẫn artifact tương đối (.pt)
+              Đường dẫn tệp mô hình (.pt)
               <input
                 required
                 placeholder="yolo/accessibility_v8s_v2.pt"
@@ -1051,9 +1051,9 @@ export default function AIModelsManagementPage() {
                   }
                   className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-normal"
                 >
-                  <option value="LockedFieldTestSet">LockedFieldTestSet (Khuyến nghị)</option>
-                  <option value="CheckpointValidation">CheckpointValidation</option>
-                  <option value="OperatorDeclared">OperatorDeclared</option>
+                  <option value="LockedFieldTestSet">Bộ kiểm thử thực địa khóa (Khuyến nghị)</option>
+                  <option value="CheckpointValidation">Tập kiểm định khi huấn luyện</option>
+                  <option value="OperatorDeclared">Tự khai báo</option>
                 </select>
               </label>
               <label className="block text-xs font-semibold text-slate-700">
@@ -1118,7 +1118,7 @@ export default function AIModelsManagementPage() {
             </div>
             <div className="grid gap-3 sm:grid-cols-2">
               <label className="block text-xs font-semibold text-slate-700">
-                Người / Pipeline huấn luyện
+                Đơn vị huấn luyện
                 <input
                   value={regTrainedBy}
                   onChange={(e) => setRegTrainedBy(e.target.value)}
@@ -1140,7 +1140,7 @@ export default function AIModelsManagementPage() {
                 Hủy
               </Button>
               <Button type="submit" disabled={registerSubmitting}>
-                {registerSubmitting ? "Đang lưu..." : "Đăng ký Candidate"}
+                {registerSubmitting ? "Đang lưu..." : "Thêm phiên bản"}
               </Button>
             </div>
           </form>
@@ -1164,18 +1164,18 @@ export default function AIModelsManagementPage() {
               : `Kích hoạt phiên bản ${targetVersion?.versionLabel}`}
           </DialogTitle>
           <DialogDescription>
-            Hệ thống sẽ gọi nội bộ <code>POST /api/v1/ai/reload</code> để đối chiếu SHA-256 và nạp trọng số vào AI Service trước. Nếu nạp thất bại, phiên bản hiện tại giữ nguyên và lỗi được ghi vào bảng kiểm toán.
+            Hệ thống sẽ kiểm tra mã SHA-256 và nạp mô hình vào dịch vụ AI trước. Nếu nạp thất bại, phiên bản đang chạy được giữ nguyên và lỗi sẽ được lưu lại trong lịch sử.
           </DialogDescription>
           <div className="mt-4 space-y-3 text-sm">
             {targetVersion && targetVersion.metricsSource !== "LockedFieldTestSet" ? (
               <div className="space-y-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2.5 text-xs text-rose-900">
                 <p className="font-semibold">
                   Cảnh báo nguồn số liệu: {targetVersion.metricsSource === "OperatorDeclared"
-                    ? "Bản tự khai báo (OperatorDeclared)"
-                    : "Validation split huấn luyện (CheckpointValidation)"}
+                    ? "Tự khai báo"
+                    : "Tập kiểm định khi huấn luyện"}
                 </p>
                 <p>
-                  Phiên bản này chưa có báo cáo vượt qua bộ kiểm thử thực địa khóa (<code>LockedFieldTestSet</code>). Chỉ nên dùng cho demo hoặc khôi phục khẩn cấp khi quản trị viên xác nhận rõ rủi ro.
+                  Phiên bản này chưa có báo cáo vượt qua bộ kiểm thử thực địa khóa. Chỉ nên dùng cho demo hoặc khôi phục khẩn cấp khi quản trị viên xác nhận rõ rủi ro.
                 </p>
                 <label className="flex cursor-pointer items-start gap-2 font-medium text-rose-950">
                   <input
@@ -1189,7 +1189,7 @@ export default function AIModelsManagementPage() {
               </div>
             ) : null}
             <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
-              Lưu ý: Sau khi đổi phiên bản, cần rà soát lại các ngưỡng 60% / 80% vì điểm <code>cvConfidence</code> giữa các phiên bản có thể khác hiệu chuẩn.
+              Lưu ý: Sau khi đổi phiên bản, nên rà soát lại các ngưỡng 60% / 80% vì điểm độ tin cậy AI giữa các phiên bản có thể khác nhau.
             </div>
             {activateError ? (
               <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800">
