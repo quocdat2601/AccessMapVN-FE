@@ -119,7 +119,9 @@ export default function AITrainingDataPage() {
   const [error, setError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
   const [lockedFlags, setLockedFlags] = useState<Record<string, boolean>>({});
+  const [selectedIds, setSelectedIds] = useState<Record<string, boolean>>({});
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [bulkBusy, setBulkBusy] = useState(false);
   const [exporting, setExporting] = useState(false);
 
   const loadData = useCallback(async () => {
@@ -147,8 +149,84 @@ export default function AITrainingDataPage() {
   }, [statusFilter, reasonFilter]);
 
   useEffect(() => {
+    setSelectedIds({});
     void loadData();
   }, [loadData]);
+
+  const actionableCandidates = (overview?.candidates ?? []).filter(
+    (c) => c.status !== "Exported",
+  );
+  const selectedCandidates = actionableCandidates.filter((c) => selectedIds[c.id]);
+  const approvableSelected = selectedCandidates.filter(
+    (c) => !Boolean(lockedFlags[c.id] ?? c.inLockedTestSet) && c.status !== "Approved",
+  );
+  const allActionableSelected =
+    actionableCandidates.length > 0 &&
+    selectedCandidates.length === actionableCandidates.length;
+
+  const toggleSelectAll = () => {
+    if (allActionableSelected) {
+      setSelectedIds({});
+      return;
+    }
+    const next: Record<string, boolean> = {};
+    for (const cand of actionableCandidates) next[cand.id] = true;
+    setSelectedIds(next);
+  };
+
+  const handleBulkReview = async (decision: "Approved" | "Rejected") => {
+    const targets = decision === "Approved" ? approvableSelected : selectedCandidates;
+    if (targets.length === 0) return;
+
+    setBulkBusy(true);
+    setFeedback(null);
+    let okCount = 0;
+    let failCount = 0;
+    const skippedCount =
+      decision === "Approved" ? selectedCandidates.length - targets.length : 0;
+
+    for (const cand of targets) {
+      const inLockedTestSet = Boolean(lockedFlags[cand.id] ?? cand.inLockedTestSet);
+      try {
+        await apiRequest<AITrainingCandidate>(
+          `/api/v1/admin/ai-training/candidates/${cand.id}/review`,
+          {
+            method: "POST",
+            body: {
+              decision,
+              inLockedTestSet,
+              reviewNotes: inLockedTestSet
+                ? "Đánh dấu thuộc bộ test thực địa khóa (chặn xuất)."
+                : decision === "Approved"
+                  ? "Duyệt hàng loạt: ảnh đạt kiểm tra quyền riêng tư & nhãn gợi ý."
+                  : "Từ chối hàng loạt: loại khỏi tập huấn luyện.",
+            },
+          },
+        );
+        okCount++;
+      } catch {
+        failCount++;
+      }
+    }
+
+    setSelectedIds({});
+    setBulkBusy(false);
+
+    const actionLabel = decision === "Approved" ? "duyệt xuất" : "từ chối";
+    const skipNote = skippedCount > 0 ? ` (bỏ qua ${skippedCount} ảnh bị khóa/đã duyệt)` : "";
+    if (failCount === 0) {
+      setFeedback({
+        ok: true,
+        text: `Đã ${actionLabel} ${okCount} ảnh thành công${skipNote}.`,
+      });
+    } else {
+      setFeedback({
+        ok: okCount > 0,
+        text: `Đã ${actionLabel} ${okCount}/${targets.length} ảnh (${failCount} lỗi)${skipNote}.`,
+      });
+    }
+    await loadData();
+  };
 
   const handleReview = async (
     candidate: AITrainingCandidate,
@@ -340,6 +418,58 @@ export default function AITrainingDataPage() {
         </div>
       ) : null}
 
+      {/* Bulk Selection Bar */}
+      {overview && actionableCandidates.length > 0 ? (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs">
+          <div className="flex flex-wrap items-center gap-3">
+            <label className="flex cursor-pointer items-center gap-2 font-medium text-slate-800">
+              <input
+                type="checkbox"
+                checked={allActionableSelected}
+                onChange={toggleSelectAll}
+                disabled={bulkBusy}
+                className="size-4 rounded border-slate-300"
+              />
+              <span>
+                {allActionableSelected
+                  ? "Bỏ chọn tất cả"
+                  : `Chọn tất cả (${actionableCandidates.length})`}
+              </span>
+            </label>
+            {selectedCandidates.length > 0 ? (
+              <span className="font-semibold text-emerald-700">
+                Đã chọn {selectedCandidates.length} ảnh
+              </span>
+            ) : null}
+          </div>
+          {selectedCandidates.length > 0 ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                size="sm"
+                disabled={bulkBusy || approvableSelected.length === 0}
+                onClick={() => void handleBulkReview("Approved")}
+              >
+                <CheckCircle2 className="size-3.5" />
+                {bulkBusy
+                  ? "Đang xử lý..."
+                  : `Duyệt xuất (${approvableSelected.length})`}
+              </Button>
+              <Button
+                size="sm"
+                variant="danger"
+                disabled={bulkBusy}
+                onClick={() => void handleBulkReview("Rejected")}
+              >
+                <XCircle className="size-3.5" />
+                {bulkBusy
+                  ? "Đang xử lý..."
+                  : `Từ chối (${selectedCandidates.length})`}
+              </Button>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
       {/* Candidates Grid */}
       {loading && !overview ? (
         <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
@@ -359,10 +489,33 @@ export default function AITrainingDataPage() {
             const statusBadge = getStatusBadge(cand.status);
             const isLockedFlag = Boolean(lockedFlags[cand.id] ?? cand.inLockedTestSet);
             const isActionable = cand.status !== "Exported";
+            const isSelected = Boolean(selectedIds[cand.id]);
 
             return (
-              <Card key={cand.id} className="flex flex-col overflow-hidden">
+              <Card
+                key={cand.id}
+                className={`flex flex-col overflow-hidden transition-shadow ${
+                  isSelected ? "ring-2 ring-emerald-500" : ""
+                }`}
+              >
                 <div className="relative aspect-video w-full bg-slate-900">
+                  {isActionable ? (
+                    <label className="absolute left-2 top-2 z-10 flex cursor-pointer items-center gap-1.5 rounded-md bg-white/95 px-2 py-1 text-[11px] font-semibold text-slate-800 shadow-sm backdrop-blur-sm">
+                      <input
+                        type="checkbox"
+                        checked={isSelected}
+                        onChange={(e) =>
+                          setSelectedIds((prev) => ({
+                            ...prev,
+                            [cand.id]: e.target.checked,
+                          }))
+                        }
+                        disabled={bulkBusy}
+                        className="size-3.5 rounded border-slate-300"
+                      />
+                      <span>Chọn</span>
+                    </label>
+                  ) : null}
                   {cand.imageUrl ? (
                     // eslint-disable-next-line @next/next/no-img-element
                     <img
@@ -435,7 +588,12 @@ export default function AITrainingDataPage() {
                         <Button
                           size="sm"
                           className="flex-1"
-                          disabled={busyId === cand.id || isLockedFlag || cand.status === "Approved"}
+                          disabled={
+                            bulkBusy ||
+                            busyId === cand.id ||
+                            isLockedFlag ||
+                            cand.status === "Approved"
+                          }
                           onClick={() => void handleReview(cand, "Approved")}
                         >
                           <CheckCircle2 className="size-3.5" />
@@ -445,7 +603,7 @@ export default function AITrainingDataPage() {
                           size="sm"
                           variant="danger"
                           className="flex-1"
-                          disabled={busyId === cand.id}
+                          disabled={bulkBusy || busyId === cand.id}
                           onClick={() => void handleReview(cand, "Rejected")}
                         >
                           <XCircle className="size-3.5" />
