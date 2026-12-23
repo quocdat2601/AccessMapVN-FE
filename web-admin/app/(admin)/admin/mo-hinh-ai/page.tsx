@@ -662,7 +662,7 @@ export default function AIModelsManagementPage() {
                   Danh sách phiên bản mô hình chính & So sánh chỉ số
                 </CardTitle>
                 <CardDescription>
-                  Phân biệt rõ nguồn chỉ số từ tập validation khi huấn luyện với bộ kiểm thử thực địa khóa. Tệp trọng số trên máy chủ được đối chiếu SHA-256 trước khi nạp.
+                  Phân biệt rõ nguồn chỉ số từ tập kiểm định khi huấn luyện với bộ kiểm thử thực địa khóa. Tệp mô hình trên máy chủ được đối chiếu SHA-256 trước khi nạp.
                 </CardDescription>
               </div>
             </CardHeader>
@@ -680,7 +680,7 @@ export default function AIModelsManagementPage() {
                         <th className="px-4 py-3">Phiên bản</th>
                         <th className="px-4 py-3">Trạng thái</th>
                         <th className="px-4 py-3">Nguồn chỉ số</th>
-                        <th className="px-4 py-3">Precision / Recall</th>
+                        <th className="px-4 py-3">Độ chính xác / Độ bao phủ</th>
                         <th className="px-4 py-3">mAP@50 / mAP@50-95</th>
                         <th className="px-4 py-3">Kết quả đã tạo</th>
                         <th className="whitespace-nowrap px-4 py-3 text-right">Thao tác</th>
@@ -703,7 +703,7 @@ export default function AIModelsManagementPage() {
                                 {ver.versionLabel}
                               </div>
                               <div className="mt-0.5 text-xs text-slate-500">
-                                {ver.name} · Dataset: {ver.datasetVersion ?? "—"}
+                                {ver.name} · Bộ dữ liệu: {ver.datasetVersion ?? "—"}
                               </div>
                               <div className="mt-1 font-mono text-[11px] text-slate-500">
                                 {ver.artifactPath} · {ver.sha256.slice(0, 12)}…
@@ -716,7 +716,9 @@ export default function AIModelsManagementPage() {
                               <Badge className="whitespace-nowrap" variant={statusBadge.variant}>
                                 {statusBadge.label}
                               </Badge>
-                              <div className="mt-1 text-[11px] text-slate-500">{ver.modelRole}</div>
+                              <div className="mt-1 text-[11px] text-slate-500">
+                                {ver.modelRole === "PrimaryCV" ? "Nhận diện chính" : ver.modelRole}
+                              </div>
                             </td>
                             <td className="px-4 py-3">
                               <Badge
@@ -1057,9 +1059,9 @@ export default function AIModelsManagementPage() {
                 </select>
               </label>
               <label className="block text-xs font-semibold text-slate-700">
-                Phiên bản Dataset
+                Phiên bản bộ dữ liệu
                 <input
-                  placeholder="vd: accessmap-field-2026-12"
+                  placeholder="vd: accessmap-2"
                   value={regDatasetVersion}
                   onChange={(e) => setRegDatasetVersion(e.target.value)}
                   className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-normal"
@@ -1067,8 +1069,8 @@ export default function AIModelsManagementPage() {
               </label>
             </div>
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-              <label className="block text-xs font-semibold text-slate-700">
-                Precision
+              <label className="block text-xs font-semibold text-slate-700" title="Tỷ lệ dự đoán đúng trong số các khung AI khoanh">
+                Độ chính xác (P)
                 <input
                   type="number"
                   step="0.0001"
@@ -1079,8 +1081,8 @@ export default function AIModelsManagementPage() {
                   className="mt-1 w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm font-normal"
                 />
               </label>
-              <label className="block text-xs font-semibold text-slate-700">
-                Recall
+              <label className="block text-xs font-semibold text-slate-700" title="Tỷ lệ vật thể thật AI phát hiện được">
+                Độ bao phủ (R)
                 <input
                   type="number"
                   step="0.0001"
@@ -1091,7 +1093,7 @@ export default function AIModelsManagementPage() {
                   className="mt-1 w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm font-normal"
                 />
               </label>
-              <label className="block text-xs font-semibold text-slate-700">
+              <label className="block text-xs font-semibold text-slate-700" title="Độ chính xác trung bình khi khung khớp ≥ 50% (IoU 0.50)">
                 mAP@50
                 <input
                   type="number"
@@ -1103,7 +1105,7 @@ export default function AIModelsManagementPage() {
                   className="mt-1 w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm font-normal"
                 />
               </label>
-              <label className="block text-xs font-semibold text-slate-700">
+              <label className="block text-xs font-semibold text-slate-700" title="Độ chính xác trung bình khắt khe hơn (IoU 0.50 đến 0.95)">
                 mAP@50-95
                 <input
                   type="number"
